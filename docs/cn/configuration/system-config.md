@@ -61,6 +61,11 @@ LoongCollector 启动时会加载**实例级**系统参数配置文件，用于�
 }
 ```
 
+### Kubernetes 部署中的资源阈值
+
+- **让进程内熔断阈值跟随容器配额**。设置 `resource_limit_from_cgroup=true`。LoongCollector 启动时分别读取 CPU 和内存配额，读到有限配额就覆盖该项手工阈值，熔断保护继续生效。例如，若只读到 512 MiB 的有限内存配额，即使手工设置了 `mem_usage_limit=1024`，实际内存阈值也是 512 MiB，CPU 阈值沿用原配置。
+- **主要依赖容器配额，减少进程内熔断触发**。保持 `resource_limit_from_cgroup=false`（默认值），将手工阈值设得高于容器配额。例如，容器配额为 1 核、512 MiB 时，可设置 `cpu_usage_limit=2`、`mem_usage_limit=1024`。若已启用 `resource_auto_scale`，CPU 软熔断使用 `scaled_cpu_usage_limit`，也需相应调高。
+
 ## 环境变量
 
 ### 与 `ilogtail_config.json` 对应规则
@@ -79,7 +84,5 @@ LoongCollector 启动时会加载**实例级**系统参数配置文件，用于�
 | `CONTAINERD_SOCK_PATH`       | String | 自定义containerd sock路径，非必选。默认为/run/containerd/containerd.sock。自定义取值可以通过查看/etc/containerd/config.toml grpc.address字段获取。 |
 | `CONTAINERD_STATE_DIR` | String | 自定义containerd 数据目录，非必选。自定义取值可以通过查看/etc/containerd/config.toml state字段获取。                                             |
 | `LOGTAIL_LOG_LEVEL` | String |  用于控制主进程（日志路径中可能仍包含历史分段名 `ilogtail`）与 Golang 插件的日志等级，支持 trace、debug、info、warning、error、fatal 等通用等级。|
-
-> 因为 Kubernetes 本身自带资源限制能力，若将 **LoongCollector** 部署到集群中并希望主要依赖 Pod 的 CPU/内存配额而不使用本进程的软限制熔断，可将 `cpu_usage_limit` 与 `mem_usage_limit` 设为很大值（例如 `99999999`），以弱化实例级熔断触发。更推荐的做法是设置环境变量 `resource_limit_from_cgroup=true`（与 `cpu_usage_limit` 等保持一致的小写命名；亦可用等价的 `LOONG_RESOURCE_LIMIT_FROM_CGROUP`），让自限制自动跟随 Pod `resources.limits`，无需手工维护这两个值。
 
 未列入上表的实例级键仍可能通过配置合并、`ParseJsonToFlags` 映射到 gflags 或由专用加载逻辑解析，完整列表与语义以源码为准，可查阅 [AppConfig.cpp](https://github.com/alibaba/loongcollector/blob/main/core/app_config/AppConfig.cpp) 中的 `LoadResourceConf`、`LoadOtherConf`、`ParseJsonToFlags` 及各处的 `DEFINE_FLAG` 定义。
