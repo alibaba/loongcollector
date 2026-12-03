@@ -47,6 +47,7 @@ public:
     void Del(const std::string&);
 
     void Reset(MetricEvent*);
+    [[nodiscard]] bool HasMetricEvent() const { return mMetricEventPtr != nullptr; }
 
     void Range(const std::function<void(const std::string&, const std::string&)>&) const;
 

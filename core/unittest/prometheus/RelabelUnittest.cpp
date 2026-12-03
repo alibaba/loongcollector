@@ -445,6 +445,7 @@ void RelabelConfigUnittest::TestLabelKeep() {
         }]
     )";
     Labels labelKeepLabels;
+    labelKeepLabels.Set("__name__", "target_label");
     labelKeepLabels.Set("__meta_kubernetes_pod_ip", "172.17.0.3");
     labelKeepLabels.Set("pod_ip", "172.17.0.3");
     labelKeepLabels.Set("__meta_kubernetes_pod_label_app", "node-exporter");
@@ -456,6 +457,7 @@ void RelabelConfigUnittest::TestLabelKeep() {
 
     configList.Process(result);
     APSARA_TEST_EQUAL((size_t)2, result.Size());
+    APSARA_TEST_EQUAL("", result.Get("__name__"));
     APSARA_TEST_EQUAL("172.17.0.3", result.Get("__meta_kubernetes_pod_ip"));
     APSARA_TEST_EQUAL("node-exporter", result.Get("__meta_kubernetes_pod_label_app"));
 }

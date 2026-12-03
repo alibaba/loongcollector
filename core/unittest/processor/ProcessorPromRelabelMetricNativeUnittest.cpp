@@ -327,6 +327,15 @@ void ProcessorPromRelabelMetricNativeUnittest::TestRenameMetricName() {
                     "target_label": "__name__",
                     "replacement": "",
                     "action": "replace"
+                },
+                {
+                    "action": "labelkeep",
+                    "regex": "tenant_id"
+                },
+                {
+                    "action": "replace",
+                    "source_labels": ["__name__"],
+                    "target_label": "metric_name"
                 }
             ]
         }
@@ -361,9 +370,12 @@ to_be_removed{tenant="x123"} 3.0
     const auto& renamed = events.at(0).Cast<MetricEvent>();
     APSARA_TEST_EQUAL("cpu_usage", renamed.GetName().to_string());
     APSARA_TEST_EQUAL("123", renamed.GetTag(string("tenant_id")).to_string());
+    APSARA_TEST_FALSE(renamed.HasTag("tenant"));
+    APSARA_TEST_EQUAL("cpu_usage", renamed.GetTag("metric_name").to_string());
     APSARA_TEST_FALSE(renamed.HasTag(string(prometheus::NAME)));
     const auto& untouched = events.at(1).Cast<MetricEvent>();
     APSARA_TEST_EQUAL("other_metric", untouched.GetName().to_string());
+    APSARA_TEST_EQUAL("other_metric", untouched.GetTag("metric_name").to_string());
     APSARA_TEST_FALSE(untouched.HasTag(string(prometheus::NAME)));
     for (size_t i = 2; i < events.size(); ++i) {
         APSARA_TEST_NOT_EQUAL("to_be_removed", events.at(i).Cast<MetricEvent>().GetName().to_string());

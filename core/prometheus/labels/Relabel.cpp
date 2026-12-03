@@ -229,6 +229,10 @@ bool RelabelConfig::Process(Labels& l) const {
         case Action::LABELKEEP: {
             vector<string> toDel;
             l.Range([&](const string& key, const string& value) {
+                // Keep the current metric name available to later rules even when the allowlist omits it.
+                if (key == prometheus::NAME && l.HasMetricEvent()) {
+                    return;
+                }
                 if (!boost::regex_match(key, mRegex)) {
                     toDel.push_back(key);
                 }
