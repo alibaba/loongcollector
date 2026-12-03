@@ -18,18 +18,20 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
 
 namespace logtail {
 
-// Read the CPU hard limit (quota / period) of the cgroup hierarchy rooted at @root, in cores.
-// Tries cgroup v2 (cpu.max) first, then v1 (cpu.cfs_quota_us / cpu.cfs_period_us).
-// Returns false when the limit is absent, unlimited or malformed; the caller keeps its fallback.
-bool ReadCgroupCpuLimit(const std::string& root, float& cores);
+inline constexpr char kDefaultCgroupRoot[] = "/sys/fs/cgroup";
 
-// Read the memory hard limit of the cgroup hierarchy rooted at @root, in MiB.
-// Tries cgroup v2 (memory.max) first, then v1 (memory.limit_in_bytes).
-// Returns false when the limit is absent, unlimited or malformed; the caller keeps its fallback.
-bool ReadCgroupMemLimit(const std::string& root, int64_t& memMiB);
+struct CgroupLimits {
+    std::optional<float> cpuCores;
+    std::optional<int64_t> memoryMiB;
+};
+
+// At the default root, resolve process membership and collect limits up to each visible mount root.
+// A custom root selects the configured cgroup directory directly.
+CgroupLimits ReadCgroupLimits(const std::string& root, const std::string& procSelfDir = "/proc/self");
 
 } // namespace logtail

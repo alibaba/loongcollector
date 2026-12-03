@@ -20,12 +20,12 @@
 #include "common/LogtailCommonFlags.h"
 #include "common/MachineInfoUtil.h"
 #include "common/RuntimeUtil.h"
+#include "monitor/Monitor.h"
 #include "unittest/Unittest.h"
 
 #if defined(__linux__)
 #include <filesystem>
 #include <fstream>
-#include <thread>
 #endif
 
 DECLARE_FLAG_INT32(checkpoint_find_max_file_count);
@@ -71,6 +71,9 @@ public:
 #if defined(__linux__)
     void TestCgroupResourceLimitFlagOff();
     void TestCgroupResourceLimitV2();
+    void TestCgroupV2ProcessHierarchy();
+    void TestCgroupNamespacedMount();
+    void TestCgroupV1ControllerMounts();
     void TestCgroupResourceLimitPrecedence();
     void TestCgroupResourceLimitReadFailFallback();
     void TestCgroupResourceLimitUnlimited();
@@ -81,6 +84,7 @@ public:
     void TestCgroupResourceLimitMalformed();
     void TestCgroupResourceLimitTinyValues();
     void TestCgroupResourceLimitAutoScale();
+    void TestCgroupInputFlowControlOnIdleHost();
     void TestCgroupResourceLimitEnvOptIn();
     void TestCgroupResourceLimitFeedsAdjustParameters();
     void TestCgroupProcessThreadCountAutoDerive();
@@ -160,6 +164,9 @@ struct ResourceLimitGuard {
     float scaled = cfg->mScaledCpuUsageUpLimit;
     int64_t mem = cfg->mMemUsageUpLimit;
     bool autoScale = cfg->mResourceAutoScale;
+    bool cpuLimitFromCgroup = cfg->mCpuUsageLimitFromCgroup;
+    bool inputFlowControl = cfg->mInputFlowControl;
+    float machineCpuThreshold = cfg->mMachineCpuUsageThreshold;
     bool fromCgroup = BOOL_FLAG(resource_limit_from_cgroup);
     std::string rootPath = STRING_FLAG(cgroup_root_path);
     double cpuFlag = DOUBLE_FLAG(cpu_usage_up_limit);
@@ -188,6 +195,9 @@ struct ResourceLimitGuard {
         cfg->mScaledCpuUsageUpLimit = scaled;
         cfg->mMemUsageUpLimit = mem;
         cfg->mResourceAutoScale = autoScale;
+        cfg->mCpuUsageLimitFromCgroup = cpuLimitFromCgroup;
+        cfg->mInputFlowControl = inputFlowControl;
+        cfg->mMachineCpuUsageThreshold = machineCpuThreshold;
         BOOL_FLAG(resource_limit_from_cgroup) = fromCgroup;
         STRING_FLAG(cgroup_root_path) = rootPath;
         DOUBLE_FLAG(cpu_usage_up_limit) = cpuFlag;
@@ -521,6 +531,77 @@ void AppConfigUnittest::TestCgroupResourceLimitV2() {
     APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetMemUsageUpLimit(), int64_t(512));
 }
 
+void AppConfigUnittest::TestCgroupV2ProcessHierarchy() {
+    CgroupTempRoot tmp;
+    const auto mount = tmp.root / "unified";
+    const auto proc = tmp.root / "proc";
+    WriteCgroupFile(proc / "cgroup", "0::/system.slice/collector.service\n");
+    WriteCgroupFile(proc / "mountinfo", "12 1 0:7 / " + mount.string() + " rw shared:3 - cgroup2 none rw\n");
+    const auto parent = mount / "system.slice";
+    const auto leaf = parent / "collector.service";
+    WriteCgroupFile(parent / "cpu.max", "100000 50000\n"); // 2 cores
+    WriteCgroupFile(parent / "memory.max", "268435456\n");
+    WriteCgroupFile(leaf / "cpu.max", "max 100000\n");
+    WriteCgroupFile(leaf / "memory.max", "max\n");
+    auto limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_EQUAL(limits.cpuCores.value_or(0), 2.0F);
+    APSARA_TEST_EQUAL(limits.memoryMiB.value_or(0), int64_t(256));
+
+    WriteCgroupFile(leaf / "cpu.max", "40000 10000\n"); // 4 cores, smaller raw quota than parent
+    WriteCgroupFile(leaf / "memory.max", "134217728\n");
+    limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_EQUAL(limits.cpuCores.value_or(0), 2.0F);
+    APSARA_TEST_EQUAL(limits.memoryMiB.value_or(0), int64_t(128));
+}
+
+void AppConfigUnittest::TestCgroupNamespacedMount() {
+    CgroupTempRoot tmp;
+    const auto proc = tmp.root / "proc";
+    const auto mount = tmp.root / "cgroup mount";
+    const auto other = tmp.root / "other";
+    const auto mountInfo = "10 1 0:5 /neighbor " + other.string() + " ro - cgroup2 none ro\n11 1 0:5 / "
+        + tmp.root.string() + "/cgroup\\040mount ro - cgroup2 none ro\n";
+    WriteCgroupFile(proc / "mountinfo", mountInfo);
+    WriteCgroupFile(proc / "cgroup", "0::/\n"); // the visible mount root is the process cgroup
+    WriteCgroupFile(mount / "cpu.max", "50000 100000\n");
+    WriteCgroupFile(other / "cpu.max", "10000 100000\n");
+    WriteCgroupFile(tmp.root / "memory.max", "1048576\n"); // outside the mount
+    auto limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_EQUAL(limits.cpuCores.value_or(0), 0.5F);
+    APSARA_TEST_FALSE(limits.memoryMiB.has_value());
+
+    WriteCgroupFile(proc / "cgroup", "0::/../outside\n");
+    limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_FALSE(limits.cpuCores.has_value());
+    APSARA_TEST_FALSE(limits.memoryMiB.has_value());
+}
+
+void AppConfigUnittest::TestCgroupV1ControllerMounts() {
+    CgroupTempRoot tmp;
+    const auto proc = tmp.root / "proc";
+    const auto cpu = tmp.root / "scheduler";
+    const auto mem = tmp.root / "memcg";
+    WriteCgroupFile(proc / "cgroup", "2:cpuacct,cpu:/tenant/app\n3:memory:/services/agent\n0::/\n");
+    WriteCgroupFile(proc / "mountinfo",
+                    "20 1 0:2 /tenant " + cpu.string() + " rw - cgroup cgroup rw,cpu,cpuacct\n21 1 0:3 / "
+                        + mem.string() + " rw - cgroup cgroup rw,memory\n");
+    WriteCgroupFile(cpu / "cpu.cfs_quota_us", "150000\n");
+    WriteCgroupFile(cpu / "cpu.cfs_period_us", "100000\n");
+    WriteCgroupFile(cpu / "app" / "cpu.cfs_quota_us", "-1\n");
+    WriteCgroupFile(mem / "services" / "memory.limit_in_bytes", "268435456\n");
+    WriteCgroupFile(mem / "services" / "agent" / "memory.limit_in_bytes", "9223372036854771712\n");
+    auto limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_EQUAL(limits.cpuCores.value_or(0), 1.5F);
+    APSARA_TEST_EQUAL(limits.memoryMiB.value_or(0), int64_t(256));
+
+    WriteCgroupFile(mem / "services" / "memory.use_hierarchy", "0\n");
+    WriteCgroupFile(cpu / "app" / "cpu.cfs_quota_us", "75000\n");
+    WriteCgroupFile(cpu / "app" / "cpu.cfs_period_us", "100000\n");
+    limits = ReadCgroupLimits(kDefaultCgroupRoot, proc.string());
+    APSARA_TEST_EQUAL(limits.cpuCores.value_or(0), 0.75F);
+    APSARA_TEST_FALSE(limits.memoryMiB.has_value());
+}
+
 void AppConfigUnittest::TestCgroupResourceLimitPrecedence() {
     ResourceLimitGuard guard;
     CgroupTempRoot tmp;
@@ -708,6 +789,51 @@ void AppConfigUnittest::TestCgroupResourceLimitAutoScale() {
     APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetScaledCpuUsageUpLimit(), float(0.4));
 }
 
+void AppConfigUnittest::TestCgroupInputFlowControlOnIdleHost() {
+    ResourceLimitGuard guard;
+    CgroupTempRoot tmp;
+    STRING_FLAG(cgroup_root_path) = tmp.root.string();
+    BOOL_FLAG(resource_limit_from_cgroup) = true;
+    WriteCgroupFile(tmp.root / "memory.max", "536870912\n");
+    Json::Value conf;
+    conf["input_flow_control"] = true;
+    conf["resource_auto_scale"] = true;
+    conf["cpu_usage_limit"] = 0.5;
+    conf["machine_cpu_usage_threshold"] = 0.5;
+
+    // A busy collector on an idle 8-core host is eligible for a scale-up on every full sample window.
+    LogtailMonitor monitor;
+    monitor.mCpuCores = 8;
+    monitor.mScaledCpuUsageStep = 0.1F;
+    monitor.mOsCpuStatForScale.mOsCpuUsage = 0.1F;
+    monitor.mRealtimeCpuStat.mCpuUsage = 0.5F;
+    monitor.mCpuArrayForScaleIdx = LogtailMonitor::CPU_STAT_FOR_SCALE_ARRAY_SIZE;
+    for (int32_t i = 0; i < LogtailMonitor::CPU_STAT_FOR_SCALE_ARRAY_SIZE; ++i) {
+        monitor.mOsCpuArrayForScale[i] = monitor.mOsCpuStatForScale.mOsCpuUsage;
+        monitor.mCpuArrayForScale[i] = monitor.mRealtimeCpuStat.mCpuUsage;
+    }
+
+    auto cpuLevelAfterScaleCheck = [&]() {
+        auto* cfg = AppConfig::GetInstance();
+        cfg->LoadResourceConf(conf);
+        monitor.mScaledCpuUsageUpLimit = cfg->GetCpuUsageUpLimit(); // same starting threshold as Init()
+        monitor.CheckScaledCpuUsageUpLimit();
+        return monitor.GetRealtimeCpuLevel();
+    };
+
+    WriteCgroupFile(tmp.root / "cpu.max", "50000 100000\n");
+    APSARA_TEST_EQUAL(cpuLevelAfterScaleCheck(), 1.0F);
+    BOOL_FLAG(resource_limit_from_cgroup) = false;
+    APSARA_TEST_TRUE(cpuLevelAfterScaleCheck() < 1.0F);
+
+    BOOL_FLAG(resource_limit_from_cgroup) = true;
+    APSARA_TEST_EQUAL(cpuLevelAfterScaleCheck(), 1.0F);
+    WriteCgroupFile(tmp.root / "cpu.max", "max 100000\n");
+    APSARA_TEST_TRUE(cpuLevelAfterScaleCheck() < 1.0F);
+    fs::remove(tmp.root / "cpu.max");
+    APSARA_TEST_TRUE(cpuLevelAfterScaleCheck() < 1.0F);
+}
+
 void AppConfigUnittest::TestCgroupResourceLimitEnvOptIn() {
     ResourceLimitGuard guard;
     // Lowercase bare env name, same style as cpu_usage_limit / mem_usage_limit.
@@ -749,39 +875,20 @@ void AppConfigUnittest::TestCgroupProcessThreadCountAutoDerive() {
     CgroupTempRoot tmp;
     BOOL_FLAG(resource_limit_from_cgroup) = true;
     STRING_FLAG(cgroup_root_path) = tmp.root.string();
-    WriteCgroupFile(tmp.root / "memory.max", "536870912\n");
-    Json::Value conf;
-    WriteCgroupFile(tmp.root / "cpu.max", "40000 100000\n"); // 0.4 core -> 1
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetProcessThreadCount(), 1);
-    WriteCgroupFile(tmp.root / "cpu.max", "400000 100000\n"); // 4 cores -> 4
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetProcessThreadCount(), 4);
-    WriteCgroupFile(tmp.root / "cpu.max", "1000000 100000\n"); // 10 cores -> 10
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetProcessThreadCount(), 10);
+    WriteCgroupFile(tmp.root / "cpu.max", "40000 100000\n");
+    auto* cfg = AppConfig::GetInstance();
+    cfg->mProcessThreadCount = 7;
+    cfg->LoadCgroupResourceLimit(Json::Value());
+    APSARA_TEST_EQUAL(cfg->GetProcessThreadCount(), 1);
 }
 
 void AppConfigUnittest::TestCgroupProcessThreadCountSubCore() {
-    ResourceLimitGuard guard;
-    CgroupTempRoot tmp;
-    BOOL_FLAG(resource_limit_from_cgroup) = true;
-    STRING_FLAG(cgroup_root_path) = tmp.root.string();
-    WriteCgroupFile(tmp.root / "cpu.max", "40000 100000\n"); // 0.4 core
-    Json::Value conf;
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetProcessThreadCount(), 1);
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(0.4F, 8), 1);
 }
 
 void AppConfigUnittest::TestCgroupProcessThreadCountFractionalRound() {
-    ResourceLimitGuard guard;
-    CgroupTempRoot tmp;
-    BOOL_FLAG(resource_limit_from_cgroup) = true;
-    STRING_FLAG(cgroup_root_path) = tmp.root.string();
-    WriteCgroupFile(tmp.root / "cpu.max", "250000 100000\n"); // 2.5 cores -> round to 3
-    Json::Value conf;
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    APSARA_TEST_EQUAL(AppConfig::GetInstance()->GetProcessThreadCount(), 3);
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(2.49F, 8), 2);
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(2.5F, 8), 3);
 }
 
 void AppConfigUnittest::TestCgroupProcessThreadCountExplicitEnv() {
@@ -835,19 +942,9 @@ void AppConfigUnittest::TestCgroupProcessThreadCountFlagOff() {
 }
 
 void AppConfigUnittest::TestCgroupProcessThreadCountCap() {
-    ResourceLimitGuard guard;
-    CgroupTempRoot tmp;
-    BOOL_FLAG(resource_limit_from_cgroup) = true;
-    STRING_FLAG(cgroup_root_path) = tmp.root.string();
-    WriteCgroupFile(tmp.root / "cpu.max", "100000000 100000\n"); // 1000 cores
-    Json::Value conf;
-    AppConfig::GetInstance()->LoadResourceConf(conf);
-    int32_t count = AppConfig::GetInstance()->GetProcessThreadCount();
-    unsigned hw = std::thread::hardware_concurrency();
-    APSARA_TEST_TRUE(count >= 1);
-    if (hw > 0) {
-        APSARA_TEST_TRUE(count <= static_cast<int32_t>(hw));
-    }
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(10.0F, 1), 1);
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(10.0F, 2), 2);
+    APSARA_TEST_EQUAL(AppConfig::deriveProcessThreadCount(10.0F, 0), 10); // unknown hardware concurrency
 }
 #endif
 
@@ -862,6 +959,9 @@ UNIT_TEST_CASE(AppConfigUnittest, TestGenerateFileTagsDir);
 #if defined(__linux__)
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitFlagOff);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitV2);
+UNIT_TEST_CASE(AppConfigUnittest, TestCgroupV2ProcessHierarchy);
+UNIT_TEST_CASE(AppConfigUnittest, TestCgroupNamespacedMount);
+UNIT_TEST_CASE(AppConfigUnittest, TestCgroupV1ControllerMounts);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitPrecedence);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitReadFailFallback);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitUnlimited);
@@ -872,6 +972,7 @@ UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitV1UnlimitedSentinels);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitMalformed);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitTinyValues);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitAutoScale);
+UNIT_TEST_CASE(AppConfigUnittest, TestCgroupInputFlowControlOnIdleHost);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitEnvOptIn);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupResourceLimitFeedsAdjustParameters);
 UNIT_TEST_CASE(AppConfigUnittest, TestCgroupProcessThreadCountAutoDerive);

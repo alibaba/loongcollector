@@ -70,7 +70,9 @@ DEFINE_FLAG_BOOL(resource_limit_from_cgroup,
                  "when readable and finite, cgroup overrides env/json/flag per resource, otherwise the existing "
                  "config chain is kept",
                  false);
-DEFINE_FLAG_STRING(cgroup_root_path, "cgroup filesystem root used by resource_limit_from_cgroup", "/sys/fs/cgroup");
+DEFINE_FLAG_STRING(cgroup_root_path,
+                   "cgroup filesystem root used by resource_limit_from_cgroup",
+                   logtail::kDefaultCgroupRoot);
 DEFINE_FLAG_BOOL(default_input_flow_control, "", false);
 DEFINE_FLAG_INT32(max_open_files_limit, "max open files ulimit -n", 131072);
 DEFINE_FLAG_INT32(max_multi_config_size, "max multi config size", 20);
@@ -886,14 +888,21 @@ bool IsProcessThreadCountExplicit(const Json::Value& confJson) {
 }
 } // namespace
 
+int32_t AppConfig::deriveProcessThreadCount(float cpuCores, unsigned hardwareConcurrency) {
+    const auto rounded = std::max(1, static_cast<int32_t>(std::lround(cpuCores)));
+    return hardwareConcurrency == 0 ? rounded : std::min(rounded, static_cast<int32_t>(hardwareConcurrency));
+}
+
 void AppConfig::LoadCgroupResourceLimit(const Json::Value& confJson) {
+    mCpuUsageLimitFromCgroup = false;
     if (!BOOL_FLAG(resource_limit_from_cgroup)) {
         return;
     }
     const std::string& root = STRING_FLAG(cgroup_root_path);
-    float cores = 0.0F;
-    if (ReadCgroupCpuLimit(root, cores)) {
-        // The cgroup quota is a hard ceiling; never soft-scale above it (resource_auto_scale reads the scaled limit).
+    const auto limits = ReadCgroupLimits(root);
+    if (limits.cpuCores) {
+        const float cores = *limits.cpuCores;
+        mCpuUsageLimitFromCgroup = true;
         mCpuUsageUpLimit = cores;
         mScaledCpuUsageUpLimit = cores;
         LOG_INFO(sLogger, ("cpu self-limit from cgroup, cores", cores)("root", root));
@@ -902,21 +911,16 @@ void AppConfig::LoadCgroupResourceLimit(const Json::Value& confJson) {
         }
         // Match the production convention process_thread_count = cpu_limit (rounded to whole cores).
         if (!IsProcessThreadCountExplicit(confJson)) {
-            int32_t derived = std::max(1, static_cast<int32_t>(std::lround(cores)));
-            unsigned hw = std::thread::hardware_concurrency();
-            if (hw > 0) {
-                derived = std::min(derived, static_cast<int32_t>(hw));
-            }
-            mProcessThreadCount = derived;
-            LOG_INFO(sLogger, ("process thread count from cgroup, count", derived)("cores", cores));
+            mProcessThreadCount = deriveProcessThreadCount(cores, std::thread::hardware_concurrency());
+            LOG_INFO(sLogger, ("process thread count from cgroup, count", mProcessThreadCount)("cores", cores));
         }
     } else {
         LOG_WARNING(
             sLogger,
             ("cgroup cpu limit unreadable or unlimited, keep configured value", mCpuUsageUpLimit)("root", root));
     }
-    int64_t memMiB = 0;
-    if (ReadCgroupMemLimit(root, memMiB)) {
+    if (limits.memoryMiB) {
+        const int64_t memMiB = *limits.memoryMiB;
         mMemUsageUpLimit = memMiB;
         LOG_INFO(sLogger, ("mem self-limit from cgroup, MiB", memMiB)("root", root));
         if (memMiB < 384) {

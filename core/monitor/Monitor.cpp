@@ -495,10 +495,15 @@ bool LogtailMonitor::CalCpuCores() {
 // Use mCpuArrayForScale and mOsCpuArrayForScale to calculate if ilogtail can scale up
 // to use more CPU or scale down.
 void LogtailMonitor::CheckScaledCpuUsageUpLimit() {
+    const auto* config = AppConfig::GetInstance();
+    // Init starts input flow control at the CPU limit. A finite cgroup quota is also its ceiling.
+    if (config->IsCpuUsageLimitFromCgroup()) {
+        return;
+    }
     // flag(cpu_usage_up_limit) or cpu_usage_limit in loongcollector_config.json.
-    float cpuUsageUpLimit = AppConfig::GetInstance()->GetCpuUsageUpLimit();
+    float cpuUsageUpLimit = config->GetCpuUsageUpLimit();
     // flag(machine_cpu_usage_threshold) or same name in loongcollector_config.json.
-    float machineCpuUsageThreshold = AppConfig::GetInstance()->GetMachineCpuUsageThreshold();
+    float machineCpuUsageThreshold = config->GetMachineCpuUsageThreshold();
     // mScaledCpuUsageUpLimit is greater or equal than cpuUsageUpLimit.
     // It will be increased when Monitor finds the global CPU usage is low, which means
     // Logtail can use more CPU.
