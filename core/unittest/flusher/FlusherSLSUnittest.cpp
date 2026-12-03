@@ -16,6 +16,7 @@
 #include <random>
 #include <string>
 
+#include "gflags/gflags.h"
 #include "json/json.h"
 
 #include "TagConstants.h"
@@ -51,6 +52,7 @@ DECLARE_FLAG_INT32(batch_send_metric_size);
 DECLARE_FLAG_INT32(max_send_log_group_size);
 DECLARE_FLAG_DOUBLE(sls_serialize_size_expansion_ratio);
 DECLARE_FLAG_BOOL(send_prefer_real_ip);
+DECLARE_FLAG_BOOL(enable_metricstore_channel);
 DECLARE_FLAG_STRING(default_access_key_id);
 DECLARE_FLAG_STRING(default_access_key);
 
@@ -83,6 +85,7 @@ public:
     void TestSerializeAndPushGroupListSerializeFail();
     void OnGoPipelineSend();
     void TestSendPipelineEventGroup();
+    void TestSendMetricNamesUnchanged();
     void TestSendPipelineEventGroupProfile();
 
 protected:
@@ -2238,6 +2241,58 @@ void FlusherSLSUnittest::TestSendPipelineEventGroup() {
     EXPECT_FALSE(flusher.Send(empty, ""));
 }
 
+void FlusherSLSUnittest::TestSendMetricNamesUnchanged() {
+    const vector<string> metricNames{"system.cpu.utilization", "123", "queue_depth"};
+    models::PipelineEventGroup pb;
+    for (const auto& name : metricNames) {
+        auto* metric = pb.mutable_metrics()->add_events();
+        metric->set_timestamp(1700000000000000000ULL);
+        metric->set_name(name);
+        metric->mutable_untypedsinglevalue()->set_value(1);
+    }
+    Json::Value config, optionalGoPipeline;
+    config["Type"] = "flusher_sls";
+    config["Project"] = "test_project";
+    config["Logstore"] = "test_store";
+    config["Region"] = "test_region";
+    config["Endpoint"] = "test_region.log.aliyuncs.com";
+    config["CompressType"] = "none";
+
+    GFLAGS_NAMESPACE::FlagSaver savedFlags;
+    auto checkNames = [&](const char* telemetryType, bool enableMetricStoreChannel) {
+        SCOPED_TRACE(testing::Message() << telemetryType
+                                        << ", enable_metricstore_channel=" << enableMetricStoreChannel);
+        BOOL_FLAG(enable_metricstore_channel) = enableMetricStoreChannel;
+        config["TelemetryType"] = telemetryType;
+        FlusherSLS flusher;
+        flusher.SetContext(ctx);
+        flusher.CreateMetricsRecordRef(FlusherSLS::sName, "1");
+        ASSERT_TRUE(flusher.Init(config, optionalGoPipeline));
+        flusher.CommitMetricsRecordRef();
+        ASSERT_TRUE(flusher.Send(pb, ""));
+
+        vector<SenderQueueItem*> items;
+        SenderQueueManager::GetInstance()->GetAvailableItems(items, 80);
+        ASSERT_EQ(1U, items.size());
+        auto* item = static_cast<SLSSenderQueueItem*>(items.front());
+        sls_logs::LogGroup result;
+        ASSERT_TRUE(result.ParseFromString(item->mData));
+        SenderQueueManager::GetInstance()->RemoveItem(item->mQueueKey, item);
+        vector<string> names;
+        for (const auto& log : result.logs()) {
+            for (const auto& content : log.contents()) {
+                if (content.key() == "__name__") {
+                    names.push_back(content.value());
+                }
+            }
+        }
+        EXPECT_EQ(metricNames, names);
+    };
+    checkNames("logs", true);
+    checkNames("metrics", true);
+    checkNames("metrics", false);
+}
+
 void FlusherSLSUnittest::TestSendPipelineEventGroupProfile() {
     FlusherSLS flusher;
     flusher.mProject = "profile-project";
@@ -2274,6 +2329,7 @@ void FlusherSLSUnittest::TestSendPipelineEventGroupProfile() {
 }
 
 UNIT_TEST_CASE(FlusherSLSUnittest, TestSendPipelineEventGroup)
+UNIT_TEST_CASE(FlusherSLSUnittest, TestSendMetricNamesUnchanged)
 UNIT_TEST_CASE(FlusherSLSUnittest, TestSendPipelineEventGroupProfile)
 UNIT_TEST_CASE(FlusherSLSUnittest, OnSuccessfulInit)
 UNIT_TEST_CASE(FlusherSLSUnittest, OnFailedInit)
