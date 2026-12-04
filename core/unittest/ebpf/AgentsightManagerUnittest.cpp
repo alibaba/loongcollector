@@ -477,7 +477,7 @@ public:
         ProcessQueueManager::GetInstance()->EnablePop(configName);
         APSARA_TEST_EQUAL(0, mgr.AddOrUpdateConfig(&ctx, 0, nullptr, asVariant()));
         // ProcessQueueManager is a singleton and queues from earlier tests in this binary are never
-        // torn down, so PopItem(0, ...) could otherwise return someone else's leftovers.
+        // torn down, so PopItem(0, 1, ...) could otherwise return someone else's leftovers.
         drainProcessQueues();
         return key;
     }
@@ -485,7 +485,7 @@ public:
     static void drainProcessQueues() {
         std::unique_ptr<ProcessQueueItem> item;
         std::string configName;
-        while (ProcessQueueManager::GetInstance()->PopItem(0, item, configName)) {
+        while (ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName)) {
         }
     }
 
@@ -494,7 +494,7 @@ public:
     static std::vector<LogEvent*> popLogEvents(std::unique_ptr<ProcessQueueItem>& item) {
         std::vector<LogEvent*> logs;
         std::string configName;
-        if (!ProcessQueueManager::GetInstance()->PopItem(0, item, configName)) {
+        if (!ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName)) {
             return logs;
         }
         for (auto& e : item->mEventGroup.MutableEvents()) {

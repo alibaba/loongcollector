@@ -51,7 +51,7 @@ private:
 
     void Run(uint32_t threadNo);
 
-    uint32_t mThreadCount = 1;
+    const uint32_t mThreadCount;
     std::vector<std::future<void>> mThreadRes;
     std::atomic_bool mIsFlush = false;
 

@@ -171,12 +171,12 @@ void CpuProfilingManagerUnittest::TestHandleCpuProfilingEventSingleConfig() {
     std::string configName;
     // handle profiling event and send it to queue
     mManager->HandleCpuProfilingEvent(3, "abc", "abc:3;a;b;c 10", 10);
-    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test-1", configName);
 
     // pid=4 not in router, so queue is empty
     mManager->HandleCpuProfilingEvent(4, "abc", "abc:4;a;b;c 10", 10);
-    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
 }
 
 void CpuProfilingManagerUnittest::TestHandleCpuProfilingEventMultiConfig() {
@@ -221,20 +221,20 @@ void CpuProfilingManagerUnittest::TestHandleCpuProfilingEventMultiConfig() {
 
     // handle pid 1, queue 1 get item
     mManager->HandleCpuProfilingEvent(1, "abc", "abc:1;a;b;c 10", 10);
-    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test-multi-1", configName);
-    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
 
     // handle pid 2, queue 1 and queue 2 get item
     mManager->HandleCpuProfilingEvent(2, "abc", "abc:2;a;b;c 10", 10);
-    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test-multi-1", configName);
-    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test-multi-2", configName);
 
     // handle pid 4, no queue get item
     mManager->HandleCpuProfilingEvent(4, "abc", "abc:4;a;b;c 10", 10);
-    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_FALSE(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
 }
 
 void CpuProfilingManagerUnittest::TestAddContentToEventBasic() {

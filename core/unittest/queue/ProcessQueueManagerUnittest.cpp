@@ -19,10 +19,13 @@
 #include "collection_pipeline/queue/ProcessQueueManager.h"
 #include "collection_pipeline/queue/QueueKeyManager.h"
 #include "collection_pipeline/queue/QueueParam.h"
+#include "common/Flags.h"
 #include "models/PipelineEventGroup.h"
 #include "unittest/Unittest.h"
 
 using namespace std;
+
+DECLARE_FLAG_INT32(process_thread_count);
 
 namespace logtail {
 
@@ -34,6 +37,7 @@ public:
     void TestSetQueueUpstreamAndDownStream();
     void TestPushQueue();
     void TestPopItem();
+    void TestExactlyOnceQueueWorkerAffinity();
     void TestIsAllQueueEmpty();
     void OnPipelineUpdate();
 
@@ -50,9 +54,9 @@ private:
     static ProcessQueueManager* sProcessQueueManager;
     static CollectionPipelineContext sCtx;
 
-    unique_ptr<ProcessQueueItem> GenerateItem() {
+    unique_ptr<ProcessQueueItem> GenerateItem(size_t inputIndex = 0) {
         PipelineEventGroup g(make_shared<SourceBuffer>());
-        return make_unique<ProcessQueueItem>(std::move(g), 0);
+        return make_unique<ProcessQueueItem>(std::move(g), inputIndex);
     }
 };
 
@@ -290,20 +294,20 @@ void ProcessQueueManagerUnittest::TestPopItem() {
     sProcessQueueManager->mCurrentQueueIndex = {1, prev(prev(sProcessQueueManager->mPriorityQueue[1].end()))};
 
     // the item comes from the queue between current index and queue list end
-    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test_config_3", configName);
     APSARA_TEST_EQUAL(1U, sProcessQueueManager->mCurrentQueueIndex.first);
     APSARA_TEST_TRUE(sProcessQueueManager->mCurrentQueueIndex.second == sProcessQueueManager->mQueues[key4].first);
 
     // the item comes from the queue between queue list and current index
-    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test_config_2", configName);
     APSARA_TEST_EQUAL(1U, sProcessQueueManager->mCurrentQueueIndex.first);
     APSARA_TEST_TRUE(sProcessQueueManager->mCurrentQueueIndex.second == sProcessQueueManager->mQueues[key3].first);
 
     sProcessQueueManager->PushQueue(key1, GenerateItem());
     // the item comes from queue list other than the one pointed by current index
-    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test_config_1", configName);
     APSARA_TEST_EQUAL(0U, sProcessQueueManager->mCurrentQueueIndex.first);
     APSARA_TEST_TRUE(sProcessQueueManager->mCurrentQueueIndex.second == sProcessQueueManager->mQueues[key1].first);
@@ -311,16 +315,45 @@ void ProcessQueueManagerUnittest::TestPopItem() {
     sProcessQueueManager->mCurrentQueueIndex = {1, prev(sProcessQueueManager->mPriorityQueue[1].end())};
     sProcessQueueManager->PushQueue(5, GenerateItem());
     // the item comes from exactly once queue
-    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, item, configName));
+    APSARA_TEST_TRUE(sProcessQueueManager->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL("test_config_5", configName);
     APSARA_TEST_EQUAL(0U, sProcessQueueManager->mCurrentQueueIndex.first);
     APSARA_TEST_TRUE(sProcessQueueManager->mCurrentQueueIndex.second == sProcessQueueManager->mQueues[key1].first);
 
     sProcessQueueManager->mCurrentQueueIndex = {1, prev(sProcessQueueManager->mPriorityQueue[1].end())};
     // no item
-    APSARA_TEST_FALSE(sProcessQueueManager->PopItem(0, item, configName));
+    APSARA_TEST_FALSE(sProcessQueueManager->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL(0U, sProcessQueueManager->mCurrentQueueIndex.first);
     APSARA_TEST_TRUE(sProcessQueueManager->mCurrentQueueIndex.second == sProcessQueueManager->mQueues[key1].first);
+}
+
+void ProcessQueueManagerUnittest::TestExactlyOnceQueueWorkerAffinity() {
+    GFLAGS_NAMESPACE::FlagSaver flagSaver;
+    INT32_FLAG(process_thread_count) = 1;
+    constexpr uint32_t kThreadCount = 4;
+    auto* exactlyOnceQueues = ExactlyOnceQueueManager::GetInstance();
+    CollectionPipelineContext ctx;
+    for (QueueKey key = kThreadCount; key < 2 * kThreadCount; ++key) {
+        ctx.SetConfigName("config_" + to_string(key));
+        exactlyOnceQueues->CreateOrUpdateQueue(key, 0, ctx, vector<RangeCheckpointPtr>(2));
+        exactlyOnceQueues->EnablePopProcessQueue(ctx.GetConfigName());
+        for (size_t i = 0; i < 2; ++i) {
+            APSARA_TEST_EQUAL(QueueStatus::OK, sProcessQueueManager->PushQueue(key, GenerateItem(i)));
+        }
+    }
+
+    unique_ptr<ProcessQueueItem> item;
+    string configName;
+    for (uint32_t threadNo = 0; threadNo < kThreadCount; ++threadNo) {
+        const string expectedConfig = "config_" + to_string(kThreadCount + threadNo);
+        for (size_t i = 0; i < 2; ++i) {
+            APSARA_TEST_TRUE_FATAL(sProcessQueueManager->PopItem(threadNo, kThreadCount, item, configName));
+            APSARA_TEST_EQUAL(expectedConfig, configName);
+            APSARA_TEST_EQUAL(i, item->mInputIndex);
+        }
+        APSARA_TEST_FALSE(sProcessQueueManager->PopItem(threadNo, kThreadCount, item, configName));
+    }
+    APSARA_TEST_TRUE(sProcessQueueManager->IsAllQueueEmpty());
 }
 
 void ProcessQueueManagerUnittest::TestIsAllQueueEmpty() {
@@ -352,14 +385,14 @@ void ProcessQueueManagerUnittest::TestIsAllQueueEmpty() {
 
     unique_ptr<ProcessQueueItem> item;
     string configName;
-    sProcessQueueManager->PopItem(0, item, configName);
+    sProcessQueueManager->PopItem(0, 1, item, configName);
     APSARA_TEST_TRUE(sProcessQueueManager->IsAllQueueEmpty());
 
     // non empty exactly once process queue
     sProcessQueueManager->PushQueue(key3, GenerateItem());
     APSARA_TEST_FALSE(sProcessQueueManager->IsAllQueueEmpty());
 
-    sProcessQueueManager->PopItem(0, item, configName);
+    sProcessQueueManager->PopItem(0, 1, item, configName);
     APSARA_TEST_TRUE(sProcessQueueManager->IsAllQueueEmpty());
 }
 
@@ -448,6 +481,7 @@ UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestDeleteQueue)
 UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestSetQueueUpstreamAndDownStream)
 UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestPushQueue)
 UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestPopItem)
+UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestExactlyOnceQueueWorkerAffinity)
 UNIT_TEST_CASE(ProcessQueueManagerUnittest, TestIsAllQueueEmpty)
 UNIT_TEST_CASE(ProcessQueueManagerUnittest, OnPipelineUpdate)
 
