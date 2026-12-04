@@ -413,10 +413,11 @@ void RelabelConfigUnittest::TestLabelDrop() {
     configStr = R"(
         [{
                 "action": "labeldrop",
-                "regex": "__meta.*"
+                "regex": "__.*"
         }]
     )";
     Labels labelDropLabels;
+    labelDropLabels.Set("__name__", "target_label");
     labelDropLabels.Set("__meta_kubernetes_pod_ip", "172.17.0.3");
     labelDropLabels.Set("pod_ip", "172.17.0.3");
     labelDropLabels.Set("__meta_kubernetes_pod_label_app", "node-Exporter");
@@ -428,6 +429,7 @@ void RelabelConfigUnittest::TestLabelDrop() {
 
     configList.Process(result);
     APSARA_TEST_EQUAL((size_t)1, result.Size());
+    APSARA_TEST_EQUAL("", result.Get("__name__"));
     APSARA_TEST_EQUAL("172.17.0.3", result.Get("pod_ip"));
 }
 

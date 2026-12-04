@@ -34,6 +34,7 @@ public:
     void TestAddAutoMetrics();
     void TestHonorLabels();
     void TestRenameMetricName();
+    void TestLabelDropPreservesMetricName();
 
     CollectionPipelineContext mContext;
 };
@@ -390,11 +391,58 @@ to_be_removed{tenant="x123"} 3.0
     APSARA_TEST_EQUAL(1, up.GetValue<UntypedSingleValue>()->mValue);
 }
 
+void ProcessorPromRelabelMetricNativeUnittest::TestLabelDropPreservesMetricName() {
+    Json::Value config;
+    string errorMsg;
+    const string configStr = R"JSON({
+        "job_name": "test_job",
+        "metric_relabel_configs": [
+            {"action": "replace", "source_labels": ["__name__"], "regex": "old_(.+)", "target_label": "__name__"},
+            {"action": "labeldrop", "regex": "__.*"},
+            {"action": "drop", "source_labels": ["__tmp_marker"], "regex": ".+"},
+            {"action": "replace", "source_labels": ["__name__"], "target_label": "metric_name"}
+        ]
+    })JSON";
+    ASSERT_TRUE(ParseJsonTable(configStr, config, errorMsg)) << errorMsg;
+    ProcessorPromRelabelMetricNative processor;
+    processor.SetContext(mContext);
+    ASSERT_TRUE(processor.Init(config));
+
+    TextParser parser;
+    const string rawData = R"(
+old_requests_total{job="api",__tmp_marker="remove"} 1
+queue_depth{job="api",__tmp_marker="remove"} 2
+)";
+    auto group = parser.Parse(rawData, 0, 0);
+    ASSERT_EQ(2U, group.GetEvents().size());
+    ASSERT_EQ("remove", group.GetEvents().front().Cast<MetricEvent>().GetTag("__tmp_marker").to_string());
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_TIMESTAMP_MILLISEC, string("1715829785083"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_ID, string("123"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_TOTAL, string("1"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_UP_STATE, ToString(true));
+    processor.Process(group);
+
+    const auto& events = group.GetEvents();
+    ASSERT_GE(events.size(), 3U);
+    const auto& up = events.back().Cast<MetricEvent>();
+    ASSERT_EQ(prometheus::UP, up.GetName().to_string());
+    EXPECT_EQ(1, up.GetValue<UntypedSingleValue>()->mValue);
+    const vector<string> expectedNames{"requests_total", "queue_depth"};
+    for (size_t i = 0; i < expectedNames.size(); ++i) {
+        const auto& metric = events[i].Cast<MetricEvent>();
+        EXPECT_EQ(expectedNames[i], metric.GetName().to_string());
+        EXPECT_EQ(expectedNames[i], metric.GetTag("metric_name").to_string());
+        EXPECT_EQ("api", metric.GetTag("job").to_string());
+        EXPECT_FALSE(metric.HasTag(prometheus::NAME));
+    }
+}
+
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestInit)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestProcess)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestAddAutoMetrics)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestHonorLabels)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestRenameMetricName)
+UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestLabelDropPreservesMetricName)
 
 
 } // namespace logtail

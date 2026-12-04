@@ -127,7 +127,7 @@ ScrapeConfig 兼容绝大部分 [Prometheus 官方配置中的 `scrape_config`](
 
     以上配置在 LoongCollector 中只丢弃 `debug_` 开头的样本；如需在 Prometheus 中达到同样效果，请改用 `action: drop`。
 
-6. **`metric_relabel_configs` 中的 `labelkeep` 会保留当前指标名。** 例如，`regex: 'job|instance'` 会过滤掉其他普通标签，并保留 `__name__`。如果前面的规则已经重命名指标，后续规则通过 `source_labels: [__name__]` 读到的是新名称。在原生 Prometheus 中，要得到相同结果，需将正则写为 `'__name__|job|instance'`。
+6. **`metric_relabel_configs` 中的 `labelkeep` 和 `labeldrop` 都会保留当前指标名。** 例如，`labelkeep` 使用 `regex: 'job|instance'` 会保留指标名和这两个标签。`labeldrop` 使用 `regex: '__.*'` 会删除其他以 `__` 开头的标签。如果前面的规则已经重命名指标，后续规则通过 `source_labels: [__name__]` 读到的是新名称。原生 Prometheus 对 `__name__` 也应用这两种过滤规则，因此使用上述 `labelkeep` 配置时需将正则写为 `'__name__|job|instance'` 才能保留指标名。
 
 ## 样例
 

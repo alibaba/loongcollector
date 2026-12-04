@@ -214,26 +214,16 @@ bool RelabelConfig::Process(Labels& l) const {
             });
             break;
         }
-        case Action::LABELDROP: {
-            vector<string> toDel;
-            l.Range([&](const string& key, const string& value) {
-                if (boost::regex_match(key, mRegex)) {
-                    toDel.push_back(key);
-                }
-            });
-            for (const auto& item : toDel) {
-                l.Del(item);
-            }
-            break;
-        }
+        case Action::LABELDROP:
         case Action::LABELKEEP: {
+            const bool dropMatching = mAction == Action::LABELDROP;
             vector<string> toDel;
-            l.Range([&](const string& key, const string& value) {
-                // Keep the current metric name available to later rules even when the allowlist omits it.
+            l.Range([&](const string& key, const string&) {
+                // Keep the current metric name available to later rules and the outgoing sample.
                 if (key == prometheus::NAME && l.HasMetricEvent()) {
                     return;
                 }
-                if (!boost::regex_match(key, mRegex)) {
+                if (boost::regex_match(key, mRegex) == dropMatching) {
                     toDel.push_back(key);
                 }
             });
