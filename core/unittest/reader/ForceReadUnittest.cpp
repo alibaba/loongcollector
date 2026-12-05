@@ -184,7 +184,7 @@ void ForceReadUnittest::TestTimeoutForceRead() {
         pHanlder->Handle(e1);
         std::unique_ptr<ProcessQueueItem> item;
         std::string configName;
-        bool result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        bool result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent1 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart1(expectedContent.get());
@@ -193,7 +193,7 @@ void ForceReadUnittest::TestTimeoutForceRead() {
 
         Event e2 = *pHanlder->mNameReaderMap[utf8File][0]->CreateFlushTimeoutEvent().get();
         pHanlder->Handle(e2);
-        result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent2 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart2(expectedContent.get());
@@ -229,14 +229,14 @@ void ForceReadUnittest::TestTimeoutForceRead() {
         pHanlder->Handle(e1);
         std::unique_ptr<ProcessQueueItem> item;
         std::string configName;
-        bool result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        bool result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent1 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         APSARA_TEST_STREQ_FATAL(sourceEvent1.GetContent(DEFAULT_CONTENT_KEY).data(), expectedPart1.c_str());
 
         Event e2 = *pHanlder->mNameReaderMap[utf8File][0]->CreateFlushTimeoutEvent().get();
         pHanlder->Handle(e2);
-        result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent2 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart2(expectedContent.get());
@@ -275,7 +275,7 @@ void ForceReadUnittest::TestTimeoutForceRead() {
         pHanlder->Handle(e1);
         std::unique_ptr<ProcessQueueItem> item;
         std::string configName;
-        bool result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        bool result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent1 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         APSARA_TEST_STREQ_FATAL(sourceEvent1.GetContent(DEFAULT_CONTENT_KEY).data(), expectedPart1.c_str());
@@ -291,7 +291,7 @@ void ForceReadUnittest::TestTimeoutForceRead() {
                          reader.mDevInode.dev,
                          reader.mDevInode.inode);
         pHanlder->Handle(e2);
-        result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent2 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart2(expectedContent.get());
@@ -302,7 +302,7 @@ void ForceReadUnittest::TestTimeoutForceRead() {
 
         pHanlder->Handle(e3);
         // Current timeout event is invalid
-        result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_FALSE_FATAL(result);
     }
     {
@@ -351,7 +351,7 @@ void ForceReadUnittest::TestFileCloseForceRead() {
         pHanlder->Handle(e1);
         std::unique_ptr<ProcessQueueItem> item;
         std::string configName;
-        bool result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        bool result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent1 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart1(expectedContent.get());
@@ -362,7 +362,7 @@ void ForceReadUnittest::TestFileCloseForceRead() {
         pHanlder->mNameReaderMap[utf8File][0]->CloseFilePtr();
 
         pHanlder->Handle(e2);
-        result = ProcessQueueManager::GetInstance()->PopItem(1, item, configName);
+        result = ProcessQueueManager::GetInstance()->PopItem(1, 2, item, configName);
         APSARA_TEST_TRUE_FATAL(result);
         LogEvent& sourceEvent2 = item.get()->mEventGroup.MutableEvents()[0].Cast<LogEvent>();
         std::string expectedPart2(expectedContent.get());

@@ -26,8 +26,6 @@
 DEFINE_FLAG_INT32(count_bounded_process_queue_capacity, "", 5);
 DEFINE_FLAG_INT32(bytes_bounded_process_queue_capacity, "", 10 * 1024 * 1024);
 
-DECLARE_FLAG_INT32(process_thread_count);
-
 using namespace std;
 
 namespace logtail {
@@ -164,8 +162,14 @@ QueueStatus ProcessQueueManager::PushQueue(QueueKey key, unique_ptr<ProcessQueue
     return QueueStatus::OK;
 }
 
-bool ProcessQueueManager::PopItem(int64_t threadNo, unique_ptr<ProcessQueueItem>& item, string& configName) {
+bool ProcessQueueManager::PopItem(uint32_t threadNo,
+                                  uint32_t threadCount,
+                                  unique_ptr<ProcessQueueItem>& item,
+                                  string& configName) {
     configName.clear();
+    if (threadNo >= threadCount) {
+        return false;
+    }
     lock_guard<mutex> lock(mQueueMux);
     for (size_t i = 0; i <= sMaxPriority; ++i) {
         ProcessQueueIterator iter;
@@ -209,8 +213,8 @@ bool ProcessQueueManager::PopItem(int64_t threadNo, unique_ptr<ProcessQueueItem>
             for (auto iter = ExactlyOnceQueueManager::GetInstance()->mProcessPriorityQueue[i].begin();
                  iter != ExactlyOnceQueueManager::GetInstance()->mProcessPriorityQueue[i].end();
                  ++iter) {
-                // process queue for exactly once can only be assgined to one specific thread
-                if (iter->GetKey() % INT32_FLAG(process_thread_count) != threadNo) {
+                // Each exactly-once queue must stay on the same runner thread.
+                if (iter->GetKey() % threadCount != threadNo) {
                     continue;
                 }
                 if (!iter->Pop(item)) {

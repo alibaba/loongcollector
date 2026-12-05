@@ -116,7 +116,7 @@ void ProcessorRunner::Run(uint32_t threadNo) {
         SET_GAUGE(sLastRunTime, curTime);
         unique_ptr<ProcessQueueItem> item;
         string configName;
-        if (!ProcessQueueManager::GetInstance()->PopItem(threadNo, item, configName)) {
+        if (!ProcessQueueManager::GetInstance()->PopItem(threadNo, mThreadCount, item, configName)) {
             if (mIsFlush && ProcessQueueManager::GetInstance()->IsAllQueueEmpty()) {
                 break;
             }

@@ -140,6 +140,7 @@ private:
     int32_t mProcessThreadCount;
     bool mInputFlowControl;
     bool mResourceAutoScale;
+    bool mCpuUsageLimitFromCgroup = false;
     float mMachineCpuUsageThreshold;
     float mScaledCpuUsageUpLimit;
 
@@ -314,6 +315,14 @@ private:
     // Read values will replace corresponding configs in loongcollector_config.json.
     void LoadEnvResourceLimit();
 
+    // LoadCgroupResourceLimit derives CPU/memory self-limits from the process cgroup when the opt-in flag
+    // resource_limit_from_cgroup is enabled. Called after LoadEnvResourceLimit, so a readable, finite cgroup
+    // limit takes precedence over env/json/flag; per resource, an unreadable or unlimited limit keeps the
+    // value already loaded from the existing config chain. When the CPU limit is readable and
+    // process_thread_count is not explicitly configured, it is also derived as the rounded core count.
+    void LoadCgroupResourceLimit(const Json::Value& confJson);
+    static int32_t deriveProcessThreadCount(float cpuCores, unsigned hardwareConcurrency);
+
     // logtail is in purage container mode when STRING_FLAG(ilogtail_user_defined_id_env_name) or
     // "ALIYUN_LOGTAIL_USER_DEFINED_ID" exist and /logtail_host exist
     void CheckPurageContainerMode();
@@ -387,6 +396,7 @@ public:
     float GetMachineCpuUsageThreshold() const { return mMachineCpuUsageThreshold; }
     float GetScaledCpuUsageUpLimit() const { return mScaledCpuUsageUpLimit; }
     float GetCpuUsageUpLimit() const { return mCpuUsageUpLimit; }
+    bool IsCpuUsageLimitFromCgroup() const { return mCpuUsageLimitFromCgroup; }
 
     // 文件标签相关，获取从文件中来的tags
     std::vector<sls_logs::LogTag>& GetFileTags() { return mFileTags.getReadBuffer(); }

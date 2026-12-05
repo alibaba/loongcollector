@@ -182,6 +182,7 @@ private:
 #endif
 
 #ifdef APSARA_UNIT_TEST_MAIN
+    friend class AppConfigUnittest;
     friend class ConfigUpdatorUnittest;
 #endif
 };

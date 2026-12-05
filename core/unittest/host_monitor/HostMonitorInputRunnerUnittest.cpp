@@ -114,7 +114,7 @@ void HostMonitorInputRunnerUnittest::TestScheduleOnce() const {
 
     auto item = std::make_unique<ProcessQueueItem>(std::make_shared<SourceBuffer>(), 0);
     ProcessQueueManager::GetInstance()->EnablePop(configName);
-    APSARA_TEST_TRUE_FATAL(ProcessQueueManager::GetInstance()->PopItem(0, item, configName));
+    APSARA_TEST_TRUE_FATAL(ProcessQueueManager::GetInstance()->PopItem(0, 1, item, configName));
     APSARA_TEST_EQUAL_FATAL("test", configName);
 
     // Stop() 会处理 ThreadPool 的停止，不需要手动调用 mThreadPool->Stop()
