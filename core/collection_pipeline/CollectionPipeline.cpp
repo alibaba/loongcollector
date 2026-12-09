@@ -593,7 +593,13 @@ void CollectionPipeline::CopyNativeGlobalParamToGoPipeline(Json::Value& pipeline
 void CollectionPipeline::CopyTagParamToGoPipeline(Json::Value& root, const Json::Value* config) {
     if (!root.isNull()) {
         Json::Value& global = root["global"];
-        root["global"]["EnableProcessorTag"] = true;
+        global["EnableProcessorTag"] = true;
+        const auto& globalConfig = mContext.GetGlobalConfig();
+        if ((globalConfig.mTopicType == GlobalConfig::TopicType::CUSTOM
+             || globalConfig.mTopicType == GlobalConfig::TopicType::MACHINE_GROUP_TOPIC)
+            && !globalConfig.mTopicFormat.empty()) {
+            global["DefaultLogTopic"] = globalConfig.mTopicFormat;
+        }
         if (config == nullptr) {
             return;
         }

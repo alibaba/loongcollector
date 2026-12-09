@@ -19,6 +19,8 @@ import (
 	"github.com/alibaba/ilogtail/pkg/models"
 )
 
+const reservedTopicTagKey = "__topic__"
+
 type TagKey int
 
 const (
@@ -33,13 +35,15 @@ type ProcessorTag struct {
 	pipelineMetaTagKey     map[TagKey]string
 	appendingAllEnvMetaTag bool
 	agentEnvMetaTagKey     map[string]string
+	defaultLogTopic        string
 }
 
-func NewProcessorTag(pipelineMetaTagKey map[string]string, appendingAllEnvMetaTag bool, agentEnvMetaTagKey map[string]string) *ProcessorTag {
+func NewProcessorTag(pipelineMetaTagKey map[string]string, appendingAllEnvMetaTag bool, agentEnvMetaTagKey map[string]string, defaultLogTopic string) *ProcessorTag {
 	processorTag := &ProcessorTag{
 		pipelineMetaTagKey:     make(map[TagKey]string),
 		appendingAllEnvMetaTag: appendingAllEnvMetaTag,
 		agentEnvMetaTagKey:     agentEnvMetaTagKey,
+		defaultLogTopic:        defaultLogTopic,
 	}
 	processorTag.parseAllConfigurableTags(pipelineMetaTagKey)
 	return processorTag
@@ -73,6 +77,10 @@ func (p *ProcessorTag) Process(in *models.PipelineGroupEvents) {
 				}
 			}
 		}
+	}
+	if p.defaultLogTopic != "" && len(in.Events) > 0 && in.Events[0] != nil &&
+		in.Events[0].GetType() == models.EventTypeLogging && !in.Group.Tags.Contains(reservedTopicTagKey) {
+		in.Group.Tags.Add(reservedTopicTagKey, p.defaultLogTopic)
 	}
 }
 

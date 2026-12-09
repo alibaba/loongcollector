@@ -27,7 +27,7 @@
 | global                           | object     | 否        | 空       | 采集配置级全局参数，C++ 与 Go 侧都会读取；未列出的键可能作为扩展字段传给 Go 插件（见 `GlobalConfig::Init` 与 `extendedParams`）。                           |
 | global.StructureType | string | 否 | v2 | Go 侧统一使用事件 Pipeline。省略或设置 `v2` 均启用统一 runner；`v1` 不再支持。 |
 | global.TopicType | string | 否 | `none` | 日志主题类型。使用 `custom` 设置固定主题；`machine_group_topic` 使用下发的机器组主题。文件采集还支持 `filepath` 和 `default`。 |
-| global.TopicFormat | string | 取决于 TopicType | 空 | `custom` 和 `machine_group_topic` 使用非空字符串作为主题。经过原生标签处理器的日志组缺少 `__topic__` 时会补上此值。对于 `filepath`，填写用于提取文件路径中主题的正则表达式。 |
+| global.TopicFormat | string | 取决于 TopicType | 空 | `custom` 和 `machine_group_topic` 使用非空字符串作为主题。经过原生或 Go 标签处理器的日志组缺少 `__topic__` 时会补上此值，已有主题（包括空字符串）保持不变。对于 `filepath`，填写用于提取文件路径中主题的正则表达式。 |
 | global.InputIntervalMs           | int        | 否        | 1000    | **扩展（Go）Input** 侧默认调度间隔，单位毫秒（不限于 MetricInput；与 `pkg/config.GlobalConfig.InputIntervalMs` 默认一致）。               |
 | global.InputMaxFirstCollectDelayMs| int       | 否        | 10000   | 扩展 Input 首次采集前随机等待上限（毫秒）；若大于 `InputIntervalMs` 则实际按间隔封顶（见 Go `GlobalConfig` 注释）。               |
 | global.EnableTimestampNanosecond | bool       | 否        | false   | 是否在序列化等路径中启用纳秒时间戳（C++ `GlobalConfig` 与传给 Go 的全局字段一致）。               |
