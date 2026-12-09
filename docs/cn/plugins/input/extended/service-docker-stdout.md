@@ -84,7 +84,7 @@
 
 ## 容器标签
 
-`service_docker_stdout` 和 `service_docker_stdout_raw` 默认将容器名、IP、镜像及配置的外部标签写入事件组 Tag。与 `input_container_stdio` 一样，缺失的外部值不生成 Tag，已配置的外部映射可覆盖同名容器 Tag。
+启用事件组标签后，`service_docker_stdout` 和 `service_docker_stdout_raw` 将容器名、IP、镜像及配置的外部标签写入事件组 Tag。与 `input_container_stdio` 一样，缺失的外部值不生成 Tag，已配置的外部映射可覆盖同名容器 Tag。
 
 在 `service_docker_stdout` 或 `service_docker_stdout_raw` 的输入配置里省略 `UsePipelineEventTags` 或设为 `false` 时，容器字段按旧版格式写入正文，例如 `_container_name_` 和 `_image_name_`。显式设置 `UsePipelineEventTags: true` 后，`global.UsingOldContentTag` 省略或为 `false` 时写入组标签，为 `true` 时写入正文。
 
