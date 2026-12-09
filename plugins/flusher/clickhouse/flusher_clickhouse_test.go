@@ -126,13 +126,13 @@ func (c *captureClickHouseConn) QueryRow(_ context.Context, _ string, _ ...inter
 	return nil
 }
 
-func (c *captureClickHouseConn) PrepareBatch(_ context.Context, _ string) (driver.Batch, error) {
+func (c *captureClickHouseConn) PrepareBatch(_ context.Context, _ string, _ ...driver.PrepareBatchOption) (driver.Batch, error) {
 	return nil, nil
 }
 
 func (c *captureClickHouseConn) Exec(_ context.Context, _ string, _ ...interface{}) error { return nil }
 
-func (c *captureClickHouseConn) AsyncInsert(_ context.Context, query string, _ bool) error {
+func (c *captureClickHouseConn) AsyncInsert(_ context.Context, query string, _ bool, _ ...any) error {
 	const marker = ", '"
 	idx := strings.Index(query, marker)
 	if idx < 0 {
