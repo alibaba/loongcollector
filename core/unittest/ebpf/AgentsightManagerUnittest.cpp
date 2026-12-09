@@ -24,10 +24,12 @@
 #include "json/json.h"
 
 #include "app_config/AppConfig.h"
+#include "collection_pipeline/CollectionPipeline.h"
 #include "collection_pipeline/CollectionPipelineContext.h"
 #include "collection_pipeline/queue/ProcessQueueItem.h"
 #include "collection_pipeline/queue/ProcessQueueManager.h"
 #include "collection_pipeline/queue/QueueKeyManager.h"
+#include "collection_pipeline/serializer/SLSSerializer.h"
 #include "common/FileSystemUtil.h"
 #include "common/StringView.h"
 #include "constants/TagConstants.h"
@@ -39,6 +41,9 @@
 #include "ebpf/type/FileEvent.h"
 #include "models/LogEvent.h"
 #include "models/PipelineEventGroup.h"
+#include "plugin/flusher/sls/FlusherSLS.h"
+#include "plugin/processor/inner/ProcessorTagNative.h"
+#include "protobuf/sls/sls_logs.pb.h"
 #include "unittest/Unittest.h"
 #include "unittest/ebpf/ManagerUnittestBase.h"
 
@@ -551,6 +556,7 @@ public:
     void TestRawHttpsFallbackMissingSymbolDisablesReporting();
     void TestRawHttpsFallbackResetOnRemoveAndDestroy();
     void TestHttpsEventRequestOnlyEmitsOneLog();
+    void TestConfiguredTopicInSlsLogGroups();
     void TestHttpsEventPairCorrelationFields();
     void TestHttpsEventRequestHeaderAllowlist();
     void TestHttpsEventWithoutPipelineContextDrops();
@@ -986,6 +992,47 @@ void AgentsightManagerUnittest::TestRawHttpsFallbackResetOnRemoveAndDestroy() {
     gRead.read_mode = 3;
     APSARA_TEST_EQUAL(0, mgr->OnEpollReadable());
     gRead = decltype(gRead){};
+}
+
+void AgentsightManagerUnittest::TestConfiguredTopicInSlsLogGroups() {
+    const char* configName = "p_agentsight_topic";
+    auto mgr = makeManager();
+    registerConfigWithPoppableQueue(*mgr, configName);
+    APSARA_TEST_EQUAL_FATAL(0, mgr->HandleEvent(makeMinimalLlmRecord(configName, "session")));
+    APSARA_TEST_EQUAL_FATAL(0, mgr->HandleEvent(makeHttpsRecord(configName, HttpsSpec{})));
+
+    CollectionPipeline pipeline;
+    auto& ctx = pipeline.GetContext();
+    ctx.SetConfigName(configName);
+    ctx.SetPipeline(pipeline);
+    Json::Value config, extended;
+    config["TopicType"] = "custom";
+    config["TopicFormat"] = "agentsight-prod";
+    APSARA_TEST_TRUE_FATAL(ctx.InitGlobalConfig(config, extended));
+    ProcessorTagNative processor;
+    processor.SetContext(ctx);
+    APSARA_TEST_TRUE_FATAL(processor.Init(config));
+    FlusherSLS flusher;
+    flusher.SetContext(ctx);
+    SLSEventGroupSerializer serializer(&flusher);
+
+    for (int i = 0; i < 2; ++i) {
+        std::unique_ptr<ProcessQueueItem> item;
+        APSARA_TEST_TRUE_FATAL(!popLogEvents(item).empty());
+        auto& group = item->mEventGroup;
+        processor.Process(group);
+        BatchedEvents batch(std::move(group.MutableEvents()),
+                            std::move(group.GetSizedTags()),
+                            std::move(group.GetSourceBuffer()),
+                            StringView(),
+                            std::move(group.GetExactlyOnceCheckpoint()));
+        std::string bytes, error;
+        APSARA_TEST_TRUE_FATAL(serializer.DoSerialize(std::move(batch), bytes, error));
+        sls_logs::LogGroup decoded;
+        APSARA_TEST_TRUE_FATAL(decoded.ParseFromString(bytes));
+        APSARA_TEST_EQUAL("agentsight-prod", decoded.topic());
+    }
+    mgr->Destroy();
 }
 
 void AgentsightManagerUnittest::TestHttpsEventRequestOnlyEmitsOneLog() {
@@ -1777,6 +1824,7 @@ UNIT_TEST_CASE(AgentsightManagerUnittest, TestRawHttpsFallbackEnabledRegistersCa
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestRawHttpsFallbackMissingSymbolDisablesReporting);
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestRawHttpsFallbackResetOnRemoveAndDestroy);
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestHttpsEventRequestOnlyEmitsOneLog);
+UNIT_TEST_CASE(AgentsightManagerUnittest, TestConfiguredTopicInSlsLogGroups);
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestHttpsEventPairCorrelationFields);
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestHttpsEventRequestHeaderAllowlist);
 UNIT_TEST_CASE(AgentsightManagerUnittest, TestHttpsEventWithoutPipelineContextDrops);

@@ -134,6 +134,16 @@ void ProcessorTagNative::Process(PipelineEventGroup& logGroup) {
         }
     }
 
+    const auto& global = mContext->GetGlobalConfig();
+    const auto& events = logGroup.GetEvents();
+    if ((global.mTopicType == GlobalConfig::TopicType::CUSTOM
+         || global.mTopicType == GlobalConfig::TopicType::MACHINE_GROUP_TOPIC)
+        && !global.mTopicFormat.empty() && !events.empty() && events.front()
+        && (events.front().Is<LogEvent>() || events.front().Is<RawEvent>())
+        && !logGroup.HasTag(LOG_RESERVED_KEY_TOPIC)) {
+        logGroup.SetTag(LOG_RESERVED_KEY_TOPIC, global.mTopicFormat);
+    }
+
     if (mContext->GetPipeline().IsFlushingThroughGoPipeline()) {
         return;
     }

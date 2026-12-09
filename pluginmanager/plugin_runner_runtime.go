@@ -252,7 +252,7 @@ func (p *pluginRunner) runProcessorInternal(cc *pipeline.AsyncControl) {
 	pipeChan := p.InputPipeContext.Collector().Observe()
 	var processorTag *ProcessorTag
 	if globalConfig := p.LogstoreConfig.GlobalConfig; globalConfig.EnableProcessorTag {
-		processorTag = NewProcessorTag(globalConfig.PipelineMetaTagKey, globalConfig.AppendingAllEnvMetaTag, globalConfig.AgentEnvMetaTagKey)
+		processorTag = NewProcessorTag(globalConfig.PipelineMetaTagKey, globalConfig.AppendingAllEnvMetaTag, globalConfig.AgentEnvMetaTagKey, globalConfig.DefaultLogTopic)
 	}
 	for {
 		select {

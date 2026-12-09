@@ -57,6 +57,8 @@ type GlobalConfig struct {
 	EnableTimestampNanosecond bool
 	EnableSlsMetricsFormat    bool
 	EnableProcessorTag        bool
+	// DefaultLogTopic is the fixed topic resolved by core for Go tag processing.
+	DefaultLogTopic string
 
 	PipelineMetaTagKey     map[string]string
 	AppendingAllEnvMetaTag bool

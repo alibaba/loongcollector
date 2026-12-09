@@ -34,7 +34,7 @@ func TestTagDefault(t *testing.T) {
 		"test_env_tag",
 		"test_env_tag_value",
 	}
-	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string))
+	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string), "")
 	logCtx := &pipeline.LogWithContext{
 		Context: map[string]interface{}{
 			"tags": make([]*protocol.LogTag, 0),
@@ -56,7 +56,7 @@ func TestTagDefault(t *testing.T) {
 	pipelineMetaTagKeyDefault := make(map[string]string)
 	pipelineMetaTagKeyDefault["HOST_NAME"] = defaultConfigTagKeyValue
 	pipelineMetaTagKeyDefault["HOST_IP"] = defaultConfigTagKeyValue
-	processorTag = NewProcessorTag(pipelineMetaTagKeyDefault, true, make(map[string]string))
+	processorTag = NewProcessorTag(pipelineMetaTagKeyDefault, true, make(map[string]string), "")
 	logCtx = &pipeline.LogWithContext{
 		Context: map[string]interface{}{
 			"tags": make([]*protocol.LogTag, 0),
@@ -81,7 +81,7 @@ func TestTagDefaultV2(t *testing.T) {
 		"test_env_tag",
 		"test_env_tag_value",
 	}
-	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string))
+	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string), "")
 	in := &models.PipelineGroupEvents{
 		Group: &models.GroupInfo{
 			Tags: models.NewTags(),
@@ -95,7 +95,7 @@ func TestTagDefaultV2(t *testing.T) {
 	pipelineMetaTagKeyDefault := make(map[string]string)
 	pipelineMetaTagKeyDefault["HOST_NAME"] = defaultConfigTagKeyValue
 	pipelineMetaTagKeyDefault["HOST_IP"] = defaultConfigTagKeyValue
-	processorTag = NewProcessorTag(pipelineMetaTagKeyDefault, true, make(map[string]string))
+	processorTag = NewProcessorTag(pipelineMetaTagKeyDefault, true, make(map[string]string), "")
 	in = &models.PipelineGroupEvents{
 		Group: &models.GroupInfo{
 			Tags: models.NewTags(),
@@ -117,7 +117,7 @@ func TestTagRename(t *testing.T) {
 		"HOST_IP":   "test_host_ip",
 	}, false, map[string]string{
 		"test_env_tag": "test_env_tag_2",
-	})
+	}, "")
 	logCtx := &pipeline.LogWithContext{
 		Context: map[string]interface{}{
 			"tags": make([]*protocol.LogTag, 0),
@@ -147,7 +147,7 @@ func TestTagRenameV2(t *testing.T) {
 		"HOST_IP":   "test_host_ip",
 	}, false, map[string]string{
 		"test_env_tag": "test_env_tag_2",
-	})
+	}, "")
 	in := &models.PipelineGroupEvents{
 		Group: &models.GroupInfo{
 			Tags: models.NewTags(),
@@ -167,7 +167,7 @@ func TestTagDelete(t *testing.T) {
 	processorTag := NewProcessorTag(map[string]string{
 		"HOST_NAME": "",
 		"HOST_IP":   "",
-	}, false, make(map[string]string))
+	}, false, make(map[string]string), "")
 	logCtx := &pipeline.LogWithContext{
 		Context: map[string]interface{}{
 			"tags": make([]*protocol.LogTag, 0),
@@ -186,7 +186,7 @@ func TestTagDeleteV2(t *testing.T) {
 	processorTag := NewProcessorTag(map[string]string{
 		"HOST_NAME": "",
 		"HOST_IP":   "",
-	}, false, make(map[string]string))
+	}, false, make(map[string]string), "")
 	in := &models.PipelineGroupEvents{
 		Group: &models.GroupInfo{
 			Tags: models.NewTags(),
@@ -201,7 +201,7 @@ func TestTagNilDefense(t *testing.T) {
 		"test_env_tag",
 		"test_env_tag_value",
 	}
-	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string))
+	processorTag := NewProcessorTag(make(map[string]string), true, make(map[string]string), "")
 
 	// nil in / nil Group must not panic and must be a no-op.
 	assert.NotPanics(t, func() { processorTag.Process(nil) })
@@ -220,6 +220,58 @@ func TestTagNilDefense(t *testing.T) {
 	assert.NotPanics(t, func() { processorTag.Process(in) })
 	assert.False(t, in.Group.Tags.IsNil())
 	assert.Equal(t, util.GetHostName(), in.Group.Tags.Get(hostNameDefaultTagKey))
+}
+
+func TestTagDefaultLogTopic(t *testing.T) {
+	logEvents := []models.PipelineEvent{models.NewLog("", []byte("message"), "", "", "", models.NewTags(), 1)}
+	cases := []struct {
+		name          string
+		defaultTopic  string
+		tags          map[string]string
+		events        []models.PipelineEvent
+		expectedTopic string
+		hasTopic      bool
+	}{
+		{name: "missing topic", defaultTopic: "fallback", events: logEvents, expectedTopic: "fallback", hasTopic: true},
+		{name: "existing topic", defaultTopic: "fallback", tags: map[string]string{reservedTopicTagKey: "from-input"}, events: logEvents, expectedTopic: "from-input", hasTopic: true},
+		{name: "explicit empty topic", defaultTopic: "fallback", tags: map[string]string{reservedTopicTagKey: ""}, events: logEvents, hasTopic: true},
+		{name: "no default topic", events: logEvents},
+		{name: "metric", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Metric{}}},
+		{name: "span", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Span{}}},
+		{name: "log after non-log events", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Metric{}, &models.Span{}, logEvents[0]}, expectedTopic: "fallback", hasTopic: true},
+		{name: "log after nil event", defaultTopic: "fallback", events: []models.PipelineEvent{nil, logEvents[0]}, expectedTopic: "fallback", hasTopic: true},
+		{name: "empty group", defaultTopic: "fallback"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			processor := NewProcessorTag(nil, false, nil, tc.defaultTopic)
+			tags := models.NewTags()
+			for key, value := range tc.tags {
+				tags.Add(key, value)
+			}
+			group := &models.PipelineGroupEvents{
+				Group:  models.NewGroup(models.NewMetadata(), tags),
+				Events: append([]models.PipelineEvent(nil), tc.events...),
+			}
+			processor.Process(group)
+			assert.Equal(t, tc.events, group.Events)
+			assert.Equal(t, tc.hasTopic, group.Group.Tags.Contains(reservedTopicTagKey))
+			assert.Equal(t, tc.expectedTopic, group.Group.Tags.Get(reservedTopicTagKey))
+		})
+	}
+}
+
+func TestTagDefaultLogTopicPreservesEnvTag(t *testing.T) {
+	previous := helper.EnvTags
+	helper.EnvTags = []string{"topic_env", "from-env"}
+	t.Cleanup(func() { helper.EnvTags = previous })
+	processor := NewProcessorTag(nil, false, map[string]string{"topic_env": reservedTopicTagKey}, "fallback")
+	group := &models.PipelineGroupEvents{
+		Group:  models.NewGroup(models.NewMetadata(), models.NewTags()),
+		Events: []models.PipelineEvent{models.NewLog("", []byte("message"), "", "", "", models.NewTags(), 1)},
+	}
+	processor.Process(group)
+	assert.Equal(t, "from-env", group.Group.Tags.Get(reservedTopicTagKey))
 }
 
 // Snapshot typed group tags for the existing configuration-value assertions.
