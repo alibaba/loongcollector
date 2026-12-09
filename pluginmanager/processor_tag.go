@@ -78,9 +78,13 @@ func (p *ProcessorTag) Process(in *models.PipelineGroupEvents) {
 			}
 		}
 	}
-	if p.defaultLogTopic != "" && len(in.Events) > 0 && in.Events[0] != nil &&
-		in.Events[0].GetType() == models.EventTypeLogging && !in.Group.Tags.Contains(reservedTopicTagKey) {
-		in.Group.Tags.Add(reservedTopicTagKey, p.defaultLogTopic)
+	if p.defaultLogTopic != "" && !in.Group.Tags.Contains(reservedTopicTagKey) {
+		for _, event := range in.Events {
+			if event != nil && event.GetType() == models.EventTypeLogging {
+				in.Group.Tags.Add(reservedTopicTagKey, p.defaultLogTopic)
+				break
+			}
+		}
 	}
 }
 

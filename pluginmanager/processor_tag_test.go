@@ -238,6 +238,8 @@ func TestTagDefaultLogTopic(t *testing.T) {
 		{name: "no default topic", events: logEvents},
 		{name: "metric", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Metric{}}},
 		{name: "span", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Span{}}},
+		{name: "log after non-log events", defaultTopic: "fallback", events: []models.PipelineEvent{&models.Metric{}, &models.Span{}, logEvents[0]}, expectedTopic: "fallback", hasTopic: true},
+		{name: "log after nil event", defaultTopic: "fallback", events: []models.PipelineEvent{nil, logEvents[0]}, expectedTopic: "fallback", hasTopic: true},
 		{name: "empty group", defaultTopic: "fallback"},
 	}
 	for _, tc := range cases {
@@ -249,9 +251,10 @@ func TestTagDefaultLogTopic(t *testing.T) {
 			}
 			group := &models.PipelineGroupEvents{
 				Group:  models.NewGroup(models.NewMetadata(), tags),
-				Events: tc.events,
+				Events: append([]models.PipelineEvent(nil), tc.events...),
 			}
 			processor.Process(group)
+			assert.Equal(t, tc.events, group.Events)
 			assert.Equal(t, tc.hasTopic, group.Group.Tags.Contains(reservedTopicTagKey))
 			assert.Equal(t, tc.expectedTopic, group.Group.Tags.Get(reservedTopicTagKey))
 		})
