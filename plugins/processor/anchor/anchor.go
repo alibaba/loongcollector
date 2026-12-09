@@ -138,7 +138,7 @@ func (p *ExpondParam) ExpondJSONCallBack(key []byte, value []byte, dataType json
 }
 
 // applyAnchors extracts fields from anchored content.
-func (p *ProcessorAnchor) applyAnchors(val string, add func(key, value string)) {
+func (p *ProcessorAnchor) applyAnchors(val string, ordered bool, add func(key, value string)) {
 	for _, anchor := range p.Anchors {
 		// Start is "", startIndex is 0
 		startIndex := strings.Index(val, anchor.Start)
@@ -149,24 +149,30 @@ func (p *ProcessorAnchor) applyAnchors(val string, add func(key, value string)) 
 			continue
 		}
 		startIndex += len(anchor.Start)
-		stopIndex := strings.Index(val[startIndex:], anchor.Stop)
-		if stopIndex < 0 {
-			if p.NoAnchorError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no stop", anchor.Stop, "content", util.CutString(val, 1024))
+		stopIndex := len(val)
+		if anchor.Stop != "" {
+			stop := strings.Index(val[startIndex:], anchor.Stop)
+			if stop < 0 {
+				if p.NoAnchorError {
+					logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no stop", anchor.Stop, "content", util.CutString(val, 1024))
+				}
+				continue
 			}
-			continue
-		} else {
-			if len(anchor.Stop) == 0 {
-				stopIndex = len(val)
-			} else {
-				stopIndex += startIndex
-			}
+			stopIndex = startIndex + stop
 		}
 
 		switch anchor.innerType {
 		case StringType:
 			add(anchor.FieldName, val[startIndex:stopIndex])
 		case JSONType:
+			payload := val[startIndex:stopIndex]
+			var data []byte
+			if ordered {
+				data = util.ZeroCopyStringToBytes(payload)
+			} else {
+				// A custom Add can mutate the source through GetBody.
+				data = []byte(payload)
+			}
 			var err error
 			if anchor.ExpondJSON {
 				param := ExpondParam{
@@ -176,9 +182,9 @@ func (p *ProcessorAnchor) applyAnchors(val string, add func(key, value string)) 
 					maxDepth:  anchor.MaxExpondDepth,
 					connector: anchor.ExpondConnecter,
 				}
-				err = jsonparser.ObjectEach(([]byte)(val[startIndex:stopIndex]), param.ExpondJSONCallBack)
+				err = jsonparser.ObjectEach(data, param.ExpondJSONCallBack)
 			} else {
-				err = jsonparser.ObjectEach(([]byte)(val[startIndex:stopIndex]), func(key []byte, value []byte, dataType jsonparser.ValueType, offset int) error {
+				err = jsonparser.ObjectEach(data, func(key []byte, value []byte, dataType jsonparser.ValueType, offset int) error {
 					add(anchor.FieldName+anchor.ExpondConnecter+(string)(key), (string)(value))
 					return nil
 				})
@@ -206,12 +212,25 @@ func (p *ProcessorAnchor) Process(in *models.PipelineGroupEvents, context pipeli
 func (p *ProcessorAnchor) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 	beginLen := contents.Len()
-	if contents.Contains(p.SourceKey) {
-		value := pipeline.GetStringValue(contents.Get(p.SourceKey))
+	raw, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, p.SourceKey)
+	if !ordered {
+		found = contents.Contains(p.SourceKey)
+		if found {
+			raw = contents.Get(p.SourceKey)
+		}
+	}
+	if found {
+		var value string
+		if body, ok := raw.([]byte); ok && owned && !p.KeepSource {
+			value = util.ZeroCopyBytesToString(body)
+		} else {
+			value = pipeline.GetStringValue(raw)
+		}
 		if !p.KeepSource {
 			contents.Delete(p.SourceKey)
 		}
-		p.applyAnchors(value, func(key, val string) {
+		models.ReserveLogContentKeys(contents, len(p.Anchors))
+		p.applyAnchors(value, ordered, func(key, val string) {
 			contents.Add(key, val)
 		})
 	} else if p.NoKeyError {

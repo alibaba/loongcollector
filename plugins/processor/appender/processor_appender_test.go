@@ -16,6 +16,7 @@ package appender
 
 import (
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -155,4 +156,95 @@ func TestProcessorAppender_ProcessPassesThroughMetric(t *testing.T) {
 	require.Len(t, results[0].Events, 1)
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
+}
+
+func TestProcessorAppenderAppendsByteBodyIndependently(t *testing.T) {
+	t.Setenv("ILOGTAIL_APPENDER_TEST_EMPTY", "")
+	for _, test := range []struct {
+		name, body, suffix, want string
+		exposeMap                bool
+	}{
+		{name: "owned binary body", body: "base\x00\xff", suffix: "_suffix", want: "base\x00\xff_suffix"},
+		{name: "body in writable map", body: "base", suffix: "_suffix", want: "base_suffix", exposeMap: true},
+		{name: "empty rendered suffix", body: "base", suffix: "{{$ILOGTAIL_APPENDER_TEST_EMPTY}}", want: "base"},
+		{name: "empty body", suffix: "_suffix", want: "_suffix"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := newAppender(t, models.BodyKey, test.suffix)
+			log := models.NewLogWithOrderedContents(2)
+			body := []byte(test.body)
+			models.SetOwnedLogBody(log, body)
+			log.Contents.Add("other", "kept")
+			var fields map[string]any
+			if test.exposeMap {
+				fields = log.Contents.Iterator()
+			}
+
+			processor.processLogEvent(log)
+
+			require.Equal(t, test.body, string(body))
+			if len(body) > 0 {
+				body[0] = 'X'
+			}
+			require.Equal(t, test.want, log.Contents.Get(models.BodyKey))
+			require.Equal(t, "kept", log.Contents.Get("other"))
+			if test.exposeMap {
+				require.Equal(t, test.want, fields[models.BodyKey])
+			}
+			first, found := models.FirstLogContentKey(log.Contents)
+			require.True(t, found)
+			require.Equal(t, models.BodyKey, first)
+		})
+	}
+}
+
+func TestProcessorAppenderSortLabelsWithByteBody(t *testing.T) {
+	processor := newAppender(t, models.BodyKey, "|ignored|a#$#first#$#detail|")
+	processor.SortLabels = true
+	log := models.NewLogWithOrderedContents(1)
+	models.SetOwnedLogBody(log, []byte("z#$#last"))
+
+	processor.processLogEvent(log)
+
+	require.Equal(t, "a#$#first#$#detail|z#$#last", log.Contents.Get(models.BodyKey))
+}
+
+func TestProcessorAppenderReadsByteBodyBeforeRenderingDynamicSuffix(t *testing.T) {
+	processor := newAppender(t, models.BodyKey, "suffix")
+	log := models.NewLogWithOrderedContents(1)
+	body := []byte("base")
+	models.SetOwnedLogBody(log, body)
+	processor.replaceFuncs = append(processor.replaceFuncs, func(value string) string {
+		body[0] = 'X'
+		return "_" + value
+	})
+
+	processor.processLogEvent(log)
+
+	require.Equal(t, "base_suffix", log.Contents.Get(models.BodyKey))
+}
+
+func BenchmarkProcessorAppenderConstantSuffix(b *testing.B) {
+	for _, asBytes := range []bool{true, false} {
+		name := "string"
+		if asBytes {
+			name = "bytes"
+		}
+		b.Run(name, func(b *testing.B) {
+			processor := &ProcessorAppender{Key: models.BodyKey, Value: " _suffix"}
+			require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(1)
+			input := strings.Repeat("message from the native file input ", 12)
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if asBytes {
+					models.SetOwnedLogBody(log, []byte(input))
+				} else {
+					log.Contents.Add(models.BodyKey, input)
+				}
+				processor.processLogEvent(log)
+			}
+		})
+	}
 }

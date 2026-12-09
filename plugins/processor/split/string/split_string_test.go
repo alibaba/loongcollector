@@ -299,3 +299,47 @@ func TestProcessorSplitString_ProcessPassesThroughMetric(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
 }
+
+func TestSplitStringExpandsEmptyTailAndKeepsSourceCollision(t *testing.T) {
+	processor := &ProcessorSplitString{
+		SplitSep:        "||",
+		SplitKeys:       []string{models.BodyKey, "second"},
+		SourceKey:       models.BodyKey,
+		PreserveOthers:  true,
+		ExpandOthers:    true,
+		ExpandKeyPrefix: "extra_",
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(3)
+	contents := log.GetIndices()
+	contents.Add("before", "first")
+	models.SetOwnedLogBody(log, []byte("a||b||"))
+	contents.Add("after", "last")
+	processor.processLogEvent(log)
+
+	var keys []string
+	for key := range models.LogContentEntries(contents) {
+		keys = append(keys, key)
+	}
+	require.Equal(t, []string{"before", "after", models.BodyKey, "second", "extra_1"}, keys)
+	require.Equal(t, "a", contents.Get(models.BodyKey))
+	require.Equal(t, "b", contents.Get("second"))
+	require.Equal(t, "", contents.Get("extra_1"))
+}
+
+func TestSplitStringKeepsEmptySeparatorRuneBehaviorAfterInit(t *testing.T) {
+	processor := &ProcessorSplitString{
+		SplitSep:       "|",
+		SplitKeys:      []string{"first"},
+		SourceKey:      models.BodyKey,
+		PreserveOthers: true,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	processor.SplitSep = ""
+	log := models.NewLogWithOrderedContents(1)
+	log.SetBody([]byte("甲乙丙"))
+	processor.processLogEvent(log)
+	require.Equal(t, "甲", log.GetIndices().Get("first"))
+	require.Equal(t, "乙丙", log.GetIndices().Get("_split_preserve_"))
+}

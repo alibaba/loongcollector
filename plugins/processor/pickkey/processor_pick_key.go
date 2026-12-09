@@ -28,7 +28,6 @@ type ProcessorPickKey struct {
 	Exclude []string
 
 	includeMap map[string]struct{}
-	excludeMap map[string]struct{}
 	includeLen int
 	excludeLen int
 
@@ -43,19 +42,13 @@ func (p *ProcessorPickKey) Init(context pipeline.Context) error {
 	p.filterMetric = selfmonitor.NewCounterMetricAndRegister(metricsRecord, selfmonitor.MetricPluginDiscardedEventsTotal)
 
 	if len(p.Include) > 0 {
-		p.includeMap = make(map[string]struct{})
+		p.includeMap = make(map[string]struct{}, len(p.Include))
 		for _, key := range p.Include {
 			p.includeMap[key] = struct{}{}
 		}
 	}
 	p.includeLen = len(p.Include)
 
-	if len(p.Exclude) > 0 {
-		p.excludeMap = make(map[string]struct{})
-		for _, key := range p.Exclude {
-			p.excludeMap[key] = struct{}{}
-		}
-	}
 	p.excludeLen = len(p.Exclude)
 	return nil
 }
@@ -95,11 +88,7 @@ func (p *ProcessorPickKey) processLogEvent(log *models.Log) bool {
 	contents := log.GetIndices()
 	beginLen := contents.Len()
 	if p.includeLen > 0 {
-		for key := range contents.Iterator() {
-			if _, ok := p.includeMap[key]; !ok {
-				contents.Delete(key)
-			}
-		}
+		models.KeepLogContentKeys(contents, p.includeMap)
 	}
 	if p.excludeLen > 0 {
 		for _, key := range p.Exclude {

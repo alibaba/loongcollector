@@ -26,6 +26,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unsafe"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
@@ -55,17 +56,28 @@ func newEncryptionInfo() *EncryptionInfo {
 	}
 }
 
+type resettableCBC interface {
+	cipher.BlockMode
+	SetIV([]byte)
+}
+
+type encryptionScratch struct {
+	ciphertext []byte
+	block      cipher.Block
+	mode       resettableCBC
+}
+
 type ProcessorEncrypt struct {
 	SourceKeys             []string
 	EncryptionParameters   *EncryptionInfo
 	KeepSourceValueIfError bool
 
-	context   pipeline.Context
-	keyDict   map[string]bool
-	cipher    cipher.Block
-	blockSize int
-	key       []byte
-	iv        []byte
+	context    pipeline.Context
+	sourceKeys []string
+	cipher     cipher.Block
+	blockSize  int
+	key        []byte
+	iv         []byte
 }
 
 func (p *ProcessorEncrypt) Init(context pipeline.Context) error {
@@ -73,9 +85,13 @@ func (p *ProcessorEncrypt) Init(context pipeline.Context) error {
 	if len(p.SourceKeys) == 0 {
 		return fmt.Errorf("plugin %v must specify SourceKey", pluginType)
 	}
-	p.keyDict = make(map[string]bool)
+	p.sourceKeys = make([]string, 0, len(p.SourceKeys))
+	seen := make(map[string]struct{}, len(p.SourceKeys))
 	for _, key := range p.SourceKeys {
-		p.keyDict[key] = true
+		if _, found := seen[key]; !found {
+			seen[key] = struct{}{}
+			p.sourceKeys = append(p.sourceKeys, key)
+		}
 	}
 	if err := p.parseKey(); err != nil {
 		return err
@@ -96,18 +112,21 @@ func (p *ProcessorEncrypt) Process(in *models.PipelineGroupEvents, context pipel
 		pipeline.CollectGroupEvents(context, in)
 		return
 	}
-	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
+	var scratch encryptionScratch
+	pipeline.ProcessLogEventsOnly(in, context, func(log *models.Log) {
+		p.processLogEvent(log, &scratch)
+	})
 }
 
-func (p *ProcessorEncrypt) processLogEvent(log *models.Log) {
+func (p *ProcessorEncrypt) processLogEvent(log *models.Log, scratch *encryptionScratch) {
 	contents := log.GetIndices()
-	for _, key := range p.SourceKeys {
+	for _, key := range p.sourceKeys {
 		if !contents.Contains(key) {
 			continue
 		}
-		ciphertext, err := p.encrypt(pipeline.GetStringValue(contents.Get(key)))
+		encoded, err := p.encodeValue(contents.Get(key), scratch)
 		if err == nil {
-			contents.Add(key, hex.EncodeToString(ciphertext))
+			contents.Add(key, encoded)
 		} else {
 			logger.Warningf(p.context.GetRuntimeContext(), defaultAlarmType, "encrypt field %v error: %v", key, err)
 			if !p.KeepSourceValueIfError {
@@ -115,6 +134,63 @@ func (p *ProcessorEncrypt) processLogEvent(log *models.Log) {
 			}
 		}
 	}
+}
+
+func (p *ProcessorEncrypt) encodeValue(value any, scratch *encryptionScratch) (string, error) {
+	if p.blockSize == aes.BlockSize && len(p.iv) == aes.BlockSize {
+		switch plaintext := value.(type) {
+		case []byte:
+			return p.encodeFixedIV(plaintext, "", scratch), nil
+		case string:
+			return p.encodeFixedIV(nil, plaintext, scratch), nil
+		}
+	}
+	ciphertext, err := p.encrypt(pipeline.GetStringValue(value))
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(ciphertext), nil
+}
+
+func (p *ProcessorEncrypt) encodeFixedIV(body []byte, text string, scratch *encryptionScratch) string {
+	plaintextSize := len(body) + len(text)
+	paddingSize := aes.BlockSize - plaintextSize%aes.BlockSize
+	ciphertextSize := plaintextSize + paddingSize
+	// The ciphertext only lives until hex encoding. Reuse its storage within
+	// this group and keep unusually large fields out of the reusable buffer.
+	const maxReusableCiphertextSize = 4 << 10
+	var ciphertext []byte
+	if ciphertextSize <= maxReusableCiphertextSize {
+		if cap(scratch.ciphertext) < ciphertextSize {
+			scratch.ciphertext = make([]byte, ciphertextSize)
+		}
+		ciphertext = scratch.ciphertext[:ciphertextSize]
+	} else {
+		ciphertext = make([]byte, ciphertextSize)
+	}
+	copy(ciphertext, body)
+	copy(ciphertext[len(body):], text)
+	for i := plaintextSize; i < len(ciphertext); i++ {
+		ciphertext[i] = byte(paddingSize)
+	}
+
+	var mode cipher.BlockMode
+	if scratch.mode != nil && scratch.block == p.cipher {
+		// CBC advances its IV. Reset it for every independent field.
+		scratch.mode.SetIV(p.iv)
+		mode = scratch.mode
+	} else {
+		mode = cipher.NewCBCEncrypter(p.cipher, p.iv)
+		// The AES implementation can reset in place. Keep using
+		// a new mode per field on backends without this method.
+		scratch.mode, _ = mode.(resettableCBC)
+		scratch.block = p.cipher
+	}
+	mode.CryptBlocks(ciphertext, ciphertext)
+	encoded := make([]byte, hex.EncodedLen(len(ciphertext)))
+	hex.Encode(encoded, ciphertext)
+	// This private buffer is immutable after it becomes the output string.
+	return unsafe.String(unsafe.SliceData(encoded), len(encoded))
 }
 
 func (p *ProcessorEncrypt) encrypt(plaintext string) ([]byte, error) {

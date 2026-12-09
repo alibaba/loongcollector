@@ -26,6 +26,7 @@ import (
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 const (
@@ -140,20 +141,38 @@ func (s *Strptime) Process(in *models.PipelineGroupEvents, context pipeline.Pipe
 func (s *Strptime) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 	logTime := time.Time{}
-	if contents.Contains(s.SourceKey) {
-		rawValue := pipeline.GetStringValue(contents.Get(s.SourceKey))
-		value := rawValue
+	rawValue, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, s.SourceKey)
+	if !ordered {
+		found = contents.Contains(s.SourceKey)
+		if found {
+			rawValue = contents.Get(s.SourceKey)
+		}
+	}
+	if found {
+		var text string
+		body, byteBacked := rawValue.([]byte)
+		borrowed := owned && byteBacked
+		if borrowed {
+			// The parsing call only reads its input. Alarms take an owned copy below.
+			text = util.ZeroCopyBytesToString(body)
+		} else {
+			text = pipeline.GetStringValue(rawValue)
+		}
+		value := text
 		// Truncate if format is Unix timestamp.
 		if s.Format == "%s" {
 			value = value[0:10]
 		}
 
 		var err error
-		logTime, err = strtime.Strptime(value, s.Format)
+		logTime, err = parseTime(value, s.Format)
 		if err != nil || (logTime == time.Time{}) {
 			if s.AlarmIfFail {
+				if borrowed {
+					text = string(body)
+				}
 				logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.StrptimeParseAlarm, "strptime(%v, %v) failed: %v, %v",
-					rawValue, s.Format, logTime, err)
+					text, s.Format, logTime, err)
 			}
 		} else {
 			if s.location != nil {
@@ -185,4 +204,15 @@ func (s *Strptime) processLogEvent(log *models.Log) {
 		}
 		contents.Add(s.PreciseTimestampKey, timestamp)
 	}
+}
+
+func parseTime(value, format string) (time.Time, error) {
+	if nativeUnixSeconds && format == "%s" {
+		// This range fits the C implementation's signed long on every
+		// platform. Unusual spellings and wider values keep C semantics.
+		if seconds, err := strconv.ParseInt(value, 10, 32); err == nil {
+			return time.Unix(seconds, 0).UTC(), nil
+		}
+	}
+	return strtime.Strptime(value, format)
 }

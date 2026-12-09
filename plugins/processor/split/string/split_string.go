@@ -58,7 +58,25 @@ func (*ProcessorSplitString) Description() string {
 	return "string splitor for logtail"
 }
 
-func (p *ProcessorSplitString) splitValue(value string, add func(key, value string)) {
+func (p *ProcessorSplitString) splitValue(value string, ordered bool, add func(key, value string)) {
+	// Custom contents can change the separator or source during Add.
+	// Their split boundaries must all be determined before the first write.
+	if ordered && p.SplitSep != "" && !p.NoMatchError && !p.ExpandOthers && len(p.SplitKeys) > 0 {
+		remainder := value
+		for _, key := range p.SplitKeys {
+			part, rest, found := strings.Cut(remainder, p.SplitSep)
+			add(key, part)
+			if !found {
+				return
+			}
+			remainder = rest
+		}
+		if p.PreserveOthers {
+			add("_split_preserve_", remainder)
+		}
+		return
+	}
+
 	if len(p.SplitKeys) == 0 {
 		if p.PreserveOthers {
 			if p.ExpandOthers {
@@ -117,7 +135,8 @@ func (p *ProcessorSplitString) Process(in *models.PipelineGroupEvents, context p
 func (p *ProcessorSplitString) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 	sourceKey := p.SourceKey
-	if sourceKey == "" {
+	useFirstKey := sourceKey == ""
+	if useFirstKey {
 		firstKey, ordered := models.FirstLogContentKey(contents)
 		if ordered {
 			sourceKey = firstKey
@@ -133,19 +152,25 @@ func (p *ProcessorSplitString) processLogEvent(log *models.Log) {
 			}
 			return
 		}
-	} else if !contents.Contains(sourceKey) {
+	}
+	raw, found, _, ordered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+	if !ordered && (useFirstKey || contents.Contains(sourceKey)) {
+		raw = contents.Get(sourceKey)
+		found = true
+	}
+	if !found {
 		if p.NoKeyError {
 			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitFindAlarm, "cannot find key", p.SourceKey)
 		}
 		return
 	}
 
-	value := pipeline.GetStringValue(contents.Get(sourceKey))
+	value := pipeline.GetStringValue(raw)
 	// Remove the source first so a split field with the same key is kept.
 	if !p.KeepSource {
 		contents.Delete(sourceKey)
 	}
-	p.splitValue(value, func(key, value string) {
+	p.splitValue(value, ordered, func(key, value string) {
 		contents.Add(key, value)
 	})
 }

@@ -137,6 +137,22 @@ func SetOwnedLogBody(log *Log, body []byte) {
 	}
 }
 
+// TakeOwnedPackedLogBody removes and returns the unread body of a single-field
+// packed row. Other rows are left to the caller's regular lookup and delete.
+func TakeOwnedPackedLogBody(contents LogContents) ([]byte, bool) {
+	c, ok := contents.(*orderedLogContents)
+	if !ok || !c.bodyOwned.Load() || c.mapped.Load() != nil || c.extra != nil || len(c.packed) != 1 || c.packed[0].Key != BodyKey {
+		return nil, false
+	}
+	body, ok := c.packed[0].Value.([]byte)
+	if !ok || !c.takeBodyOwnership() {
+		return nil, false
+	}
+	c.packed[0] = KeyValue[any]{}
+	c.packed = c.packed[:0]
+	return body, true
+}
+
 // LookupLogContentForReplacement acquires the value and reports whether an
 // unread body buffer may be reused as immutable text after replacing it.
 // The caller must remove or replace the body before publishing the text.
@@ -144,11 +160,34 @@ func LookupLogContentForReplacement(contents LogContents, key string) (value any
 	if ordered, ok := contents.(*orderedLogContents); ok {
 		value, found = ordered.lookup(key)
 		if key == BodyKey {
-			owned = ordered.bodyOwned.Swap(false)
+			owned = ordered.takeBodyOwnership()
 		}
 		return
 	}
 	return contents.Get(key), contents.Contains(key), false
+}
+
+// LookupOrderedLogContentForReplacement looks up a field in built-in ordered
+// contents. Once a writable map has been returned, a body stored in it can be
+// read through that map and must be copied before reuse as immutable text.
+func LookupOrderedLogContentForReplacement(contents LogContents, key string) (value any, found, owned, ordered bool) {
+	c, ok := contents.(*orderedLogContents)
+	if !ok {
+		return nil, false, false, false
+	}
+	value, found = c.lookup(key)
+	if found && key == BodyKey {
+		owned = c.takeBodyOwnership()
+	}
+	return value, found, owned, true
+}
+
+func (c *orderedLogContents) takeBodyOwnership() bool {
+	if !c.bodyOwned.Swap(false) {
+		return false
+	}
+	mapped := c.mapped.Load()
+	return mapped == nil || !mapped.exposed.Load()
 }
 
 // ReserveLogContentKeys reserves fields that a processor is about to add.
@@ -243,6 +282,30 @@ func (c *orderedLogContents) entries(yield func(string, any) bool) {
 	if field := c.extra; field != nil {
 		yield(field.Key, field.Value)
 	}
+}
+
+// ReplaceLogContent removes source and adds destination as a normal field write.
+func ReplaceLogContent(contents LogContents, source, destination string, value any) {
+	if c, ok := contents.(*orderedLogContents); ok && c.mapped.Load() == nil && c.extra == nil {
+		last := len(c.packed) - 1
+		if last >= 0 && c.packed[last].Key == source {
+			if source == BodyKey || destination == BodyKey {
+				c.releaseBodyOwnership()
+			}
+			for i := range c.packed[:last] {
+				if c.packed[i].Key == destination {
+					c.packed[i].Value = value
+					c.packed[last] = KeyValue[any]{}
+					c.packed = c.packed[:last]
+					return
+				}
+			}
+			c.packed[last] = KeyValue[any]{Key: destination, Value: value}
+			return
+		}
+	}
+	contents.Delete(source)
+	contents.Add(destination, value)
 }
 
 // RenameLogContent changes a field name while keeping its position in ordered contents.
@@ -397,6 +460,12 @@ func (c *orderedLogContents) Add(key string, value any) {
 		}
 		if len(c.packed) < cap(c.packed) {
 			c.packed = append(c.packed, KeyValue[any]{Key: key, Value: value})
+			return
+		}
+		if len(c.packed) < smallLogFieldCount {
+			previous := c.packed
+			c.packed = append(c.packed, KeyValue[any]{Key: key, Value: value})
+			clear(previous)
 			return
 		}
 		if len(c.packed) == smallLogFieldCount && c.extra == nil {

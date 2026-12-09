@@ -164,14 +164,16 @@ func (p *ProcessorRegex) processLogEvent(log *models.Log) {
 	// Parse the field named by SourceKey, or the first field when SourceKey
 	// is not configured.
 	sourceKey := p.SourceKey
-	if sourceKey == "" {
-		for key := range contents.Iterator() {
+	sourceSelected := sourceKey != ""
+	if !sourceSelected {
+		for key := range models.LogContentEntries(contents) {
 			sourceKey = key
+			sourceSelected = true
 			break
 		}
 	}
 	value, found, owned := models.LookupLogContentForReplacement(contents, sourceKey)
-	if sourceKey == "" || !found {
+	if !sourceSelected || !found {
 		if p.NoKeyError {
 			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.RegexFindAlarm, "anchor cannot find key", p.SourceKey)
 		}
@@ -185,6 +187,8 @@ func (p *ProcessorRegex) processLogEvent(log *models.Log) {
 	var offsets [16]int
 	var val string
 	var captures []int
+	_, stringBody := value.(string)
+	stringBody = stringBody && sourceKey == models.BodyKey
 	if body, ok := value.([]byte); ok {
 		var indices []int
 		if strings.HasPrefix(util.ZeroCopyBytesToString(body), p.requiredPrefix) {
@@ -228,7 +232,12 @@ func (p *ProcessorRegex) processLogEvent(log *models.Log) {
 			continue
 		}
 		key := p.Keys[i/2]
-		contents.Add(key, val[start:end])
+		capture := val[start:end]
+		// GetBody can expose a writable view of a string body.
+		if stringBody || key == models.BodyKey {
+			capture = strings.Clone(capture)
+		}
+		contents.Add(key, capture)
 	}
 }
 

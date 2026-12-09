@@ -22,6 +22,7 @@ import (
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 type KeyValueSplitter struct {
@@ -192,36 +193,87 @@ func (s *KeyValueSplitter) Process(in *models.PipelineGroupEvents, context pipel
 
 func (s *KeyValueSplitter) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
+	if s.SourceKey == models.BodyKey && !s.KeepSource {
+		if body, taken := models.TakeOwnedPackedLogBody(contents); taken {
+			s.splitContent(contents, util.ZeroCopyBytesToString(body), true)
+			return
+		}
+	}
 	var sourceKey, sourceValue string
+	found := false
+	ordered := false
 	if len(s.SourceKey) == 0 {
-		found := false
-		for key, value := range contents.Iterator() {
+		for key, value := range models.LogContentEntries(contents) {
 			sourceKey = key
 			sourceValue = pipeline.GetStringValue(value)
 			found = true
 			break
 		}
-		if !found {
-			if s.ErrIfSourceKeyNotFound {
-				logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find key: %v", s.SourceKey)
-			}
-			return
-		}
 	} else {
-		if !contents.Contains(s.SourceKey) {
-			if s.ErrIfSourceKeyNotFound {
-				logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find key: %v", s.SourceKey)
-			}
-			return
-		}
 		sourceKey = s.SourceKey
-		sourceValue = pipeline.GetStringValue(contents.Get(s.SourceKey))
+		value, hasKey, owned, isOrdered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+		ordered = isOrdered
+		if !ordered {
+			hasKey = contents.Contains(sourceKey)
+			if hasKey {
+				sourceKey = s.SourceKey
+				value = contents.Get(sourceKey)
+			}
+		}
+		found = hasKey
+		if found {
+			if body, ok := value.([]byte); ok && owned && !s.KeepSource {
+				sourceValue = util.ZeroCopyBytesToString(body)
+			} else {
+				sourceValue = pipeline.GetStringValue(value)
+			}
+		}
+	}
+	if !found {
+		if s.ErrIfSourceKeyNotFound {
+			logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find key: %v", s.SourceKey)
+		}
+		return
 	}
 
+	// A parser warning can invoke a context callback. Removing the source
+	// first also removes access to its byte buffer through the log.
 	if !s.KeepSource {
 		contents.Delete(sourceKey)
+	}
+	s.splitContent(contents, sourceValue, ordered)
+}
+
+func (s *KeyValueSplitter) splitContent(contents models.LogContents, sourceValue string, ordered bool) {
+	if ordered && s.Quote == "" && len(s.Delimiter) == 1 && len(s.Separator) == 1 {
+		remaining, done := splitPlainPairs(contents, sourceValue, s.Delimiter[0], s.Separator[0])
+		if done {
+			return
+		}
+		sourceValue = remaining
 	}
 	s.splitKeyValueInto(sourceValue, func(key, value string) {
 		contents.Add(key, value)
 	})
+}
+
+// splitPlainPairs emits well-formed, unquoted pairs from the start of content.
+// The caller handles remaining pairs with the general parser, including its alarms.
+func splitPlainPairs(contents models.LogContents, content string, delimiter, separator byte) (remaining string, done bool) {
+	for {
+		end := strings.IndexByte(content, delimiter)
+		pair := content
+		if end >= 0 {
+			pair = content[:end]
+		}
+		separatorIndex := strings.IndexByte(pair, separator)
+		if separatorIndex <= 0 {
+			return content, false
+		}
+		contents.Add(pair[:separatorIndex], pair[separatorIndex+1:])
+		if end < 0 {
+			return "", true
+		}
+		content = content[end+1:]
+	}
 }

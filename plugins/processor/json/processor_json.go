@@ -15,7 +15,9 @@
 package json
 
 import (
+	"bytes"
 	"fmt"
+	"strconv"
 
 	"github.com/buger/jsonparser"
 
@@ -87,6 +89,27 @@ type ExpandParam struct {
 	ignoreFirstConnector   bool
 	isSourceKeyOverwritten bool
 	expandArray            bool
+
+	minReuseLength int
+	pendingKey     string
+	pendingValue   []byte
+	rootKeys       *fieldKeyCache
+}
+
+// fieldKeyCache keeps a small set of immutable field names within a group.
+type fieldKeyCache [16]string
+
+func (keys *fieldKeyCache) get(key []byte) string {
+	if len(key) == 0 || len(key) > 32 {
+		return string(key)
+	}
+	slot := (int(key[0]) + int(key[len(key)-1]) + len(key)) % len(keys)
+	if existing := keys[slot]; existing == string(key) {
+		return existing
+	}
+	name := string(key)
+	keys[slot] = name
+	return name
 }
 
 func (p *ExpandParam) getConnector(depth int) string {
@@ -98,67 +121,109 @@ func (p *ExpandParam) getConnector(depth int) string {
 
 func (p *ExpandParam) ExpandJSONCallBack(key []byte, value []byte, dataType jsonparser.ValueType, _ int) error {
 	p.nowDepth++
+	var fullKey string
+	if p.rootKeys != nil && p.nowDepth == 1 {
+		fullKey = p.rootKeys.get(key)
+	} else {
+		fullKey = p.preKey + p.getConnector(p.nowDepth) + string(key)
+	}
 
 	switch dataType {
 	case jsonparser.Object:
-		p.flattenObject(key, value)
+		p.flattenObject(fullKey, value)
 	case jsonparser.Array:
-		p.flattenArray(key, value)
+		p.flattenArray(fullKey, value)
 	default:
-		p.flattenValue(key, value)
+		p.flattenValue(fullKey, value)
 	}
 
 	p.nowDepth--
 	return nil
 }
 
-func (p *ExpandParam) flattenObject(key []byte, value []byte) {
+func (p *ExpandParam) flattenObject(key string, value []byte) {
 	if p.nowDepth == p.maxDepth {
-		// If reach max depth, add it directly to the result
-		newKey := p.preKey + p.getConnector(p.nowDepth) + (string)(key)
-		p.appendNewContent(newKey, (string)(value))
+		p.appendRawContent(key, value)
 		return
 	}
 
 	backKey := p.preKey
-	p.preKey = p.preKey + p.getConnector(p.nowDepth) + (string)(key)
+	p.preKey = key
 	_ = jsonparser.ObjectEach(value, p.ExpandJSONCallBack)
 	p.preKey = backKey
 }
 
-func (p *ExpandParam) flattenArray(key []byte, value []byte) {
-	defaultKey := p.preKey + p.getConnector(p.nowDepth) + (string)(key)
+func (p *ExpandParam) flattenArray(key string, value []byte) {
 	if !p.expandArray || p.nowDepth == p.maxDepth {
-		// If get value error, or not expand array, or reach max depth, add it directly to the result
-		p.appendNewContent(defaultKey, (string)(value))
+		p.appendRawContent(key, value)
 		return
 	}
 
 	index := 0
-	_, _ = jsonparser.ArrayEach(value, func(val []byte, dataType jsonparser.ValueType, offset int, err error) {
-		newKey := make([]byte, len(key), len(key)+10)
-		copy(newKey, key)
-		newKey = append(newKey, fmt.Sprintf("[%d]", index)...)
+	_, _ = jsonparser.ArrayEach(value, func(val []byte, dataType jsonparser.ValueType, _ int, _ error) {
+		indexedKey := key + "[" + strconv.Itoa(index) + "]"
 		if dataType == jsonparser.Object {
-			p.flattenObject(newKey, val)
+			p.flattenObject(indexedKey, val)
 		} else {
-			p.flattenValue(newKey, val)
+			p.flattenValue(indexedKey, val)
 		}
 		index++
 	})
 }
 
-func (p *ExpandParam) flattenValue(key []byte, value []byte) {
-	// If the current value is not a JSON object, nor a JSON array, add it directly to the result
-	newKey := p.preKey + p.getConnector(p.nowDepth) + (string)(key)
-	if strValue, err := jsonparser.ParseString(value); err == nil {
-		p.appendNewContent(newKey, strValue)
-	} else {
-		p.appendNewContent(newKey, (string)(value))
+func (p *ExpandParam) flattenValue(key string, value []byte) {
+	if bytes.IndexByte(value, '\\') >= 0 {
+		if unescaped, err := parseEscapedString(value); err == nil {
+			p.appendNewContent(key, unescaped)
+			return
+		}
+	}
+	p.appendRawContent(key, value)
+}
+
+func parseEscapedString(value []byte) (string, error) {
+	const stackSize = 256
+	// jsonparser.ParseString already uses stack storage up to 64 bytes.
+	if len(value) <= 64 || len(value) > stackSize {
+		return jsonparser.ParseString(value)
+	}
+	var scratch [stackSize]byte
+	unescaped, err := jsonparser.Unescape(value, scratch[:])
+	if err != nil {
+		return "", jsonparser.MalformedValueError
+	}
+	return string(unescaped), nil
+}
+
+func (p *ExpandParam) appendRawContent(key string, value []byte) {
+	p.flushPending(false)
+	if p.minReuseLength > 0 && len(value) >= p.minReuseLength {
+		// Only the final output can borrow its bytes. A later output flushes
+		// this field in order before the parser knows whether to keep its source.
+		p.pendingKey, p.pendingValue = key, value
+		return
+	}
+	p.addContent(key, string(value))
+}
+
+func (p *ExpandParam) flushPending(reuse bool) {
+	if value := p.pendingValue; value != nil {
+		p.pendingValue = nil
+		if reuse {
+			p.addContent(p.pendingKey, util.ZeroCopyBytesToString(value))
+		} else {
+			p.addContent(p.pendingKey, string(value))
+		}
+		p.pendingKey = ""
 	}
 }
 
 func (p *ExpandParam) appendNewContent(key string, value string) {
+	p.flushPending(false)
+	p.addContent(key, value)
+}
+
+func (p *ExpandParam) addContent(key string, value string) {
 	if len(p.prefix) > 0 {
 		key = p.prefix + key
 	}
@@ -169,24 +234,35 @@ func (p *ExpandParam) appendNewContent(key string, value string) {
 }
 
 func (p *ProcessorJSON) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	var cache fieldKeyCache
+	var keys *fieldKeyCache
+	if len(in.Events) > 1 {
+		keys = &cache
+	}
 	for _, event := range in.Events {
-		p.processEvent(event)
+		p.processEventWithKeys(event, keys)
 	}
 	context.Collector().Collect(in.Group, in.Events...)
 }
 
-func (p *ProcessorJSON) processEvent(event models.PipelineEvent) {
+func (p *ProcessorJSON) processEventWithKeys(event models.PipelineEvent, keys *fieldKeyCache) {
 	if event.GetType() != models.EventTypeLogging {
 		return
 	}
 	contents := event.(*models.Log).GetIndices()
-	if !contents.Contains(p.SourceKey) {
+	objectVal, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, p.SourceKey)
+	if !ordered {
+		found = contents.Contains(p.SourceKey)
+		if found {
+			objectVal = contents.Get(p.SourceKey)
+		}
+	}
+	if !found {
 		if p.NoKeyError {
 			logger.Warningf(p.context.GetRuntimeContext(), selfmonitor.ProcessorJSONFindAlarm, "cannot find key %v", p.SourceKey)
 		}
 		return
 	}
-	objectVal := contents.Get(p.SourceKey)
 	bytesVal, ok := objectVal.([]byte)
 	if !ok {
 		var stringVal string
@@ -210,7 +286,17 @@ func (p *ProcessorJSON) processEvent(event models.PipelineEvent) {
 	if p.UseSourceKeyAsPrefix {
 		param.preKey = p.SourceKey
 	}
+	if ordered && param.preKey == "" && param.prefix == "" && param.getConnector(1) == "" {
+		param.rootKeys = keys
+	}
+	if owned && !p.KeepSource {
+		// Avoid retaining a large source for an output that only uses a small part.
+		param.minReuseLength = len(bytesVal) - len(bytesVal)/4
+	}
 	err := jsonparser.ObjectEach(bytesVal, param.ExpandJSONCallBack)
+	keepSource := p.shouldKeepSource(err)
+	// A parse alarm runs before deletion and may expose the original body.
+	param.flushPending(!keepSource && err == nil)
 	if err != nil {
 		logger.Warningf(p.context.GetRuntimeContext(), selfmonitor.ProcessorJSONParserAlarm, "parser json error %v", err)
 	}

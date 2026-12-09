@@ -87,3 +87,45 @@ func TestAppendDrainedPipelineGroupsReusesSingleGroupStorage(t *testing.T) {
 	require.Nil(t, storage[0])
 	require.ElementsMatch(t, []*models.PipelineGroupEvents{first, second}, got)
 }
+
+func TestGroupedPipelineSingleEventAppenderMergesGroupsAndDetachesOwnedEvents(t *testing.T) {
+	ctx := NewGroupedPipelineContext()
+	collector := ctx.Collector()
+	appendEvent := GroupedPipelineSingleEventAppender(ctx)
+	require.NotNil(t, appendEvent)
+	require.Nil(t, GroupedPipelineSingleEventAppender(NewObservePipelineContext(1)))
+
+	group := &models.GroupInfo{}
+	first := &models.Log{Name: "first"}
+	second := &models.Log{Name: "second"}
+	third := &models.Log{Name: "third"}
+	fourth := &models.Log{Name: "fourth"}
+
+	appendEvent(group, first)
+	appendEvent(group, second)
+	collector.Collect(nil, third)
+	appendEvent(group, fourth)
+	drained := collector.ToArray()
+	require.Len(t, drained, 2)
+	for _, g := range drained {
+		if g.Group == nil {
+			require.Equal(t, []models.PipelineEvent{third}, g.Events)
+		} else {
+			require.Same(t, group, g.Group)
+			require.Equal(t, []models.PipelineEvent{first, second, fourth}, g.Events)
+			want := NewGroupedPipelineContext().Collector()
+			want.Collect(group, first)
+			want.Collect(group, second)
+			want.Collect(group, fourth)
+			require.Equal(t, cap(want.ToArray()[0].Events), cap(g.Events))
+		}
+	}
+
+	wrapped := &models.PipelineGroupEvents{Group: group, Events: []models.PipelineEvent{first}}
+	collector.CollectList(wrapped)
+	appendEvent(group, second)
+	merged := collector.ToArray()
+	require.Len(t, merged, 1)
+	require.Equal(t, []models.PipelineEvent{first, second}, merged[0].Events)
+	require.Equal(t, []models.PipelineEvent{first}, wrapped.Events)
+}

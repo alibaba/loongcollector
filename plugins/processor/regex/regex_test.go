@@ -480,3 +480,131 @@ func TestRegexDoesNotReuseExposedBody(t *testing.T) {
 		require.Equal(t, "original message", log.Contents.Get("message"))
 	}
 }
+
+func TestRegexCaptureKeepsExposedBodyBytesIndependent(t *testing.T) {
+	processor := &ProcessorRegex{
+		Regex:     `^(.*)$`,
+		Keys:      []string{"captured"},
+		SourceKey: models.BodyKey,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(8)
+	contents := log.GetIndices()
+	liveFields := contents.Iterator()
+	models.SetOwnedLogBody(log, []byte("abc"))
+	body := liveFields[models.BodyKey].([]byte)
+
+	context := helper.NewObservePipelineContext(1)
+	processor.Process(&models.PipelineGroupEvents{Events: []models.PipelineEvent{log}}, context)
+	require.False(t, contents.Contains(models.BodyKey))
+	require.Equal(t, "abc", contents.Get("captured"))
+
+	body[0] = 'z'
+	require.Equal(t, "abc", contents.Get("captured"))
+}
+
+func TestRegexStringBodyCaptureIndependent(t *testing.T) {
+	processor := &ProcessorRegex{
+		Regex:      `^.(.*)$`,
+		Keys:       []string{"captured"},
+		SourceKey:  models.BodyKey,
+		KeepSource: true,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(1)
+	contents := log.GetIndices()
+	contents.Add(models.BodyKey, strings.Clone("abc"))
+	processor.processLogEvent(log)
+	require.Equal(t, "bc", contents.Get("captured"))
+	log.GetBody()[1] = 'z'
+	require.Equal(t, "bc", contents.Get("captured"))
+}
+
+func TestRegexBodyOutputDoesNotAliasOtherCaptures(t *testing.T) {
+	processor := &ProcessorRegex{
+		Regex:      `^((.*))$`,
+		Keys:       []string{models.BodyKey, "captured"},
+		SourceKey:  "source",
+		KeepSource: true,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(1)
+	contents := log.GetIndices()
+	contents.Add("source", strings.Clone("abc"))
+	processor.processLogEvent(log)
+
+	log.GetBody()[0] = 'z'
+	require.Equal(t, "zbc", string(log.GetBody()))
+	require.Equal(t, "abc", contents.Get("source"))
+	require.Equal(t, "abc", contents.Get("captured"))
+}
+
+func TestRegexDefaultSourceUsesFirstOrderedField(t *testing.T) {
+	for _, tc := range []struct {
+		name, firstKey string
+		fieldCapacity  int
+	}{
+		{"packed", "z-first", 2},
+		{"mapped", "z-first", 8},
+		{"empty key", "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			processor := &ProcessorRegex{
+				Regex:      `^(.*)$`,
+				Keys:       []string{"captured"},
+				KeepSource: true,
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(tc.fieldCapacity)
+			contents := log.GetIndices()
+			contents.Add(tc.firstKey, "first")
+			contents.Add("a-second", "second")
+
+			processor.processLogEvent(log)
+
+			require.Equal(t, "first", contents.Get("captured"))
+			require.Equal(t, "first", contents.Get(tc.firstKey))
+			require.Equal(t, "second", contents.Get("a-second"))
+		})
+	}
+}
+
+type regexSourceIterator struct {
+	models.LogContents
+	calls []string
+}
+
+func (contents *regexSourceIterator) Iterator() map[string]any {
+	contents.calls = append(contents.calls, "iterator")
+	return map[string]any{"selected": "second"}
+}
+
+func (contents *regexSourceIterator) Get(key string) any {
+	contents.calls = append(contents.calls, "get "+key)
+	return contents.LogContents.Get(key)
+}
+
+func (contents *regexSourceIterator) Contains(key string) bool {
+	contents.calls = append(contents.calls, "contains "+key)
+	return contents.LogContents.Contains(key)
+}
+
+func TestRegexDefaultSourceKeepsCustomIteratorAndLookupOrder(t *testing.T) {
+	processor := &ProcessorRegex{
+		Regex:      `^(.*)$`,
+		Keys:       []string{"captured"},
+		KeepSource: true,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(2)
+	contents := &regexSourceIterator{LogContents: log.GetIndices()}
+	contents.Add("unselected", "first")
+	contents.Add("selected", "second")
+	log.SetIndices(contents)
+
+	processor.processLogEvent(log)
+
+	require.Equal(t, []string{"iterator", "get selected", "contains selected", "contains captured"}, contents.calls)
+	require.Equal(t, "second", contents.LogContents.Get("captured"))
+}

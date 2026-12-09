@@ -202,3 +202,88 @@ func TestProcessMetricPassThrough(t *testing.T) {
 	require.False(t, log.GetIndices().Contains("key1"))
 	require.True(t, log.GetIndices().Contains("key2"))
 }
+
+func BenchmarkProcessorPickKeyInclude(b *testing.B) {
+	processor := &ProcessorPickKey{Include: []string{"z", "third", "extra"}, Exclude: []string{"third"}}
+	require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	b.ReportAllocs()
+	for b.Loop() {
+		log := models.NewLogWithOrderedContents(4)
+		for _, key := range []string{"z", "a", "third", "b", "extra"} {
+			log.Contents.Add(key, "value")
+		}
+		processor.processLogEvent(log)
+	}
+}
+
+func TestProcessorPickKeyIncludeExcludeWritableMapAndEmptyKey(t *testing.T) {
+	processor := newPickKey(t,
+		[]string{"ghostDrop", "ghostKeep", "", "drop", "keep", "external", "keep"},
+		[]string{"ghostDrop", "", "drop", ""},
+	)
+	log := models.NewLogWithOrderedContents(5)
+	for _, key := range []string{"ghostDrop", "ghostKeep", "", "drop", "keep"} {
+		log.Contents.Add(key, []byte(key))
+	}
+	log.Tags.Add("drop", "tag preserved")
+	live := log.Contents.Iterator()
+	delete(live, "ghostDrop")
+	delete(live, "ghostKeep")
+	live["external"] = "new"
+	live["other"] = "remove"
+
+	require.True(t, processor.processLogEvent(log))
+	require.Equal(t, map[string]any{"keep": []byte("keep"), "external": "new"}, live)
+	require.Equal(t, "tag preserved", log.Tags.Get("drop"))
+	require.Equal(t, float64(3), processor.filterMetric.Collect().Value)
+
+	live["ghostKeep"] = "restored"
+	live["ghostDrop"] = "added again"
+	live["external"] = "edited"
+	var keys []string
+	for key := range models.LogContentEntries(log.Contents) {
+		keys = append(keys, key)
+	}
+	require.Equal(t, []string{"ghostKeep", "keep", "external", "ghostDrop"}, keys)
+	require.Equal(t, "edited", log.Contents.Get("external"))
+}
+
+func TestProcessorPickKeyPreservesInitStateAndCurrentExclude(t *testing.T) {
+	processor := newPickKey(t, []string{"keep", "allow"}, []string{"allow"})
+	processor.Include = []string{"removed"}
+	processor.Exclude = []string{"keep"}
+	log := models.NewLogWithOrderedContents(3)
+	log.Contents.Add("keep", "excluded after Init")
+	log.Contents.Add("allow", "included at Init")
+	log.Contents.Add("removed", "not included at Init")
+	require.True(t, processor.processLogEvent(log))
+	require.Equal(t, map[string]any{"allow": "included at Init"}, log.Contents.Iterator())
+
+	processor.Include, processor.Exclude = nil, nil
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	processor.Exclude = []string{"allow"}
+	require.True(t, processor.processLogEvent(log))
+	require.Equal(t, "included at Init", log.Contents.Get("allow"))
+	require.Zero(t, processor.filterMetric.Collect().Value)
+}
+
+type pickKeyCountingContents struct {
+	models.LogContents
+	calls int
+}
+
+func (c *pickKeyCountingContents) Len() int {
+	c.calls++
+	return c.LogContents.Len()
+}
+
+func TestProcessorPickKeyPreservesCustomContentsLenCalls(t *testing.T) {
+	processor := newPickKey(t, nil, nil)
+	contents := &pickKeyCountingContents{LogContents: models.NewLogContents()}
+	contents.Add("keep", "value")
+
+	require.True(t, processor.processLogEvent(&models.Log{Contents: contents}))
+
+	require.Equal(t, 3, contents.calls)
+}

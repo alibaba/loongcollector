@@ -523,3 +523,80 @@ func TestProcessorGrok_ProcessPassesThroughMetric(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
 }
+
+func TestMatchGrokEmitsNonemptyNamedCapturesInOrder(t *testing.T) {
+	p := &ProcessorGrok{
+		CustomPatterns: map[string]string{"TESTVALUE": "[^:;]+"},
+		Match: []string{
+			"^(?P<empty>)(?P<missing>present)?",
+			"(x)%{TESTVALUE:first.value}(?::%{TESTVALUE:optional})?(?P<empty>);",
+		},
+	}
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	names, captures, result := p.matchGrok("x甲:值;x\xff;")
+	require.Equal(t, matchSuccess, result)
+	require.Equal(t, []string{"first.value", "optional", "first.value"}, names)
+	require.Equal(t, []string{"甲", "值", "\uFFFD"}, captures)
+}
+
+func TestMatchGrokAnchoredCaptureAtAbsoluteEnd(t *testing.T) {
+	p := &ProcessorGrok{Match: []string{"^(x)(?P<label>[a-z])+$"}}
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	names, captures, result := p.matchGrok("xabc")
+	require.Equal(t, matchSuccess, result)
+	require.Equal(t, []string{"label"}, names)
+	require.Equal(t, []string{"c"}, captures)
+
+	names, captures, result = p.matchGrok("xabc\n")
+	require.Equal(t, matchFail, result)
+	require.Empty(t, names)
+	require.Empty(t, captures)
+}
+
+func BenchmarkGrokFileBody(b *testing.B) {
+	p := &ProcessorGrok{
+		CustomPatterns: map[string]string{
+			"BENCHID":    "\\w+,\\d{12}",
+			"BENCHLEVEL": "INFO",
+			"BENCHMSG":   "[0-9a-f]{192}",
+		},
+		Match: []string{"^id=%{BENCHID:id} level=%{BENCHLEVEL:level} msg=%{BENCHMSG:msg}$"},
+	}
+	require.NoError(b, p.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	message := strings.Repeat("0123456789abcdef", 12)
+	input := "id=load,000000000000 level=INFO msg=" + message
+	names, captures, result := p.matchGrok(input)
+	require.Equal(b, matchSuccess, result)
+	require.Equal(b, []string{"id", "level", "msg"}, names)
+	require.Equal(b, []string{"load,000000000000", "INFO", message}, captures)
+
+	b.ReportAllocs()
+	b.SetBytes(int64(len(input)))
+	for b.Loop() {
+		p.matchGrok(input)
+	}
+}
+
+func TestProcessGrokByteBackedLogOwnsCaptures(t *testing.T) {
+	p := &ProcessorGrok{
+		Match:               []string{"^id=(?P<id>[0-9]+) level=(?P<level>[A-Z]+) msg=(?P<msg>[a-z]+)$"},
+		SourceKey:           models.BodyKey,
+		KeepSource:          true,
+		TimeoutMilliSeconds: defaultRegexTimeoutMs,
+	}
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	require.NotNil(t, p.asciiPatterns[0])
+	log := models.NewLogWithOrderedContents(4)
+	body := []byte("id=123 level=INFO msg=hello")
+	models.SetOwnedLogBody(log, body)
+	p.processLogEvent(log)
+	for i := range body {
+		body[i] = 'x'
+	}
+	require.Equal(t, "123", log.Contents.Get("id"))
+	require.Equal(t, "INFO", log.Contents.Get("level"))
+	require.Equal(t, "hello", log.Contents.Get("msg"))
+}

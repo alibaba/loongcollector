@@ -337,3 +337,142 @@ func TestProcessorSplitLogRegex_ProcessPassesThroughMetric(t *testing.T) {
 	require.NotNil(t, passedMetric)
 	assert.Equal(t, "m", passedMetric.GetName())
 }
+
+func TestSplitLogRegexUsesFirstMatchAndByteOffsets(t *testing.T) {
+	processor := newSplitLogRegex(t, "(a|ab)|(b)", "payload", true)
+	processor.EnableLogPositionMeta = true
+	log := processortest.Log("payload", "前\nab\n\nb\na", "other", "keep")
+	log.SetOffset(42)
+	log.SetRawSize(12)
+	log.GetTags().Add("tenant", "keep")
+
+	outputs := processortest.Apply(processor, log)
+	require.Len(t, outputs, 3)
+	for i, want := range []string{"前\nab\n", "b", "a"} {
+		out := outputs[i]
+		require.Equal(t, want, out.GetIndices().Get("payload"))
+		require.Equal(t, []uint64{42, 50, 52}[i], out.GetOffset())
+		require.Equal(t, uint64(12), out.GetRawSize())
+		require.Equal(t, "keep", out.GetIndices().Get("other"))
+		require.Equal(t, "keep", out.GetTags().Get("tenant"))
+	}
+}
+
+func TestSplitLogRegexAnchoredMatcherAndNativeLogMetadata(t *testing.T) {
+	processor := newSplitLogRegex(t, `^[AB] id=\w+,\d{12} level=INFO msg=[0-9a-f]+$`, "payload", false)
+	processor.EnableLogPositionMeta = true
+	require.NotNil(t, processor.ascii)
+	first := "A id=a,012345678901 level=INFO msg=0123"
+	second := "B id=_1,987654321012 level=INFO msg=abc"
+	rejected := "A id=ñ,012345678901 level=INFO msg=0123"
+	raw := first + "\n" + rejected + "\n" + second
+
+	setUp := models.NewLogWithOrderedContents(2)
+	setUp.Name, setUp.Level, setUp.SpanID, setUp.TraceID = "name", "info", "span", "trace"
+	setUp.Timestamp, setUp.ObservedTimestamp = 123, 234
+	setUp.Offset, setUp.RawSize = 40, 2345
+	setUp.GetTags().Add("source", "native")
+	setUp.GetIndices().Add("other", []byte("original"))
+	setUp.GetIndices().Add("payload", raw)
+
+	out := processortest.Apply(processor, setUp)
+	require.Len(t, out, 2)
+	for i, value := range []string{first + "\n" + rejected, second} {
+		clone := out[i]
+		require.Equal(t, value, clone.GetIndices().Get("payload"))
+		require.Equal(t, 1, clone.GetIndices().Len())
+		require.Equal(t, uint64(40)+[]uint64{0, uint64(len(first) + len(rejected) + 2)}[i], clone.Offset)
+		require.Equal(t, setUp.RawSize, clone.RawSize)
+		require.Equal(t, setUp.Timestamp, clone.Timestamp)
+		require.Equal(t, setUp.ObservedTimestamp, clone.ObservedTimestamp)
+		require.Equal(t, setUp.Name, clone.Name)
+		require.Equal(t, setUp.Level, clone.Level)
+		require.Equal(t, setUp.SpanID, clone.SpanID)
+		require.Equal(t, setUp.TraceID, clone.TraceID)
+		require.Equal(t, "native", clone.GetTags().Get("source"))
+	}
+	out[0].GetTags().Delete("source")
+	require.Equal(t, "native", out[1].GetTags().Get("source"))
+	require.Equal(t, "native", setUp.GetTags().Get("source"))
+	require.Equal(t, []byte("original"), setUp.GetIndices().Get("other"))
+}
+
+type splitRegexWrappedTags struct{ models.Tags }
+
+func TestSplitLogRegexCompactAndFullClones(t *testing.T) {
+	const text = "前\nAB\nB\n\xffC\nA\n"
+	for _, preserve := range []bool{false, true} {
+		name := "only payload"
+		if preserve {
+			name = "preserved fields"
+		}
+		t.Run(name, func(t *testing.T) {
+			p := newSplitLogRegex(t, "(A|AB)|B|�C", "payload", preserve)
+			p.EnableLogPositionMeta = true
+			for _, wrapTags := range []bool{false, true} {
+				input := models.NewLogWithOrderedContents(3)
+				input.Name, input.Level, input.TraceID, input.SpanID = "log", "info", "trace", "span"
+				input.Timestamp, input.ObservedTimestamp = 123, 234
+				input.Offset, input.RawSize = 40, 99
+				input.Tags.Add("tenant", "source")
+				if wrapTags {
+					// A custom tag container prevents the compact clone.
+					input.Tags = splitRegexWrappedTags{input.Tags}
+				}
+				body, before := []byte(text), []byte("field")
+				input.Contents.Add("before", before)
+				input.Contents.Add("payload", body)
+				input.Contents.Add("after", "keep")
+
+				outputs := processortest.Apply(p, input)
+				clear(body)
+				require.Len(t, outputs, 4)
+				for i, want := range []string{"前\nAB", "B", "\xffC", "A\n"} {
+					got := outputs[i]
+					require.NotSame(t, input, got)
+					require.Equal(t, want, got.Contents.Get("payload"))
+					require.Equal(t, uint64(40)+[]uint64{0, 7, 9, 12}[i], got.Offset)
+					require.Equal(t, input.RawSize, got.RawSize)
+					require.Equal(t, input.Timestamp, got.Timestamp)
+					require.Equal(t, input.ObservedTimestamp, got.ObservedTimestamp)
+					require.Equal(t, input.Name, got.Name)
+					require.Equal(t, input.Level, got.Level)
+					require.Equal(t, input.TraceID, got.TraceID)
+					require.Equal(t, input.SpanID, got.SpanID)
+					require.Equal(t, "source", got.Tags.Get("tenant"))
+					var keys []string
+					for key := range models.LogContentEntries(got.Contents) {
+						keys = append(keys, key)
+					}
+					if preserve {
+						require.Equal(t, []string{"before", "after", "payload"}, keys)
+						require.Equal(t, "field", string(got.Contents.Get("before").([]byte)))
+						require.Equal(t, "keep", got.Contents.Get("after"))
+					} else {
+						require.Equal(t, []string{"payload"}, keys)
+					}
+				}
+
+				first := outputs[0]
+				first.Tags.Iterator()["tenant"] = "changed"
+				first.Contents.Add("extra", "new")
+				first.Contents.Iterator()["payload"] = "changed"
+				if preserve {
+					first.Contents.Get("before").([]byte)[0] = 'F'
+				}
+				for _, sibling := range outputs[1:] {
+					require.NotSame(t, first, sibling)
+					require.Equal(t, "source", sibling.Tags.Get("tenant"))
+					require.False(t, sibling.Contents.Contains("extra"))
+					require.NotEqual(t, "changed", sibling.Contents.Get("payload"))
+					if preserve {
+						require.Equal(t, "field", string(sibling.Contents.Get("before").([]byte)))
+					}
+				}
+				require.Equal(t, "source", input.Tags.Get("tenant"))
+				require.False(t, input.Contents.Contains("extra"))
+				require.Equal(t, []byte("field"), before)
+			}
+		})
+	}
+}

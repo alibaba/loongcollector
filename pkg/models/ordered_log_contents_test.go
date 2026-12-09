@@ -20,6 +20,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCompactCloneWithLazyTagsCanDiscardTagsOnBodyReplacement(t *testing.T) {
+	source := NewLogWithOrderedContents(1)
+	SetOwnedLogBody(source, []byte("source"))
+	first := source.TryCloneWithOnlyOrderedContent(BodyKey, []byte("first"))
+	require.NotNil(t, first)
+	second := first.TryCloneWithBodyAndEmptyTags([]byte("second"))
+	require.NotNil(t, second)
+	second.Tags.Add("written", "second")
+	require.False(t, first.Tags.Contains("written"))
+	require.Equal(t, []byte("first"), first.GetBody())
+	require.Equal(t, []byte("second"), second.GetBody())
+}
+
 func TestOrderedLogContentsWithCloneRenameAndDelete(t *testing.T) {
 	log := &Log{Contents: NewOrderedLogContents(3), Tags: NewTagsWithKeyValues("tag", "source"), RawSize: 40}
 	log.Contents.Add("z", "first")
@@ -239,4 +252,73 @@ func TestOrderedLogContentsTracksLiveMapChanges(t *testing.T) {
 		keys = append(keys, key)
 	}
 	require.Equal(t, []string{"second", "a", "renamed", "first"}, keys)
+}
+
+func TestSingleFieldCloneCanGrowOrderedContents(t *testing.T) {
+	log := NewLogWithOrderedContents(1)
+	log.Timestamp = 42
+	log.SetBody([]byte("original"))
+	log.GetTags().Add("tag", "original")
+
+	clone := log.CloneWithBody([]byte("new"))
+	require.Equal(t, uint64(42), clone.Timestamp)
+	require.Equal(t, "new", string(clone.GetBody()))
+	clone.GetTags().Add("tag", "clone")
+	require.Equal(t, "original", log.GetTags().Get("tag"))
+
+	for _, key := range []string{"z", "c", "b", "a", "y"} {
+		clone.GetIndices().Add(key, key)
+	}
+	var keys []string
+	for key := range LogContentEntries(clone.GetIndices()) {
+		keys = append(keys, key)
+	}
+	require.Equal(t, []string{BodyKey, "z", "c", "b", "a", "y"}, keys)
+	require.Equal(t, "original", string(log.GetBody()))
+	require.Len(t, log.GetIndices().Iterator(), 1)
+}
+
+type cloneTagsMergeSource struct {
+	Tags
+	iteratorCalls int
+}
+
+func (*cloneTagsMergeSource) Len() int { panic("Merge must use Iterator directly") }
+
+func (s *cloneTagsMergeSource) Iterator() map[string]string {
+	s.iteratorCalls++
+	return map[string]string{"merged": "value"}
+}
+
+func TestCompactSplitCloneEmptyTagsRetainWritableMapSemantics(t *testing.T) {
+	for _, tags := range []Tags{&lazyLogTags{}, NewTags()} {
+		source := NewLogWithOrderedContents(1)
+		source.SetBody([]byte("source"))
+		source.Tags = tags
+		first := source.TryCloneWithOnlyOrderedContent("payload", "first")
+		second := first.TryCloneWithOnlyOrderedContent("payload", "second")
+		require.Equal(t, []KeyValue[string]{}, first.Tags.SortTo(nil))
+		require.False(t, first.Tags.IsNil())
+
+		owner := &cloneTagsMergeSource{Tags: NewTags()}
+		first.Tags.Merge(owner)
+		require.Equal(t, 1, owner.iteratorCalls)
+		require.Equal(t, "value", first.Tags.Get("merged"))
+		first.Tags.Iterator()["new"] = "tag"
+		require.Equal(t, "tag", first.Tags.Get("new"))
+		require.Empty(t, source.Tags.Iterator())
+		require.Empty(t, second.Tags.Iterator())
+	}
+}
+
+func TestCompactSplitCloneNilMapStillRejectsWrites(t *testing.T) {
+	source := NewLogWithOrderedContents(1)
+	source.SetBody([]byte("source"))
+	source.Tags = NewTagsWithMap(nil)
+	clone := source.TryCloneWithOnlyOrderedContent("payload", "value")
+	mergeSource := &cloneTagsMergeSource{Tags: NewTags()}
+	clone.Tags.Merge(mergeSource)
+	clone.Tags.Add("ignored", "value")
+	require.Zero(t, mergeSource.iteratorCalls)
+	require.Nil(t, clone.Tags.Iterator())
 }

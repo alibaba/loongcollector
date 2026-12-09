@@ -271,3 +271,158 @@ func TestProcessorSplitLogString_ProcessPassesThroughSpan(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Span)
 	assert.True(t, ok, "span event must pass through unchanged")
 }
+
+func TestSplitLogStringOffsetsAndTagsWithEmptyParts(t *testing.T) {
+	processor := &ProcessorSplit{SplitKey: "payload", SplitSep: "||", PreserveOthers: true}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := processortest.Log("payload", "indexed", "before", "first")
+	log.GetTags().Add("tenant", "keep")
+	log.Timestamp = 100
+	log.SetOffset(42)
+	log.SetRawSize(64)
+	log.SetObservedTimestamp(200)
+
+	for _, payload := range []string{"||甲||||beta||", "||甲||||beta"} {
+		t.Run(payload, func(t *testing.T) {
+			log.GetTags().Add("payload", payload)
+			outputs := processortest.Apply(processor, log)
+			require.Len(t, outputs, 2)
+			for i, want := range []string{"甲", "beta"} {
+				out := outputs[i]
+				require.Equal(t, want, string(out.GetBody()))
+				require.Equal(t, []uint64{0, 5}[i], out.GetOffset())
+				require.Equal(t, uint64(100), out.GetTimestamp())
+				require.Zero(t, out.GetRawSize())
+				require.Zero(t, out.GetObservedTimestamp())
+				require.Equal(t, "indexed", out.GetIndices().Get("payload"))
+				require.Equal(t, map[string]string{"tenant": "keep"}, out.GetTags().Iterator())
+			}
+			outputs[0].GetTags().Delete("tenant")
+			require.Equal(t, "keep", outputs[1].GetTags().Get("tenant"))
+			require.Equal(t, "keep", log.GetTags().Get("tenant"))
+			require.Equal(t, payload, log.GetTags().Get("payload"))
+		})
+	}
+}
+
+type splitLogStringMutationContext struct {
+	pipeline.PipelineContext
+	collector pipeline.PipelineCollector
+}
+
+func (c splitLogStringMutationContext) Collector() pipeline.PipelineCollector {
+	return c.collector
+}
+
+type splitLogStringMutationCollector struct {
+	pipeline.PipelineCollector
+	body []byte
+}
+
+func (c *splitLogStringMutationCollector) Collect(group *models.GroupInfo, events ...models.PipelineEvent) {
+	if c.body != nil {
+		c.body[5] = '-'
+		c.body[6] = 'D'
+		c.body = nil
+	}
+	c.PipelineCollector.Collect(group, events...)
+}
+
+func TestSplitLogStringFreezesBoundariesBeforeCollectorRuns(t *testing.T) {
+	processor := &ProcessorSplit{SplitSep: "|"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	for _, ordered := range []bool{false, true} {
+		body := []byte("a|b|c|d")
+		log := models.NewSimpleLog(body, models.NewTags(), 1)
+		if ordered {
+			log = models.NewLogWithOrderedContents(1)
+			log.SetBody(body)
+			log.Timestamp = 1
+		}
+		in := &models.PipelineGroupEvents{Events: []models.PipelineEvent{log}}
+		context := helper.NewObservePipelineContext(4)
+		collector := &splitLogStringMutationCollector{PipelineCollector: context.Collector(), body: body}
+		processor.Process(in, splitLogStringMutationContext{PipelineContext: context, collector: collector})
+
+		outputs := collector.ToArray()
+		require.Len(t, outputs, 4)
+		for i, expected := range []string{"a", "b", "c", "D"} {
+			require.Equal(t, expected, string(outputs[i].Events[0].(*models.Log).GetBody()))
+		}
+	}
+}
+
+type splitLogStringWatchingTags struct {
+	models.Tags
+	onIterate func()
+}
+
+func (t splitLogStringWatchingTags) Iterator() map[string]string {
+	t.onIterate()
+	return t.Tags.Iterator()
+}
+
+func TestSplitLogStringDiscardedTags(t *testing.T) {
+	p := &ProcessorSplit{SplitSep: "|"}
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	for _, customTags := range []bool{false, true} {
+		body := []byte("a|b")
+		input := models.NewLogWithOrderedContents(1)
+		input.SetBody(body)
+		input.Timestamp = 42
+		input.GetTags().Add("tenant", "original")
+		calls := 0
+		if customTags {
+			input.Tags = splitLogStringWatchingTags{Tags: input.Tags, onIterate: func() {
+				calls++
+				body[2] = 'B'
+			}}
+		}
+
+		outputs := processortest.Apply(p, input)
+		require.Len(t, outputs, 2)
+		require.Equal(t, "a", string(outputs[0].GetBody()))
+		require.Equal(t, string(body[2:]), string(outputs[1].GetBody()))
+		require.Equal(t, uint64(2), outputs[1].Offset)
+		require.Equal(t, uint64(42), outputs[1].Timestamp)
+		if customTags {
+			require.Equal(t, 1, calls)
+			require.Equal(t, "B", string(outputs[1].GetBody()))
+		} else {
+			require.Equal(t, "b", string(outputs[1].GetBody()))
+		}
+		require.Empty(t, outputs[0].GetTags().Iterator())
+		require.Empty(t, outputs[1].GetTags().Iterator())
+		outputs[0].GetTags().Iterator()["tenant"] = "new"
+		require.Empty(t, outputs[1].GetTags().Iterator())
+		require.Equal(t, "original", input.GetTags().Get("tenant"))
+	}
+}
+
+func TestSplitLogStringGroupedCollectorPublishesEachOutputImmediately(t *testing.T) {
+	p := &ProcessorSplit{SplitSep: "|"}
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	ctx := helper.NewGroupedPipelineContext()
+	first := models.NewSimpleLog([]byte("a|b"), models.NewTags(), 42)
+	second := models.NewSimpleLog([]byte("c|d"), models.NewTags(), 42)
+	firstGroup, secondGroup := &models.GroupInfo{}, &models.GroupInfo{}
+	in := &models.PipelineGroupEvents{Group: firstGroup, Events: []models.PipelineEvent{first, second}}
+	second.Tags = splitLogStringWatchingTags{Tags: second.Tags, onIterate: func() {
+		prev := ctx.Collector().ToArray()
+		require.Len(t, prev, 1)
+		require.Same(t, firstGroup, prev[0].Group)
+		require.Len(t, prev[0].Events, 2)
+		require.Equal(t, "a", string(prev[0].Events[0].(*models.Log).GetBody()))
+		require.Equal(t, "b", string(prev[0].Events[1].(*models.Log).GetBody()))
+		in.Group = secondGroup
+	}}
+	p.Process(in, ctx)
+	out := ctx.Collector().ToArray()
+	require.Len(t, out, 1)
+	require.Same(t, secondGroup, out[0].Group)
+	require.Len(t, out[0].Events, 2)
+	require.Equal(t, "c", string(out[0].Events[0].(*models.Log).GetBody()))
+	require.Equal(t, "d", string(out[0].Events[1].(*models.Log).GetBody()))
+}

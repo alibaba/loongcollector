@@ -100,7 +100,17 @@ func (p *ProcessorAppender) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 	base := ""
 	if contents.Contains(p.Key) {
-		base = pipeline.GetStringValue(contents.Get(p.Key))
+		value := contents.Get(p.Key)
+		if body, ok := value.([]byte); ok && len(body) != 0 && p.realValue != "" && len(p.replaceFuncs) == 0 && !p.SortLabels {
+			// Write the bytes directly into the storage for the appended string.
+			var appended strings.Builder
+			appended.Grow(len(body) + len(p.realValue))
+			appended.Write(body)
+			appended.WriteString(p.realValue)
+			contents.Add(p.Key, appended.String())
+			return
+		}
+		base = pipeline.GetStringValue(value)
 	}
 	contents.Add(p.Key, p.appendValue(base))
 }

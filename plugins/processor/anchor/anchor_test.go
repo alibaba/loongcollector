@@ -294,3 +294,30 @@ func TestProcessorAnchor_ProcessPassesThroughMetric(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
 }
+
+func TestAnchorJSONKeepsValidFieldsBeforeParseError(t *testing.T) {
+	processor := &ProcessorAnchor{
+		SourceKey:  models.BodyKey,
+		KeepSource: true,
+		Anchors: []Anchor{{
+			Start:      "json=",
+			FieldName:  "result",
+			FieldType:  JsontypeStr,
+			ExpondJSON: true,
+		}},
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(1)
+	body := []byte(`json={"leaf":"a","escaped":"x\ny",!`)
+	log.SetBody(body)
+	processor.processLogEvent(log)
+
+	contents := log.GetIndices()
+	require.Equal(t, body, contents.Get(models.BodyKey))
+	require.Equal(t, "a", contents.Get("result_leaf"))
+	require.Equal(t, "x\ny", contents.Get("result_escaped"))
+	// Extracted strings remain independent of the retained byte-backed source.
+	body[14] = 'z'
+	require.Equal(t, "a", contents.Get("result_leaf"))
+}

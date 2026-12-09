@@ -131,19 +131,17 @@ func (p *ProcessorSplitChar) splitValue(value string, add func(key, value string
 			}
 		}
 	} else {
-		for i = 0; i < len(value); i++ {
-			if value[i] == p.splitSepChar {
-				add(p.SplitKeys[keyIndex], value[lastValueIndex:i])
-				keyIndex++
-				lastValueIndex = i + 1
-
-				if keyIndex >= len(p.SplitKeys) && i != len(value)-1 {
-					if p.PreserveOthers {
-						add("_split_preserve_", value[i+1:])
-					}
-					break
-				}
+		for keyIndex < len(p.SplitKeys) {
+			index := strings.IndexByte(value[lastValueIndex:], p.splitSepChar)
+			if index < 0 {
+				break
 			}
+			add(p.SplitKeys[keyIndex], value[lastValueIndex:lastValueIndex+index])
+			keyIndex++
+			lastValueIndex += index + 1
+		}
+		if p.PreserveOthers && keyIndex >= len(p.SplitKeys) && lastValueIndex < len(value) {
+			add("_split_preserve_", value[lastValueIndex:])
 		}
 	}
 	if keyIndex < len(p.SplitKeys) && lastValueIndex < len(value) {
@@ -180,7 +178,8 @@ func (p *ProcessorSplitChar) Process(in *models.PipelineGroupEvents, context pip
 func (p *ProcessorSplitChar) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 	sourceKey := p.SourceKey
-	if sourceKey == "" {
+	useFirstKey := sourceKey == ""
+	if useFirstKey {
 		firstKey, ordered := models.FirstLogContentKey(contents)
 		if ordered {
 			sourceKey = firstKey
@@ -190,24 +189,44 @@ func (p *ProcessorSplitChar) processLogEvent(log *models.Log) {
 				break
 			}
 		}
-		if contents.Len() == 0 {
-			if p.NoKeyError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitFindAlarm, "cannot find key", p.SourceKey)
-			}
-			return
+	}
+	raw, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+	if !ordered {
+		if useFirstKey {
+			found = contents.Len() != 0
+		} else {
+			found = contents.Contains(sourceKey)
 		}
-	} else if !contents.Contains(sourceKey) {
+		if found {
+			raw = contents.Get(sourceKey)
+		}
+	}
+	if !found {
 		if p.NoKeyError {
 			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitFindAlarm, "cannot find key", p.SourceKey)
 		}
 		return
 	}
 
-	value := pipeline.GetStringValue(contents.Get(sourceKey))
+	var value string
+	// A split alarm can expose the source before it is removed.
+	if body, ok := raw.([]byte); ok && owned && !p.KeepSource && !p.QuoteFlag && !p.NoMatchError {
+		value = util.ZeroCopyBytesToString(body)
+	} else {
+		value = pipeline.GetStringValue(raw)
+	}
+	count := len(p.SplitKeys)
+	if p.PreserveOthers {
+		count++
+	}
+	models.ReserveLogContentKeys(contents, count)
+	wroteSourceKey := false
 	splitResult := p.splitValue(value, func(key, value string) {
 		contents.Add(key, value)
+		wroteSourceKey = wroteSourceKey || key == sourceKey
 	})
-	if !p.shouldKeepSource(splitResult) {
+	// A same-key output replaced the original field in the unique-key model.
+	if !wroteSourceKey && !p.shouldKeepSource(splitResult) {
 		contents.Delete(sourceKey)
 	}
 }

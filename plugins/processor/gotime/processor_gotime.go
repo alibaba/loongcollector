@@ -130,22 +130,79 @@ func init() {
 // of each Log event and writes the reformatted value into DestKey (optionally
 // setting the log timestamp); Metric/Span events pass through unchanged.
 func (p *ProcessorGotime) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
-	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
+	var last formattedTime
+	pipeline.ProcessLogEventsOnly(in, context, func(log *models.Log) {
+		p.processLogEvent(log, &last)
+	})
 }
 
-func (p *ProcessorGotime) processLogEvent(log *models.Log) {
+// formattedTime remembers the preceding parse and format within one Process
+// call. Input and output bytes are kept private to that call.
+type formattedTime struct {
+	source          [20]byte // A signed 64-bit decimal timestamp fits here.
+	sourceLength    int
+	parsedTimestamp int64
+
+	timestamp time.Time
+	location  *time.Location
+	layout    string
+	buffer    []byte
+	valid     bool
+}
+
+func (last *formattedTime) parseTimestamp(value string) (int64, error) {
+	if last.sourceLength > 0 && value == string(last.source[:last.sourceLength]) {
+		return last.parsedTimestamp, nil
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err == nil && len(value) <= len(last.source) {
+		// Input bytes can be exposed and changed by a later processor.
+		last.sourceLength = copy(last.source[:], value)
+		last.parsedTimestamp = parsed
+	}
+	return parsed, err
+}
+
+func (last *formattedTime) format(timestamp time.Time, location *time.Location, layout string) string {
+	if last.timestamp != timestamp {
+		last.timestamp = timestamp
+		last.valid = false
+		return timestamp.In(location).Format(layout)
+	}
+	if !last.valid || last.location != location || last.layout != layout {
+		last.location = location
+		last.layout = layout
+		if last.buffer == nil {
+			last.buffer = make([]byte, 0, 64)
+		}
+		last.buffer = timestamp.In(location).AppendFormat(last.buffer[:0], layout)
+		last.valid = true
+	}
+	// Log.GetBody can expose a string field as writable bytes after a rename.
+	// Allocate a string for every log so it never aliases the cache or another log.
+	return string(last.buffer)
+}
+
+func (p *ProcessorGotime) processLogEvent(log *models.Log, last *formattedTime) {
 	contents := log.GetIndices()
-	if !contents.Contains(p.SourceKey) {
+	raw, found, _, ordered := models.LookupOrderedLogContentForReplacement(contents, p.SourceKey)
+	if !ordered {
+		found = contents.Contains(p.SourceKey)
+		if found {
+			raw = contents.Get(p.SourceKey)
+		}
+	}
+	if !found {
 		if p.NoKeyError {
 			logger.Warningf(p.context.GetRuntimeContext(), selfmonitor.GotimeFindAlarm, "cannot find key %v", p.SourceKey)
 		}
 		return
 	}
 
-	value := pipeline.GetStringValue(contents.Get(p.SourceKey))
+	value := pipeline.GetStringValue(raw)
 	var parsedTime time.Time
 	if p.timestampFormat {
-		i, err := strconv.ParseInt(value, 10, 64)
+		i, err := last.parseTimestamp(value)
 		if err != nil && p.AlarmIfFail {
 			logger.Warningf(p.context.GetRuntimeContext(), selfmonitor.GotimeParseAlarm, "ParseInt(%v, %v) failed: %v",
 				p.SourceFormat, value, err)
@@ -170,10 +227,14 @@ func (p *ProcessorGotime) processLogEvent(log *models.Log) {
 		}
 	}
 	if !p.KeepSource {
+		if ordered && p.DestKey != "" {
+			formatted := last.format(parsedTime, p.destLocation, p.DestFormat)
+			models.ReplaceLogContent(contents, p.SourceKey, p.DestKey, formatted)
+			return
+		}
 		contents.Delete(p.SourceKey)
 	}
 	if p.DestKey != "" {
-		destLocationTime := parsedTime.In(p.destLocation)
-		contents.Add(p.DestKey, destLocationTime.Format(p.DestFormat))
+		contents.Add(p.DestKey, last.format(parsedTime, p.destLocation, p.DestFormat))
 	}
 }

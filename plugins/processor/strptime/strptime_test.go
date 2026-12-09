@@ -21,6 +21,7 @@ import (
 
 	"github.com/alibaba/ilogtail/plugins/processor/internal/processortest"
 
+	"github.com/knz/strtime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -410,4 +411,63 @@ func TestStrptime_ProcessPassesThroughMetric(t *testing.T) {
 	require.Len(t, results[0].Events, 1)
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
+}
+
+func TestParseTimeUnixSecondsMatchesStrptime(t *testing.T) {
+	for _, value := range []string{
+		"1577836800",
+		"2147483647", // The largest signed long on 32-bit platforms.
+		"2147483648", // Use the C implementation for a wider value.
+		"9999999999",
+		"0000000000",
+		"-000000001",
+		"+000000001",
+		" 157783680",
+		"12345extra",
+		"\x00123456789",
+		"invalid___",
+	} {
+		t.Run(strconv.Quote(value), func(t *testing.T) {
+			want, wantErr := strtime.Strptime(value, "%s")
+			got, gotErr := parseTime(value, "%s")
+			if wantErr != nil {
+				require.EqualError(t, gotErr, wantErr.Error())
+				return
+			}
+			require.NoError(t, gotErr)
+			require.True(t, got.Equal(want), "expected %s, got %s", want, got)
+		})
+	}
+}
+
+func TestStrptimeUnixSecondsTruncatesBeforeApplyingOffset(t *testing.T) {
+	if !nativeUnixSeconds {
+		t.Skip("the C strptime implementation requires cgo")
+	}
+
+	const offset = 8 * 60 * 60
+	processor, err := newProcessor("%s", offset, true)
+	require.NoError(t, err)
+	processor.SourceKey = models.BodyKey
+
+	log := models.NewLogWithOrderedContents(1)
+	body := []byte("1577836800123 id=example")
+	models.SetOwnedLogBody(log, body)
+	processor.processLogEvent(log)
+
+	want := time.Unix(1577836800-offset, 0)
+	require.Equal(t, uint64(want.Unix())*uint64(time.Second), log.GetTimestamp())
+	require.Equal(t, strconv.FormatInt(want.UnixMilli(), 10), log.GetIndices().Get(defaultPreciseTimestampKey))
+	require.Equal(t, body, log.GetIndices().Get(models.BodyKey))
+}
+
+func TestStrptimeUnixSecondsKeepsShortInputBoundsBehavior(t *testing.T) {
+	processor, err := newProcessor("%s", nilUTCOffset, false)
+	require.NoError(t, err)
+	processor.SourceKey = models.BodyKey
+
+	log := models.NewLogWithOrderedContents(1)
+	body := append(make([]byte, 0, 32), "12345"...)
+	models.SetOwnedLogBody(log, body)
+	require.Panics(t, func() { processor.processLogEvent(log) })
 }

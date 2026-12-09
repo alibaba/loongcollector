@@ -16,9 +16,13 @@ package desensitize
 
 import (
 	"crypto/md5" //nolint:gosec
+	"encoding/hex"
 	"errors"
-	"fmt"
+	"slices"
+	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 
@@ -26,10 +30,12 @@ import (
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 const (
 	defaultRegexTimeoutMs = 100
+	maxPooledRegexRunes   = 4 * 1024
 )
 
 type ProcessorDesensitize struct {
@@ -43,9 +49,14 @@ type ProcessorDesensitize struct {
 	// Safety controls
 	RegexTimeoutMs int // Match timeout in milliseconds for a single log; default is 100
 
-	context      pipeline.Context
-	regexBegin   *regexp2.Regexp
-	regexContent *regexp2.Regexp
+	context            pipeline.Context
+	regexBegin         *regexp2.Regexp
+	regexContent       *regexp2.Regexp
+	literalBegin       string
+	replaceRunes       []rune
+	replaceRunesSource string
+	fixedRegex         *fixedRegex
+	regexMD5Mu         sync.Mutex
 }
 
 const pluginType = "processor_desensitize"
@@ -53,6 +64,7 @@ const pluginType = "processor_desensitize"
 // Init called for init some system resources, like socket, mutex...
 func (p *ProcessorDesensitize) Init(context pipeline.Context) error {
 	p.context = context
+	p.fixedRegex = nil
 
 	var err error
 
@@ -111,6 +123,17 @@ func (p *ProcessorDesensitize) Init(context pipeline.Context) error {
 			return err
 		}
 		p.regexContent.MatchTimeout = time.Duration(p.RegexTimeoutMs) * time.Millisecond
+		p.replaceRunes = nil
+		p.replaceRunesSource = ""
+		if p.Method == "const" {
+			p.replaceRunesSource = p.ReplaceString
+			p.replaceRunes = []rune(p.ReplaceString)
+		}
+		p.literalBegin = ""
+		if regexp2.Escape(p.RegexBegin) == p.RegexBegin {
+			p.literalBegin = p.RegexBegin
+		}
+		p.fixedRegex = compileFixedRegex(p)
 
 		// warn about zero-width RegexContent which may cause performance issues
 		if ok, _ := p.regexContent.MatchString(""); ok {
@@ -137,13 +160,57 @@ func (p *ProcessorDesensitize) Process(in *models.PipelineGroupEvents, context p
 
 func (p *ProcessorDesensitize) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
-	if !contents.Contains(p.SourceKey) {
+	sourceKey := p.SourceKey
+	value, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+	if !ordered {
+		if !contents.Contains(sourceKey) {
+			return
+		}
+		sourceKey = p.SourceKey
+		value = contents.Get(sourceKey)
+	} else if !found {
 		return
 	}
-	contents.Add(p.SourceKey, p.desensitize(pipeline.GetStringValue(contents.Get(p.SourceKey))))
+
+	if p.Match == "full" && p.Method == "const" {
+		switch value.(type) {
+		case string, []byte:
+			contents.Add(sourceKey, p.ReplaceString)
+			return
+		}
+	}
+
+	var text string
+	if body, ok := value.([]byte); ok && owned {
+		text = util.ZeroCopyBytesToString(body)
+	} else {
+		text = pipeline.GetStringValue(value)
+	}
+	result := p.desensitize(text)
+	if _, fromString := value.(string); fromString && p.Match == "regex" && result == text {
+		// GetBody can expose a byte view of the source string.
+		result = strings.Clone(result)
+	}
+	contents.Add(sourceKey, result)
 }
 
-type runes []rune
+// The regex matches are consumed before the input buffer is returned to the pool.
+var regexRunePool = sync.Pool{New: func() any { return new([]rune) }}
+
+func md5Hex(val string) [md5.Size * 2]byte {
+	sum := md5.Sum([]byte(val)) //nolint:gosec
+	var encoded [md5.Size * 2]byte
+	hex.Encode(encoded[:], sum[:])
+	return encoded
+}
+
+// Remember the last regex MD5 replacement for callers that inspect ReplaceString
+// after processing. Processing MD5 records only uses their own digests.
+func (p *ProcessorDesensitize) rememberRegexMD5(sum [md5.Size * 2]byte) {
+	p.regexMD5Mu.Lock()
+	p.ReplaceString = string(sum[:])
+	p.regexMD5Mu.Unlock()
+}
 
 func (p *ProcessorDesensitize) desensitize(val string) string {
 	if p.Match == "full" {
@@ -151,38 +218,100 @@ func (p *ProcessorDesensitize) desensitize(val string) string {
 			return p.ReplaceString
 		}
 		if p.Method == "md5" {
-			has := md5.Sum([]byte(val)) //nolint:gosec
-			md5str := fmt.Sprintf("%x", has)
-			return md5str
+			sum := md5Hex(val)
+			return string(sum[:])
 		}
 	}
 
 	deadline := time.Now().Add(time.Duration(p.RegexTimeoutMs) * time.Millisecond)
+	if fast := p.fixedRegex; fast != nil && fast.accepts(p, val) {
+		return p.desensitizeFixedRegex(val, fast, deadline)
+	}
+	return p.desensitizeRegexp(val, deadline)
+}
 
-	var pos = 0
-	runeVal := runes(val)
-	runeReplace := runes(p.ReplaceString)
-	beginMatch, _ := p.regexBegin.FindRunesMatchStartingAt(runeVal, pos)
-	for beginMatch != nil {
+func (p *ProcessorDesensitize) desensitizeRegexp(val string, deadline time.Time) string {
+	if p.literalBegin != "" && !strings.Contains(val, p.literalBegin) && utf8.ValidString(val) {
+		return val
+	}
+
+	var buffer *[]rune
+	var runeVal []rune
+	if len(val) <= maxPooledRegexRunes {
+		buffer = regexRunePool.Get().(*[]rune)
+		runeVal = (*buffer)[:0]
+		if cap(runeVal) < len(val) {
+			runeVal = make([]rune, 0, len(val))
+		}
+		for _, r := range val {
+			runeVal = append(runeVal, r)
+		}
+	} else {
+		runeVal = []rune(val)
+	}
+
+	constRunes := p.replaceRunes
+	if p.Method != "md5" && p.ReplaceString != p.replaceRunesSource {
+		constRunes = []rune(p.ReplaceString)
+	}
+	var md5Runes [md5.Size * 2]rune
+	pos := 0
+	changed, timedOut := false, false
+	for {
+		beginMatch, _ := p.regexBegin.FindRunesMatchStartingAt(runeVal, pos)
+		if beginMatch == nil {
+			break
+		}
 		if time.Now().After(deadline) {
-			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.ProcessorDesensitizeAlarm, "error", "desensitize total timeout exceeded",
-				"source_key", p.SourceKey, "content", val)
+			timedOut = true
 			break
 		}
 		pos = beginMatch.Index + beginMatch.Length
 		content, _ := p.regexContent.FindRunesMatchStartingAt(runeVal, pos)
 		if content != nil {
+			replacement := constRunes
 			if p.Method == "md5" {
-				has := md5.Sum([]byte(content.String())) //nolint:gosec
-				p.ReplaceString = fmt.Sprintf("%x", has)
-				runeReplace = runes(p.ReplaceString)
+				sum := md5Hex(content.String())
+				p.rememberRegexMD5(sum)
+				for i, ch := range sum {
+					md5Runes[i] = rune(ch)
+				}
+				replacement = md5Runes[:]
 			}
-			runeVal = append(runeVal[:pos], append(runeReplace, runeVal[pos+content.Length:]...)...)
-			pos = content.Index + len(runeReplace)
+			// The replacement starts at the end of RegexBegin. The next
+			// search uses the content match index and sees the edited text.
+			runeVal = slices.Replace(runeVal, pos, pos+content.Length, replacement...)
+			pos = content.Index + len(replacement)
+			changed = true
 		}
-		beginMatch, _ = p.regexBegin.FindRunesMatchStartingAt(runeVal, pos)
+		if p.literalBegin != "" && pos == len(runeVal) {
+			break
+		}
 	}
-	return string(runeVal)
+
+	result := val
+	needsRuneOutput := changed || !utf8.ValidString(val)
+	if needsRuneOutput {
+		result = string(runeVal)
+	}
+	if buffer != nil && cap(runeVal) <= maxPooledRegexRunes {
+		clear(runeVal)
+		*buffer = runeVal[:0]
+		regexRunePool.Put(buffer)
+	}
+	if timedOut {
+		original := strings.Clone(val)
+		if !needsRuneOutput {
+			result = original
+		}
+		p.warnRegexTimeout(original)
+	}
+	return result
+}
+
+func (p *ProcessorDesensitize) warnRegexTimeout(val string) {
+	logger.Warning(p.context.GetRuntimeContext(), selfmonitor.ProcessorDesensitizeAlarm, "error", "desensitize total timeout exceeded",
+		"source_key", p.SourceKey, "content", val)
 }
 
 func init() {

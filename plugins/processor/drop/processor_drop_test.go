@@ -153,3 +153,105 @@ func TestProcessorDrop_ProcessPassesThroughMetric(t *testing.T) {
 	require.True(t, ok, "metric event must pass through unchanged")
 	assert.Equal(t, "still_here", m.GetTags().Get("drop_me"), "metric tags must not be dropped")
 }
+
+func TestProcessorDropPreservesRetainedFieldOrder(t *testing.T) {
+	processor := &ProcessorDrop{DropKeys: []string{"a", "missing", "a", "c"}}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	contents := models.NewOrderedLogContents(4)
+	for _, key := range []string{"z", "a", "b", "c", "extra"} {
+		contents.Add(key, []byte(key))
+	}
+
+	processor.processLogEvent(&models.Log{Contents: contents})
+
+	var keys []string
+	for key, value := range models.LogContentEntries(contents) {
+		keys = append(keys, key)
+		require.Equal(t, []byte(key), value)
+	}
+	require.Equal(t, []string{"z", "b", "extra"}, keys)
+}
+
+func TestProcessorDropPreservesMissingKeyPositionInWritableMap(t *testing.T) {
+	processor := &ProcessorDrop{DropKeys: []string{"first"}}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(2)
+	log.Contents.Add("first", "old")
+	log.Contents.Add("second", "kept")
+	live := log.Contents.Iterator()
+	delete(live, "first")
+
+	processor.processLogEvent(log)
+
+	live["first"] = "restored"
+	var keys []string
+	for key := range models.LogContentEntries(log.Contents) {
+		keys = append(keys, key)
+	}
+	require.Equal(t, []string{"first", "second"}, keys)
+	require.Equal(t, "restored", log.Contents.Get("first"))
+}
+
+func TestProcessorDropKeepsEmptyLogAndSameKeyTag(t *testing.T) {
+	processor := &ProcessorDrop{DropKeys: []string{models.BodyKey}}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(1)
+	models.SetOwnedLogBody(log, []byte("native body"))
+	log.Tags.Add(models.BodyKey, "tag value")
+	log.RawSize = 60
+	context := helper.NewObservePipelineContext(10)
+
+	processor.Process(&models.PipelineGroupEvents{Events: []models.PipelineEvent{log}}, context)
+
+	groups := context.Collector().ToArray()
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Events, 1)
+	require.Same(t, log, groups[0].Events[0])
+	require.Zero(t, log.Contents.Len())
+	require.Equal(t, "tag value", log.Tags.Get(models.BodyKey))
+	require.Equal(t, int64(len(models.BodyKey)+len("tag value")), log.GetSize())
+	require.Equal(t, uint64(60), log.RawSize)
+}
+
+func BenchmarkProcessorDropPreparedField(b *testing.B) {
+	for _, test := range []struct {
+		name     string
+		capacity int
+		present  bool
+	}{
+		{"packed present", 2, true},
+		{"packed missing", 2, false},
+		{"mapped present", 8, true},
+		{"mapped missing", 8, false},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			processor := &ProcessorDrop{DropKeys: []string{"prepared"}}
+			require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(test.capacity)
+			models.SetOwnedLogBody(log, []byte("native body retained for output"))
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if test.present {
+					log.Contents.Add("prepared", "marker")
+				}
+				processor.processLogEvent(log)
+			}
+		})
+	}
+}
+
+func TestProcessorDropSingleDistinctEmptyKey(t *testing.T) {
+	processor := &ProcessorDrop{DropKeys: []string{"", ""}}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(2)
+	log.Contents.Add("", "field under the empty key")
+	log.Contents.Add("keep", "retained")
+	log.Tags.Add("", "tag under the empty key")
+
+	processor.processLogEvent(log)
+
+	require.False(t, log.Contents.Contains(""))
+	require.Equal(t, "retained", log.Contents.Get("keep"))
+	require.Equal(t, "tag under the empty key", log.Tags.Get(""))
+}

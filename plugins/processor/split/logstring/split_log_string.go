@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alibaba/ilogtail/pkg/helper"
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
@@ -50,12 +51,20 @@ func (*ProcessorSplit) Description() string {
 }
 
 func (p *ProcessorSplit) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	collect := func(event models.PipelineEvent) {
+		context.Collector().Collect(in.Group, event)
+	}
+	if appendGroupedEvent := helper.GroupedPipelineSingleEventAppender(context); appendGroupedEvent != nil {
+		collect = func(event models.PipelineEvent) {
+			appendGroupedEvent(in.Group, event)
+		}
+	}
 	for _, event := range in.Events {
 		log, ok := event.(*models.Log)
 		if !ok {
 			// Metric/Span and other non-Log events are not splittable, so pass
 			// them through unchanged rather than silently dropping them.
-			context.Collector().Collect(in.Group, event)
+			collect(event)
 			continue
 		}
 		payload := util.ZeroCopyBytesToString(log.GetBody())
@@ -73,11 +82,21 @@ func (p *ProcessorSplit) Process(in *models.PipelineGroupEvents, context pipelin
 			}
 		}
 
-		template := log.Clone().(*models.Log)
-		if !p.PreserveOthers || template.Tags == nil {
-			template.Tags = models.NewTags()
-		} else if fromTag {
-			template.Tags.Delete(p.SplitKey)
+		var template *models.Log
+		if payload != "" && !p.PreserveOthers {
+			template = log.TryCloneWithBodyAndEmptyTags([]byte{})
+		}
+		if template == nil {
+			if payload == "" {
+				template = log.Clone().(*models.Log)
+			} else {
+				template = log.CloneWithBody([]byte{})
+			}
+			if !p.PreserveOthers || template.Tags == nil {
+				template.Tags = models.NewTags()
+			} else if fromTag {
+				template.Tags.Delete(p.SplitKey)
+			}
 		}
 		if template.Timestamp == 0 {
 			template.Timestamp = uint64(time.Now().UnixNano())
@@ -87,14 +106,28 @@ func (p *ProcessorSplit) Process(in *models.PipelineGroupEvents, context pipelin
 		template.RawSize = 0
 		template.ObservedTimestamp = 0
 		if payload == "" {
-			context.Collector().Collect(in.Group, template)
+			collect(template)
 			continue
 		}
 
-		// Keep the body field in its original position without cloning its full
-		// input buffer for each output.
-		template.SetBody([]byte{})
-		parts := strings.Split(payload, p.SplitSep)
+		// Determine part boundaries before the collector runs. With a mutable
+		// body, a collector can observe or modify the original log.
+		var scratch [4]string
+		parts := scratch[:0]
+		if p.SplitSep == "" {
+			for part := range strings.SplitSeq(payload, "") {
+				parts = append(parts, part)
+			}
+		} else {
+			for rest := payload; ; {
+				part, next, found := strings.Cut(rest, p.SplitSep)
+				parts = append(parts, part)
+				if !found {
+					break
+				}
+				rest = next
+			}
+		}
 		var offset uint64
 		for i, part := range parts {
 			if part == "" {
@@ -102,12 +135,13 @@ func (p *ProcessorSplit) Process(in *models.PipelineGroupEvents, context pipelin
 			}
 			output := template
 			if i < len(parts)-1 {
-				output = template.Clone().(*models.Log)
+				output = template.CloneWithBody([]byte(part))
+			} else {
+				output.SetBody([]byte(part))
 			}
-			output.SetBody([]byte(part))
 			output.Offset = offset
 			offset += uint64(len(part) + len(p.SplitSep))
-			context.Collector().Collect(in.Group, output)
+			collect(output)
 		}
 	}
 }

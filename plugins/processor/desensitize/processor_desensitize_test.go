@@ -30,6 +30,7 @@ import (
 	"github.com/alibaba/ilogtail/pkg/helper"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
+	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/plugins/test/mock"
 )
 
@@ -397,4 +398,201 @@ func TestProcessorDesensitize_ProcessPassesThroughMetric(t *testing.T) {
 	require.Len(t, results[0].Events, 1)
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
+}
+
+func TestRegexReplacementCompatibility(t *testing.T) {
+	tests := []struct {
+		name        string
+		begin       string
+		content     string
+		replacement string
+		input       string
+		want        string
+	}{
+		{
+			name:  "content after the begin match",
+			begin: "A", content: "\\d+", replacement: "*",
+			input: "Aab12|Acd34", want: "A*12|A*34",
+		},
+		{
+			name:  "lookbehind sees the previous replacement",
+			begin: "A|(?<=\\*)B", content: "\\d+", replacement: "*",
+			input: "A1B2", want: "A*B*",
+		},
+		{
+			name:  "regexp2 backreference",
+			begin: "^", content: "([a-z])\\1", replacement: "***",
+			input: "aa-tail", want: "***-tail",
+		},
+		{
+			name:  "zero width content at end",
+			begin: "A", content: "$", replacement: "*",
+			input: "A", want: "A*",
+		},
+		{
+			name:  "zero width begin at end of edited text",
+			begin: "A|(?<!\\*\\*)\\z", content: "\\d+|\\z", replacement: "*",
+			input: "A2", want: "A**",
+		},
+		{
+			name:  "unmatched invalid UTF-8",
+			begin: "A", content: "\\d+", replacement: "***",
+			input: "\xff\xfeZ", want: "\uFFFD\uFFFDZ",
+		},
+		{
+			name:  "matched invalid UTF-8",
+			begin: "\uFFFD", content: "\\d+", replacement: "***",
+			input: "\xff12", want: "\uFFFD***",
+		},
+		{
+			name:  "invalid UTF-8 replacement",
+			begin: "A", content: "\\d+", replacement: "\xff\xfe",
+			input: "A123", want: "A\uFFFD\uFFFD",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProcessor()
+			p.RegexBegin, p.RegexContent, p.ReplaceString = tt.begin, tt.content, tt.replacement
+			require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+			require.Equal(t, tt.want, p.desensitize(tt.input))
+		})
+	}
+}
+
+func TestRegexMD5Concurrent(t *testing.T) {
+	p := newProcessor()
+	p.Method, p.ReplaceString = "md5", "unused"
+	p.RegexBegin, p.RegexContent = "msg=", "[^|]+"
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	t.Run("shared processor", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			input string
+			want  string
+		}{
+			{"ascii", "msg=value", "msg=2063c1608d6e0baf80249c42e2be5804"},
+			{"unicode", "msg=另一份", "msg=cf005201e896ed8a292b6eb36956b460"},
+			{"invalid UTF-8", "msg=\xff", "msg=9b759040321a408a5c7768b4511287a6"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				for range 100 {
+					require.Equal(t, tt.want, p.desensitize(tt.input))
+				}
+			})
+		}
+	})
+	require.Contains(t, []string{
+		"2063c1608d6e0baf80249c42e2be5804", "cf005201e896ed8a292b6eb36956b460", "9b759040321a408a5c7768b4511287a6",
+	}, p.ReplaceString)
+}
+
+func TestFullReplacementInvalidUTF8(t *testing.T) {
+	p := newProcessor()
+	p.Match, p.Method, p.ReplaceString = "full", "const", "\xfe"
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	require.Equal(t, "\xfe", p.desensitize("\xff"))
+
+	p.Method = "md5"
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	require.Equal(t, "00594fd4f42ba43fc1ca0427a0576295", p.desensitize("\xff"))
+}
+
+func TestRegexReplacementDoesNotBorrowExposedBody(t *testing.T) {
+	p := newProcessor()
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(1)
+	models.SetOwnedLogBody(log, []byte("no password"))
+	body := log.GetBody()
+	p.processLogEvent(log)
+	body[0] = 'N'
+
+	require.Equal(t, "no password", log.GetIndices().Get(models.BodyKey))
+}
+
+func TestRegexReplacementNativeFileBody(t *testing.T) {
+	const prefix = "id=load,000000000000 level=INFO msg="
+	contents := []string{prefix + strings.Repeat("a", 192), "unmatched", "unmatched\xff"}
+	logs := make([]*protocol.LogEvent, 0, len(contents))
+	for _, content := range contents {
+		logs = append(logs, &protocol.LogEvent{Contents: []*protocol.LogEvent_Content{
+			{Key: []byte(models.BodyKey), Value: []byte(content)},
+		}})
+	}
+	wire, err := (&protocol.PipelineEventGroup{
+		PipelineEvents: &protocol.PipelineEventGroup_Logs{Logs: &protocol.PipelineEventGroup_LogEvents{Events: logs}},
+	}).Marshal()
+	require.NoError(t, err)
+	group, err := helper.DecodePipelineGroupEvents(wire)
+	require.NoError(t, err)
+	clear(wire)
+	require.Positive(t, group.GetSize())
+
+	p := newProcessor()
+	p.RegexBegin, p.RegexContent = "msg=", "[0-9a-f]{192}"
+	require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+	context := helper.NewObservePipelineContext(1)
+	p.Process(group, context)
+
+	groups := context.Collector().ToArray()
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Events, len(contents))
+	for i, want := range []string{prefix + "***", "unmatched", "unmatched\uFFFD"} {
+		log := groups[0].Events[i].(*models.Log)
+		require.Equal(t, want, log.GetIndices().Get(models.BodyKey))
+	}
+}
+
+func BenchmarkDesensitizeFileBody(b *testing.B) {
+	const prefix = "id=load,000000000000 level=INFO "
+	input := prefix + "msg=" + strings.Repeat("0123456789abcdef", 12)
+	missing := prefix + strings.Repeat("x", 196)
+	for _, tt := range []struct {
+		name     string
+		method   string
+		match    string
+		input    string
+		want     string
+		parallel bool
+	}{
+		{"regex_const", "const", "regex", input, prefix + "msg=***", false},
+		{"regex_mixed", "const", "regex", "中文" + input, "中文" + prefix + "msg=***", false},
+		{"regex_const_parallel", "const", "regex", input, prefix + "msg=***", true},
+		{"regex_miss", "const", "regex", missing, missing, false},
+		{"regex_md5", "md5", "regex", input, prefix + "msg=e7f92fbde2b93ca93443e7319f782f30", false},
+		{"full_const", "const", "full", input, "***", false},
+	} {
+		b.Run(tt.name, func(b *testing.B) {
+			p := newProcessor()
+			p.Method, p.Match = tt.method, tt.match
+			p.RegexBegin, p.RegexContent = "msg=", "[0-9a-f]{192}"
+			require.NoError(b, p.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(1)
+			models.SetOwnedLogBody(log, []byte(tt.input))
+			p.processLogEvent(log)
+			require.Equal(b, tt.want, log.GetIndices().Get(models.BodyKey))
+
+			b.ReportAllocs()
+			b.SetBytes(int64(len(tt.input)))
+			if tt.parallel {
+				b.ResetTimer()
+				b.RunParallel(func(pb *testing.PB) {
+					log := models.NewLogWithOrderedContents(1)
+					for pb.Next() {
+						models.SetOwnedLogBody(log, []byte(tt.input))
+						p.processLogEvent(log)
+					}
+				})
+				return
+			}
+			for b.Loop() {
+				models.SetOwnedLogBody(log, []byte(tt.input))
+				p.processLogEvent(log)
+			}
+		})
+	}
 }

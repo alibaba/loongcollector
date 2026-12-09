@@ -174,3 +174,71 @@ func TestProcessorRegexFilter_ProcessAllDropped(t *testing.T) {
 
 	require.Len(t, context.Collector().ToArray(), 0)
 }
+
+func TestProcessorRegexFilterDistinguishesMissingAndNilFields(t *testing.T) {
+	processor := &ProcessorRegexFilter{
+		Include: map[string]string{"nullable": "^<nil>$", models.BodyKey: "^value$"},
+		Exclude: map[string]string{"optional": ".*"},
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(2)
+	models.SetOwnedLogBody(log, []byte("value"))
+	require.False(t, processor.isLogMatch(log))
+
+	contents := log.GetIndices()
+	contents.Add("nullable", nil)
+	require.True(t, processor.isLogMatch(log))
+	contents.Add("optional", nil)
+	require.False(t, processor.isLogMatch(log))
+}
+
+type iteratorOnlyFilterContents struct {
+	models.LogContents
+	iteratorCalls int
+}
+
+func (*iteratorOnlyFilterContents) Get(string) any {
+	panic("custom filter contents must be read through Iterator")
+}
+
+func (*iteratorOnlyFilterContents) Contains(string) bool {
+	panic("custom filter contents must be read through Iterator")
+}
+
+func (c *iteratorOnlyFilterContents) Iterator() map[string]any {
+	c.iteratorCalls++
+	return c.LogContents.Iterator()
+}
+
+func TestRegexFilterKeepsCustomIteratorPath(t *testing.T) {
+	processor := &ProcessorRegexFilter{
+		Include: map[string]string{"key": "^keep$"},
+		Exclude: map[string]string{"excluded": "^yes$"},
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	contents := &iteratorOnlyFilterContents{LogContents: models.NewLogContents()}
+	log := &models.Log{Contents: contents}
+	contents.Add("key", []byte("drop"))
+	require.False(t, processor.isLogMatch(log))
+	require.Equal(t, 1, contents.iteratorCalls)
+
+	contents.iteratorCalls = 0
+	contents.Add("key", []byte("keep"))
+	require.True(t, processor.isLogMatch(log))
+	require.Equal(t, 2, contents.iteratorCalls)
+}
+
+func TestRegexFilterReleasesBodyOwnershipWhenMatchingOtherFields(t *testing.T) {
+	processor := &ProcessorRegexFilter{Include: map[string]string{"key": "^value$"}}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(2)
+	models.SetOwnedLogBody(log, []byte("body"))
+	log.GetIndices().Add("key", "value")
+	require.True(t, processor.isLogMatch(log))
+	_, found, owned := models.LookupLogContentForReplacement(log.GetIndices(), models.BodyKey)
+	require.True(t, found)
+	require.False(t, owned)
+}

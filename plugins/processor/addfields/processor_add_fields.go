@@ -16,6 +16,7 @@ package addfields
 
 import (
 	"fmt"
+	"unsafe"
 
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
@@ -26,7 +27,9 @@ import (
 type ProcessorAddFields struct {
 	Fields        map[string]string // the appending fields
 	IgnoreIfExist bool              // Whether to ignore when the same key exists
-	context       pipeline.Context
+
+	context         pipeline.Context
+	boxedFieldValue any
 }
 
 const pluginType = "processor_add_fields"
@@ -38,6 +41,14 @@ func (p *ProcessorAddFields) Init(context pipeline.Context) error {
 		return fmt.Errorf("must specify Fields for plugin %v", pluginType)
 	}
 	p.context = context
+	p.boxedFieldValue = nil
+	if len(p.Fields) == 1 {
+		for _, value := range p.Fields {
+			if value != "" {
+				p.boxedFieldValue = value
+			}
+		}
+	}
 	return nil
 }
 
@@ -53,8 +64,16 @@ func (p *ProcessorAddFields) Process(in *models.PipelineGroupEvents, context pip
 
 func (p *ProcessorAddFields) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
+	boxedValue := p.boxedFieldValue
+	cachedValue, hasCachedValue := boxedValue.(string)
 	for k, v := range p.Fields {
 		if p.IgnoreIfExist && contents.Contains(k) {
+			continue
+		}
+		// Reuse the box only for the same byte range. The current value can
+		// have a different backing buffer even when its text is unchanged.
+		if hasCachedValue && len(v) == len(cachedValue) && unsafe.StringData(v) == unsafe.StringData(cachedValue) {
+			contents.Add(k, boxedValue)
 			continue
 		}
 		contents.Add(k, v)

@@ -66,8 +66,9 @@ func (p *observePipeCollector) Close() {
 // The limitation is that it cannot be subscribed as it always returns an empty chan.
 // so it can only return all the grouped data at one time.
 type groupedPipeCollector struct {
-	groupEvents map[*models.GroupInfo][]models.PipelineEvent
-	firstGroup  *models.PipelineGroupEvents
+	groupEvents    map[*models.GroupInfo][]models.PipelineEvent
+	firstGroup     *models.PipelineGroupEvents
+	ownsFirstGroup bool
 }
 
 func (p *groupedPipeCollector) Collect(group *models.GroupInfo, events ...models.PipelineEvent) {
@@ -75,10 +76,32 @@ func (p *groupedPipeCollector) Collect(group *models.GroupInfo, events ...models
 		return
 	}
 	if first := p.firstGroup; first != nil {
-		p.groupEvents[first.Group] = append([]models.PipelineEvent(nil), first.Events...)
+		events := first.Events
+		if !p.ownsFirstGroup {
+			events = append([]models.PipelineEvent(nil), events...)
+		}
+		p.groupEvents[first.Group] = events
 		p.firstGroup = nil
+		p.ownsFirstGroup = false
 	}
 	p.groupEvents[group] = append(p.groupEvents[group], events...)
+}
+
+// collectEvent appends to an owned output group while only one group is
+// pending. Callers can still drain or append to the collector between events.
+func (p *groupedPipeCollector) collectEvent(group *models.GroupInfo, event models.PipelineEvent) {
+	first := p.firstGroup
+	if first != nil {
+		if p.ownsFirstGroup && first.Group == group {
+			first.Events = append(first.Events, event)
+			return
+		}
+	} else if len(p.groupEvents) == 0 {
+		p.firstGroup = &models.PipelineGroupEvents{Group: group, Events: []models.PipelineEvent{event}}
+		p.ownsFirstGroup = true
+		return
+	}
+	p.Collect(group, event)
 }
 
 func (p *groupedPipeCollector) CollectList(groups ...*models.PipelineGroupEvents) {
@@ -115,6 +138,7 @@ func AppendDrainedPipelineGroups(collector pipeline.PipelineCollector, dst []*mo
 func (p *groupedPipeCollector) appendDrained(dst []*models.PipelineGroupEvents) []*models.PipelineGroupEvents {
 	if group := p.firstGroup; group != nil {
 		p.firstGroup = nil
+		p.ownsFirstGroup = false
 		return append(dst, group)
 	}
 	dst = slices.Grow(dst, len(p.groupEvents))
@@ -140,6 +164,7 @@ func (p *groupedPipeCollector) Observe() chan *models.PipelineGroupEvents {
 
 func (p *groupedPipeCollector) Close() {
 	p.firstGroup = nil
+	p.ownsFirstGroup = false
 	clear(p.groupEvents)
 }
 
@@ -170,6 +195,18 @@ type defaultPipelineContext struct {
 
 func (p *defaultPipelineContext) Collector() pipeline.PipelineCollector {
 	return p.collector
+}
+
+// GroupedPipelineSingleEventAppender returns the built-in grouped
+// collector's single-event method. Other contexts can supply a collector
+// dynamically for each event and continue to use their Collector method.
+func GroupedPipelineSingleEventAppender(ctx pipeline.PipelineContext) func(*models.GroupInfo, models.PipelineEvent) {
+	if ctx, ok := ctx.(*defaultPipelineContext); ok && ctx != nil {
+		if grouped, ok := ctx.collector.(*groupedPipeCollector); ok {
+			return grouped.collectEvent
+		}
+	}
+	return nil
 }
 
 func NewObservePipelineContext(queueSize int) pipeline.PipelineContext {

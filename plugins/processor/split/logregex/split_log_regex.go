@@ -15,14 +15,15 @@
 package logregex
 
 import (
+	"regexp"
+	"strings"
+	"time"
+
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-
-	"regexp"
-	"time"
-
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/plugins/processor/internal/asciiregex"
 )
 
 type ProcessorSplitRegex struct {
@@ -34,15 +35,18 @@ type ProcessorSplitRegex struct {
 
 	context pipeline.Context
 	regex   *regexp.Regexp
+	ascii   asciiregex.Pattern
 }
 
 // Init called for init some system resources, like socket, mutex...
 func (p *ProcessorSplitRegex) Init(context pipeline.Context) error {
 	p.context = context
 	var err error
+	p.ascii = nil
 	if p.regex, err = regexp.Compile(p.SplitRegex); err != nil {
 		return err
 	}
+	p.ascii = asciiregex.Compile(p.SplitRegex)
 	return nil
 }
 
@@ -50,9 +54,12 @@ func (*ProcessorSplitRegex) Description() string {
 	return "raw log regex split for logtail"
 }
 
-func fullMatch(reg *regexp.Regexp, str string) bool {
-	rst := reg.FindStringSubmatchIndex(str)
-	return len(rst) >= 2 && rst[0] == 0 && rst[1] == len(str)
+func (p *ProcessorSplitRegex) fullMatch(str string) bool {
+	if p.ascii != nil {
+		return asciiregex.Match(p.ascii, str)
+	}
+	match := p.regex.FindStringIndex(str)
+	return match != nil && match[0] == 0 && match[1] == len(str)
 }
 
 func init() {
@@ -68,26 +75,28 @@ type splitSegment struct {
 }
 
 // splitValue groups lines into log segments using SplitRegex to identify record starts.
-func (p *ProcessorSplitRegex) splitValue(valueStr string) []splitSegment {
-	segments := make([]splitSegment, 0)
+func (p *ProcessorSplitRegex) splitValue(valueStr string, segments []splitSegment) []splitSegment {
 	lastLineIndex := 0
 	lastCheckIndex := 0
 
-	for i := 0; i < len(valueStr); i++ {
-		if valueStr[i] == '\n' {
-			// Case 1: current line matches, combine lines before as log content.
-			if fullMatch(p.regex, valueStr[lastCheckIndex:i]) && (lastLineIndex != 0 || lastCheckIndex != 0) {
-				segments = append(segments, splitSegment{value: valueStr[lastLineIndex : lastCheckIndex-1], offset: int64(lastLineIndex)})
-				lastLineIndex = lastCheckIndex
-			}
-			lastCheckIndex = i + 1
+	for lastCheckIndex < len(valueStr) {
+		lineLength := strings.IndexByte(valueStr[lastCheckIndex:], '\n')
+		if lineLength < 0 {
+			break
 		}
+		lineEnd := lastCheckIndex + lineLength
+		// The first line always belongs to the first segment.
+		if lastCheckIndex != 0 && p.fullMatch(valueStr[lastCheckIndex:lineEnd]) {
+			segments = append(segments, splitSegment{value: valueStr[lastLineIndex : lastCheckIndex-1], offset: int64(lastLineIndex)})
+			lastLineIndex = lastCheckIndex
+		}
+		lastCheckIndex = lineEnd + 1
 	}
 
 	// Case 2: the last line does not end with \n, check if it matches, if so,
 	//   combine lines before as log content.
 	if lastCheckIndex != 0 && lastCheckIndex < len(valueStr) {
-		if fullMatch(p.regex, valueStr[lastCheckIndex:]) {
+		if p.fullMatch(valueStr[lastCheckIndex:]) {
 			segments = append(segments, splitSegment{value: valueStr[lastLineIndex : lastCheckIndex-1], offset: int64(lastLineIndex)})
 			lastLineIndex = lastCheckIndex
 		}
@@ -143,16 +152,24 @@ func (p *ProcessorSplitRegex) Process(in *models.PipelineGroupEvents, context pi
 			continue
 		}
 
-		segments := p.splitValue(pipeline.GetStringValue(contents.Get(splitKey)))
+		var scratch [4]splitSegment
+		segments := p.splitValue(pipeline.GetStringValue(contents.Get(splitKey)), scratch[:0])
 		if len(segments) == 0 {
 			continue
 		}
-		template := log.Clone().(*models.Log)
-		if p.PreserveOthers {
-			// Split payloads are appended after the preserved fields.
-			template.GetIndices().Delete(splitKey)
-		} else {
-			template.SetIndices(models.NewOrderedLogContents(1))
+		var template *models.Log
+		if !p.PreserveOthers {
+			template = log.TryCloneWithOnlyOrderedContent(splitKey, segments[len(segments)-1].value)
+		}
+		onlySplitContent := template != nil
+		if !onlySplitContent {
+			template = log.Clone().(*models.Log)
+			if p.PreserveOthers {
+				// Split payloads are appended after the preserved fields.
+				template.GetIndices().Delete(splitKey)
+			} else {
+				template.SetIndices(models.NewOrderedLogContents(1))
+			}
 		}
 		if template.Timestamp == 0 {
 			template.Timestamp = uint64(time.Now().Truncate(time.Second).UnixNano())
@@ -160,10 +177,16 @@ func (p *ProcessorSplitRegex) Process(in *models.PipelineGroupEvents, context pi
 		hasOffset := log.GetOffset() != 0 || log.GetRawSize() != 0
 		for i, seg := range segments {
 			newLog := template
-			if i < len(segments)-1 {
-				newLog = template.Clone().(*models.Log)
+			if onlySplitContent {
+				if i < len(segments)-1 {
+					newLog = template.TryCloneWithOnlyOrderedContent(splitKey, seg.value)
+				}
+			} else {
+				if i < len(segments)-1 {
+					newLog = template.Clone().(*models.Log)
+				}
+				newLog.GetIndices().Add(splitKey, seg.value)
 			}
-			newLog.GetIndices().Add(splitKey, seg.value)
 			if p.EnableLogPositionMeta && hasOffset {
 				newLog.SetOffset(log.GetOffset() + uint64(seg.offset))
 			}

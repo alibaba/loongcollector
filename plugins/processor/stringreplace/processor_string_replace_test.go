@@ -550,3 +550,216 @@ func TestProcessorStringReplace_ProcessPassesThroughMetric(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
 }
+
+func TestProcessorStringReplaceOwnedBody(t *testing.T) {
+	for _, test := range []struct {
+		name, method, match, replacement, dest, body, want string
+	}{
+		{name: "const match", method: MethodConst, match: "world", replacement: "planet", body: "hello world", want: "hello planet"},
+		{name: "const miss", method: MethodConst, match: "world", body: "hello", want: "hello"},
+		{name: "explicit in place", method: MethodConst, match: "world", replacement: "planet", dest: models.BodyKey, body: "hello world", want: "hello planet"},
+		{name: "empty body", method: MethodConst, match: "world"},
+		{name: "regex lookbehind and replacement captures", method: MethodRegex, match: `(?<=hello )(\w+)`, replacement: "$1-$1", body: "hello world", want: "hello world-world"},
+		{name: "regex miss preserves invalid UTF-8", method: MethodRegex, match: `\d+`, body: "hello\xff", want: "hello\xff"},
+		{name: "unquote plain text", method: MethodUnquote, body: "你好\rworld", want: "你好\rworld"},
+		{name: "unquote quoted text", method: MethodUnquote, body: "\"hello\"", want: "hello"},
+		{name: "unquote literal quote", method: MethodUnquote, body: "hello\"world", want: "hello\"world"},
+		{name: "unquote escaped newline", method: MethodUnquote, body: "hello\\nworld", want: "hello\nworld"},
+		{name: "unquote invalid UTF-8", method: MethodUnquote, body: "hello\xffworld", want: "hello\ufffdworld"},
+		{name: "unquote invalid literal newline", method: MethodUnquote, body: "hello\nworld", want: "hello\nworld"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: test.dest,
+				Method: test.method, Match: test.match, ReplaceString: test.replacement,
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			models.SetOwnedLogBody(log, []byte(test.body))
+			log.Contents.Add("other", "kept")
+			require.True(t, log.Contents.Contains(models.BodyKey))
+
+			processor.processLogEvent(log)
+
+			require.Equal(t, test.want, log.Contents.Get(models.BodyKey))
+			var keys []string
+			for key := range models.LogContentEntries(log.Contents) {
+				keys = append(keys, key)
+			}
+			require.Equal(t, []string{models.BodyKey, "other"}, keys)
+		})
+	}
+}
+
+func TestProcessorStringReplaceCopiesBodyWhenItCanStillBeMutated(t *testing.T) {
+	for _, test := range []struct {
+		name, dest string
+		readBody   func(*models.Log) []byte
+	}{
+		{name: "another destination", dest: "result"},
+		{name: "body already read", readBody: (*models.Log).GetBody},
+		{name: "body exposed via map", readBody: func(log *models.Log) []byte {
+			return log.Contents.Iterator()[models.BodyKey].([]byte)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: test.dest,
+				Method: MethodConst, Match: "not present",
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			body := []byte("source")
+			models.SetOwnedLogBody(log, body)
+			if test.readBody != nil {
+				body = test.readBody(log)
+			}
+
+			processor.processLogEvent(log)
+
+			body[0] = 'X'
+			if test.dest != "" {
+				require.Equal(t, []byte("Xource"), log.Contents.Get(models.BodyKey))
+				require.Equal(t, "source", log.Contents.Get(test.dest))
+			} else {
+				require.Equal(t, "source", log.Contents.Get(models.BodyKey))
+			}
+		})
+	}
+}
+
+func TestProcessorStringReplaceLeavesMissingBodyAbsent(t *testing.T) {
+	for _, dest := range []string{models.BodyKey, "result"} {
+		t.Run(dest, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: dest,
+				Method: MethodConst, Match: "source", ReplaceString: "replacement",
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			log.Contents.Add("existing", "kept")
+
+			processor.processLogEvent(log)
+
+			require.False(t, log.Contents.Contains(dest))
+			require.Equal(t, 1, log.Contents.Len())
+		})
+	}
+}
+
+func BenchmarkProcessorStringReplaceOwnedBody(b *testing.B) {
+	for _, test := range []struct {
+		name, method, match, replacement string
+	}{
+		{name: "const hit", method: MethodConst, match: "plain", replacement: "changed"},
+		{name: "const miss", method: MethodConst, match: "not present"},
+		{name: "regex hit", method: MethodRegex, match: "(plain) text", replacement: "$1"},
+		{name: "unquote plain", method: MethodUnquote},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, Method: test.method,
+				Match: test.match, ReplaceString: test.replacement,
+			}
+			require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(1)
+			text := strings.Repeat("plain text with no escapes ", 16)
+
+			b.ReportAllocs()
+			for b.Loop() {
+				models.SetOwnedLogBody(log, []byte(text))
+				processor.processLogEvent(log)
+			}
+		})
+	}
+}
+
+func TestProcessorStringReplaceCopiesOwnedBodyStoredAfterMapExposure(t *testing.T) {
+	processor := &ProcessorStringReplace{SourceKey: models.BodyKey, Method: MethodConst, Match: "not present"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(1)
+	live := log.Contents.Iterator()
+	models.SetOwnedLogBody(log, []byte("source"))
+	log.Tags.Add(models.BodyKey, "tag")
+	borrowed := live[models.BodyKey].([]byte)
+
+	processor.processLogEvent(log)
+
+	borrowed[0] = 'X'
+	require.Equal(t, "source", live[models.BodyKey])
+	require.Equal(t, "tag", log.Tags.Get(models.BodyKey))
+}
+
+func TestProcessorStringReplaceUnquoteDetachesStringFromBodyView(t *testing.T) {
+	for _, dest := range []string{models.BodyKey, "result"} {
+		t.Run(dest, func(t *testing.T) {
+			processor := &ProcessorStringReplace{SourceKey: models.BodyKey, DestKey: dest, Method: MethodUnquote}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			log.Contents.Add(models.BodyKey, strings.Clone("source"))
+			borrowed := log.GetBody()
+
+			processor.processLogEvent(log)
+
+			borrowed[0] = 'X'
+			require.Equal(t, "source", log.Contents.Get(dest))
+			if dest != models.BodyKey {
+				require.Equal(t, "Xource", log.Contents.Get(models.BodyKey))
+			}
+		})
+	}
+}
+
+type replaceStringer func() string
+
+func (f replaceStringer) String() string { return f() }
+
+func TestProcessorStringReplaceReadsDestinationAfterFormatting(t *testing.T) {
+	processor := &ProcessorStringReplace{
+		SourceKey: "source", DestKey: "before", Method: MethodConst, Match: "old", ReplaceString: "new",
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(2)
+	log.Contents.Add("source", replaceStringer(func() string {
+		processor.DestKey = "after"
+		return "old"
+	}))
+
+	processor.processLogEvent(log)
+
+	require.False(t, log.Contents.Contains("before"))
+	require.Equal(t, "new", log.Contents.Get("after"))
+}
+
+type replacementLookupTrace struct {
+	models.LogContents
+	calls []string
+}
+
+func (c *replacementLookupTrace) Contains(key string) bool {
+	c.calls = append(c.calls, "contains "+key)
+	return c.LogContents.Contains(key)
+}
+
+func (c *replacementLookupTrace) Get(key string) any {
+	c.calls = append(c.calls, "get "+key)
+	return c.LogContents.Get(key)
+}
+
+func TestProcessorStringReplaceCustomContentsLookupAndMetric(t *testing.T) {
+	processor := &ProcessorStringReplace{SourceKey: models.BodyKey, Method: MethodConst, Match: "old", ReplaceString: "new"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	contents := &replacementLookupTrace{LogContents: models.NewLogContents()}
+	log := &models.Log{Contents: contents}
+
+	processor.processLogEvent(log)
+	require.Equal(t, []string{"contains content"}, contents.calls)
+	require.Zero(t, processor.logPairMetric.Collect().Value)
+
+	contents.calls = nil
+	contents.LogContents.Add(models.BodyKey, []byte("old"))
+	processor.processLogEvent(log)
+	require.Equal(t, []string{"contains content", "get content"}, contents.calls)
+	require.Equal(t, "new", contents.LogContents.Get(models.BodyKey))
+	require.Equal(t, float64(1), processor.logPairMetric.Collect().Value)
+}

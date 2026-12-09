@@ -25,6 +25,7 @@ type ProcessorDrop struct {
 	DropKeys []string
 
 	keyDictionary map[string]bool
+	firstDropKey  string
 	context       pipeline.Context
 }
 
@@ -37,6 +38,7 @@ func (p *ProcessorDrop) Init(context pipeline.Context) error {
 	}
 
 	p.context = context
+	p.firstDropKey = p.DropKeys[0]
 	p.keyDictionary = make(map[string]bool)
 	for _, dropKey := range p.DropKeys {
 		p.keyDictionary[dropKey] = true
@@ -56,6 +58,13 @@ func (p *ProcessorDrop) Process(in *models.PipelineGroupEvents, context pipeline
 
 func (p *ProcessorDrop) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
+	if len(p.keyDictionary) == 1 {
+		dropKey := p.firstDropKey
+		if contents.Contains(dropKey) {
+			contents.Delete(dropKey)
+		}
+		return
+	}
 	for dropKey := range p.keyDictionary {
 		if contents.Contains(dropKey) {
 			contents.Delete(dropKey)

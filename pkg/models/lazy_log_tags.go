@@ -66,3 +66,12 @@ func (t *lazyLogTags) SortTo(buf []KeyValue[string]) []KeyValue[string] {
 func (t *lazyLogTags) Len() int { return t.values.Load().Len() }
 
 func (*lazyLogTags) IsNil() bool { return false }
+
+// lazyCloneLogTags has the same Merge behavior as a writable cloned tag map.
+// In particular, custom tag containers may implement Iterator independently
+// of Len.
+type lazyCloneLogTags struct{ lazyLogTags }
+
+func (t *lazyCloneLogTags) Merge(other KeyValues[string]) {
+	t.AddAll(other.Iterator())
+}

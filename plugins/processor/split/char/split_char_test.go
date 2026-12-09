@@ -394,3 +394,127 @@ func TestProcessorSplitChar_ProcessPassesThroughMetric(t *testing.T) {
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
 }
+
+func TestSplitCharTrailingSeparatorAndSourceCollision(t *testing.T) {
+	processor := &ProcessorSplitChar{
+		SplitSep:       "|",
+		SplitKeys:      []string{models.BodyKey, "second", "third"},
+		SourceKey:      models.BodyKey,
+		PreserveOthers: true,
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLogWithOrderedContents(3)
+	contents := log.GetIndices()
+	contents.Add("before", "first")
+	models.SetOwnedLogBody(log, []byte("a|b|"))
+	contents.Add("after", "last")
+	processor.processLogEvent(log)
+
+	var keys []string
+	for key := range models.LogContentEntries(contents) {
+		if key != models.BodyKey {
+			keys = append(keys, key)
+		}
+	}
+	require.Equal(t, []string{"before", "after", "second"}, keys)
+	require.Equal(t, "a", contents.Get(models.BodyKey))
+	require.Equal(t, "b", contents.Get("second"))
+}
+
+func TestSplitCharQuotedSourceCollisionAndParseFailure(t *testing.T) {
+	const malformed = `"bad"tail`
+	for _, test := range []struct {
+		name        string
+		body        string
+		keepOnError bool
+		wantBody    string
+		wantOther   string
+	}{
+		{name: "quoted success", body: `"a|b"|tail`, wantBody: "a|b", wantOther: "tail"},
+		{name: "failure before a write keeps the source", body: malformed, keepOnError: true, wantBody: malformed},
+		{name: "failure before a write drops the source", body: malformed},
+		{name: "failure after a write keeps the emitted value", body: "first|" + malformed, wantBody: "first"},
+		{name: "retained source and emitted value share one key", body: "first|" + malformed, keepOnError: true, wantBody: "first"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := &ProcessorSplitChar{
+				SplitSep: "|", SourceKey: models.BodyKey,
+				SplitKeys:              []string{models.BodyKey, "other"},
+				Quote:                  "\"",
+				QuoteFlag:              true,
+				KeepSourceIfParseError: test.keepOnError,
+			}
+			require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			models.SetOwnedLogBody(log, []byte(test.body))
+			p.processLogEvent(log)
+			if test.wantBody == "" {
+				require.False(t, log.Contents.Contains(models.BodyKey))
+			} else {
+				require.Equal(t, test.wantBody, string(log.GetBody()))
+			}
+			if test.wantOther == "" {
+				require.False(t, log.Contents.Contains("other"))
+			} else {
+				require.Equal(t, test.wantOther, log.Contents.Get("other"))
+			}
+		})
+	}
+}
+
+type splitCharCleanupProbe struct {
+	models.LogContents
+	calls []string
+}
+
+func (contents *splitCharCleanupProbe) Contains(key string) bool {
+	contents.calls = append(contents.calls, "contains:"+key)
+	return contents.LogContents.Contains(key)
+}
+
+func (contents *splitCharCleanupProbe) Get(key string) any {
+	contents.calls = append(contents.calls, "get:"+key)
+	return contents.LogContents.Get(key)
+}
+
+func (contents *splitCharCleanupProbe) Add(key string, value any) {
+	contents.calls = append(contents.calls, "add:"+key)
+	contents.LogContents.Add(key, value)
+}
+
+func (contents *splitCharCleanupProbe) Delete(key string) {
+	contents.calls = append(contents.calls, "delete:"+key)
+	contents.LogContents.Delete(key)
+}
+
+func TestSplitCharSourceCleanupFollowsCustomWrites(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		input     string
+		splitKeys []string
+		wantCalls []string
+	}{
+		{
+			name: "same key configured but never written", input: "one",
+			splitKeys: []string{"first", models.BodyKey},
+			wantCalls: []string{"contains:content", "get:content", "add:first", "delete:content"},
+		},
+		{
+			name: "same key written", input: "one|two",
+			splitKeys: []string{models.BodyKey, "other"},
+			wantCalls: []string{"contains:content", "get:content", "add:content", "add:other"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := &ProcessorSplitChar{SplitSep: "|", SourceKey: models.BodyKey, SplitKeys: test.splitKeys}
+			require.NoError(t, p.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			log.Contents.Add(models.BodyKey, test.input)
+			contents := &splitCharCleanupProbe{LogContents: log.Contents}
+			log.SetIndices(contents)
+			p.processLogEvent(log)
+			require.Equal(t, test.wantCalls, contents.calls)
+		})
+	}
+}

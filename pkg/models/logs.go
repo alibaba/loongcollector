@@ -213,25 +213,189 @@ func logFieldSize(key string, value any) int64 {
 }
 
 func (m *Log) Clone() PipelineEvent {
-	if m != nil {
-		var tags Tags
-		if m.Tags != nil {
-			tags = NewTagsWithMap(maps.Clone(m.Tags.Iterator()))
-		}
-		return &Log{
-			Name:              m.Name,
-			Level:             m.Level,
-			SpanID:            m.SpanID,
-			TraceID:           m.TraceID,
-			Tags:              tags,
-			Timestamp:         m.Timestamp,
-			ObservedTimestamp: m.ObservedTimestamp,
-			Contents:          cloneLogContents(m.Contents),
-			Offset:            m.Offset,
-			RawSize:           m.RawSize,
+	if m == nil {
+		return nil
+	}
+	return m.clone(nil)
+}
+
+// CloneWithBody clones a log and sets body on the clone. For ordered logs,
+// the old body can be skipped instead of being copied and discarded.
+func (m *Log) CloneWithBody(body []byte) *Log {
+	if m == nil {
+		return nil
+	}
+	return m.clone(body)
+}
+
+// TryCloneWithBodyAndEmptyTags clones a body-only ordered log with fresh
+// writable tags. Other layouts use CloneWithBody to retain all their fields.
+func (m *Log) TryCloneWithBodyAndEmptyTags(body []byte) *Log {
+	if m == nil || body == nil {
+		return nil
+	}
+	switch m.Tags.(type) {
+	case nil, *lazyLogTags, *lazyCloneLogTags, *keyValuesImpl[string]:
+		if fields := m.packedBodyOnly(); fields != nil {
+			fields.releaseBodyOwnership()
+			return m.cloneWithOneContent(BodyKey, body, true, make(map[string]string))
 		}
 	}
 	return nil
+}
+
+func (m *Log) packedBodyOnly() *orderedLogContents {
+	if fields, ok := m.Contents.(*orderedLogContents); ok &&
+		fields.mapped.Load() == nil && len(fields.packed) == 1 && fields.extra == nil &&
+		fields.packed[0].Key == BodyKey {
+		return fields
+	}
+	return nil
+}
+
+func (m *Log) clone(body []byte) *Log {
+	var tagValues map[string]string
+	hasTags := m.Tags != nil
+	if hasTags {
+		tagValues = cloneLogTags(m.Tags)
+	}
+
+	if body != nil {
+		if fields := m.packedBodyOnly(); fields != nil {
+			fields.releaseBodyOwnership()
+			return m.cloneWithOneContent(BodyKey, body, hasTags, tagValues)
+		}
+	}
+
+	var tags Tags
+	if hasTags {
+		tags = NewTagsWithMap(tagValues)
+	}
+	if fields, ok := m.Contents.(*orderedLogContents); ok && body != nil {
+		cloned := NewLogWithOrderedContents(max(fields.Len(), 1))
+		contents := cloned.Contents
+		*cloned = *m
+		cloned.Tags = tags
+		cloned.Contents = contents
+		hasBody := false
+		for key, value := range LogContentEntries(fields) {
+			if key == BodyKey {
+				contents.Add(key, body)
+				hasBody = true
+			} else {
+				contents.Add(key, cloneLogValue(value))
+			}
+		}
+		if !hasBody {
+			contents.Add(BodyKey, body)
+		}
+		return cloned
+	}
+
+	cloned := &Log{
+		Name:              m.Name,
+		Level:             m.Level,
+		SpanID:            m.SpanID,
+		TraceID:           m.TraceID,
+		Tags:              tags,
+		Timestamp:         m.Timestamp,
+		ObservedTimestamp: m.ObservedTimestamp,
+		Contents:          cloneLogContents(m.Contents),
+		Offset:            m.Offset,
+		RawSize:           m.RawSize,
+	}
+	if body != nil {
+		cloned.SetBody(body)
+	}
+	return cloned
+}
+
+// TryCloneWithOnlyOrderedContent clones built-in log metadata and stores
+// just the supplied field. Custom tags or fields need the regular clone.
+func (m *Log) TryCloneWithOnlyOrderedContent(key string, value any) *Log {
+	fields, ok := m.Contents.(*orderedLogContents)
+	if !ok {
+		return nil
+	}
+
+	var tags map[string]string
+	// A custom tag implementation can change the fields when cloned.
+	switch original := m.Tags.(type) {
+	case nil:
+	case *lazyLogTags:
+		values := original.values.Load()
+		if values == nil {
+			return m.cloneWithOneContentAndLazyTags(fields, key, value)
+		}
+		tags = values.Iterator()
+	case *lazyCloneLogTags:
+		values := original.values.Load()
+		if values == nil {
+			return m.cloneWithOneContentAndLazyTags(fields, key, value)
+		}
+		tags = values.Iterator()
+	case *keyValuesImpl[string]:
+		tags = original.Iterator()
+	default:
+		return nil
+	}
+	if tags != nil && len(tags) == 0 {
+		return m.cloneWithOneContentAndLazyTags(fields, key, value)
+	}
+
+	fields.releaseBodyOwnership()
+	return m.cloneWithOneContent(key, value, m.Tags != nil, maps.Clone(tags))
+}
+
+type singleFieldLog struct {
+	log     Log
+	fields  orderedLogContents
+	storage [1]KeyValue[any]
+}
+
+func (c *singleFieldLog) init(source *Log, key string, value any, tags Tags) *Log {
+	c.log = *source
+	c.log.Tags = tags
+	c.storage[0] = KeyValue[any]{Key: key, Value: value}
+	c.fields.packed = c.storage[:]
+	c.log.Contents = &c.fields
+	return &c.log
+}
+
+func (m *Log) cloneWithOneContent(key string, value any, hasTags bool, tagValues map[string]string) *Log {
+	cloned := new(struct {
+		row  singleFieldLog
+		tags keyValuesImpl[string]
+	})
+	var tags Tags
+	if hasTags {
+		cloned.tags.keyValues = tagValues
+		tags = &cloned.tags
+	}
+	return cloned.row.init(m, key, value, tags)
+}
+
+func (m *Log) cloneWithOneContentAndLazyTags(fields *orderedLogContents, key string, value any) *Log {
+	fields.releaseBodyOwnership()
+	cloned := new(struct {
+		row  singleFieldLog
+		tags lazyCloneLogTags
+	})
+	return cloned.row.init(m, key, value, &cloned.tags)
+}
+
+func cloneLogTags(tags Tags) map[string]string {
+	switch source := tags.(type) {
+	case *lazyLogTags:
+		if source.values.Load() == nil {
+			return make(map[string]string)
+		}
+	case *lazyCloneLogTags:
+		if source.values.Load() == nil {
+			return make(map[string]string)
+		}
+	}
+	return maps.Clone(tags.Iterator())
 }
 
 func cloneLogContents(contents LogContents) LogContents {
