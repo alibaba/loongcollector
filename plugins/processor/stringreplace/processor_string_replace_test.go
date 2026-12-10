@@ -19,13 +19,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alibaba/ilogtail/plugins/processor/internal/processortest"
+
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/alibaba/ilogtail/pkg/helper"
 	"github.com/alibaba/ilogtail/pkg/models"
-	"github.com/alibaba/ilogtail/pkg/protocol"
+	"github.com/alibaba/ilogtail/pkg/pipeline"
 	pm "github.com/alibaba/ilogtail/pluginmanager"
 	"github.com/alibaba/ilogtail/plugins/test/mock"
 )
@@ -85,14 +87,13 @@ func TestProcessorStringReplaceWork(t *testing.T) {
 
 		Convey("Test regex1", func() {
 			record := `2022-09-16 09:03:31.013 \u001b[32mINFO \u001b[0;39m \u001b[34m[TID: N/A]\u001b[0;39m [\u001b[35mThread-30\u001b[0;39m] \u001b[36mc.s.govern.polygonsync.job.BlockTask\u001b[0;39m : 区块采集------结束------\r`
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `2022-09-16 09:03:31.013 INFO  [TID: ] [Thread-30] c.s.govern.polygonsync.job.BlockTask : 区块采集------结束------\r`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `2022-09-16 09:03:31.013 INFO  [TID: ] [Thread-30] c.s.govern.polygonsync.job.BlockTask : 区块采集------结束------\r`)
 		})
 
 		processor = &ProcessorStringReplace{
@@ -106,14 +107,13 @@ func TestProcessorStringReplaceWork(t *testing.T) {
 
 		Convey("Test regex2 Group", func() {
 			ipRecord := `10.10.239.16`
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "ip", Value: ipRecord})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("ip", ipRecord)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `ip`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `10.10.239.*/24`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`ip`)), ShouldEqual, `10.10.239.*/24`)
 		})
 
 		processor = &ProcessorStringReplace{
@@ -127,14 +127,13 @@ func TestProcessorStringReplaceWork(t *testing.T) {
 
 		Convey("Test regex3 Group", func() {
 			ipRecord := `10.10.239.16 10.10.238.10 `
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "ip", Value: ipRecord})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("ip", ipRecord)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `ip`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `10.10.239.0/24 10.10.238.0/24 `)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`ip`)), ShouldEqual, `10.10.239.0/24 10.10.238.0/24 `)
 		})
 
 		processor = &ProcessorStringReplace{
@@ -148,14 +147,13 @@ func TestProcessorStringReplaceWork(t *testing.T) {
 
 		Convey("Test regex4 Group(match fail)", func() {
 			ipRecord := "{\"http.method\":\"GET\",\"http.status_code\":\"200\",\"http.url\":\"http://\",\"requestClientIp\":\"0.0.0.0\",\"requestHeader\":\"Accept=[text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7]\\nAuth=null\\nHost=[]\",\"requestParams\":\"{\\\"userId\\\":\\\"666666\\\"}\",\"responseBody\":\"{\\\"msg\\\":\\\"OK\\\",\\\"code\\\":0,\\\"data\\\":[],\\\"success\\\":true,\\\"error\\\":false}\"}"
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "attribute", Value: ipRecord})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("attribute", ipRecord)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `attribute`)
-			So(logs[0].Contents[0].Value, ShouldEqual, "{\"http.method\":\"GET\",\"http.status_code\":\"200\",\"http.url\":\"http://\",\"requestClientIp\":\"0.0.0.0\",\"requestHeader\":\"Accept=[text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7]\\nAuth=null\\nHost=[]\",\"requestParams\":\"{\\\"userId\\\":\\\"666666\\\"}\",\"responseBody\":\"{\\\"msg\\\":\\\"OK\\\",\\\"code\\\":0,\\\"data\\\":[],\\\"success\\\":true,\\\"error\\\":false}\"}")
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`attribute`)), ShouldEqual, "{\"http.method\":\"GET\",\"http.status_code\":\"200\",\"http.url\":\"http://\",\"requestClientIp\":\"0.0.0.0\",\"requestHeader\":\"Accept=[text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7]\\nAuth=null\\nHost=[]\",\"requestParams\":\"{\\\"userId\\\":\\\"666666\\\"}\",\"responseBody\":\"{\\\"msg\\\":\\\"OK\\\",\\\"code\\\":0,\\\"data\\\":[],\\\"success\\\":true,\\\"error\\\":false}\"}")
 		})
 	})
 }
@@ -172,14 +170,13 @@ func TestProcessorConstReplaceWork(t *testing.T) {
 		So(err, ShouldBeNil)
 
 		record := `hello,how old are you? nice to meet you`
-		log := &protocol.Log{Time: 0}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-		logs := []*protocol.Log{}
+		log := processortest.Log()
+		log.Contents.Add("content", record)
+		logs := []*models.Log{}
 		logs = append(logs, log)
-		logs = processor.ProcessLogs(logs)
-		So(len(logs[0].Contents), ShouldEqual, 1)
-		So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-		So(logs[0].Contents[0].Value, ShouldEqual, `hello, nice to meet you`)
+		logs = processortest.Apply(processor, logs...)
+		So(logs[0].Contents.Len(), ShouldEqual, 1)
+		So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `hello, nice to meet you`)
 	})
 }
 
@@ -194,38 +191,35 @@ func TestProcessorUnquoteReplaceWork(t *testing.T) {
 
 		Convey("Test unquote1", func() {
 			record := "{\\x22UNAME\\x22:\\x22\\x22,\\x22GID\\x22:\\x22\\x22,\\x22PAID\\x22:\\x22\\x22,\\x22UUID\\x22:\\x22\\x22,\\x22STARTTIME\\x22:\\x22\\x22,\\x22ENDTIME\\x22:\\x22\\x22,\\x22UID\\x22:\\x2212345678\\x22,\\x22page_num\\x22:1,\\x22page_size\\x22:10}"
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `{"UNAME":"","GID":"","PAID":"","UUID":"","STARTTIME":"","ENDTIME":"","UID":"12345678","page_num":1,"page_size":10}`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `{"UNAME":"","GID":"","PAID":"","UUID":"","STARTTIME":"","ENDTIME":"","UID":"12345678","page_num":1,"page_size":10}`)
 		})
 
 		Convey("Test unquote2", func() {
 			record := "aaa\"\\u554a"
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `aaa"啊`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `aaa"啊`)
 		})
 
 		Convey("Test unquote3", func() {
 			record := "\"message\""
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `message`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `message`)
 		})
 	})
 }
@@ -243,14 +237,13 @@ func TestProcessorRegexChinessCharacters(t *testing.T) {
 
 		Convey("Test regex", func() {
 			record := `替换前（需要被替换的字符）12345`
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `替换前12345`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `替换前12345`)
 		})
 
 		processor = &ProcessorStringReplace{
@@ -263,14 +256,13 @@ func TestProcessorRegexChinessCharacters(t *testing.T) {
 		So(err, ShouldBeNil)
 		Convey("Test const", func() {
 			record := `替换前（需要被替换的字符）12345`
-			log := &protocol.Log{Time: 0}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-			logs := []*protocol.Log{}
+			log := processortest.Log()
+			log.Contents.Add("content", record)
+			logs := []*models.Log{}
 			logs = append(logs, log)
-			logs = processor.ProcessLogs(logs)
-			So(len(logs[0].Contents), ShouldEqual, 1)
-			So(logs[0].Contents[0].Key, ShouldEqual, `content`)
-			So(logs[0].Contents[0].Value, ShouldEqual, `替换前12345`)
+			logs = processortest.Apply(processor, logs...)
+			So(logs[0].Contents.Len(), ShouldEqual, 1)
+			So(pipeline.GetStringValue(logs[0].Contents.Get(`content`)), ShouldEqual, `替换前12345`)
 		})
 	})
 }
@@ -288,16 +280,14 @@ func TestProcessorRegexDestKey(t *testing.T) {
 		So(err, ShouldBeNil)
 
 		ipRecord := `10.10.239.16`
-		log := &protocol.Log{Time: 0}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: "ip", Value: ipRecord})
-		logs := []*protocol.Log{}
+		log := processortest.Log()
+		log.Contents.Add("ip", ipRecord)
+		logs := []*models.Log{}
 		logs = append(logs, log)
-		logs = processor.ProcessLogs(logs)
-		So(len(logs[0].Contents), ShouldEqual, 2)
-		So(logs[0].Contents[0].Key, ShouldEqual, `ip`)
-		So(logs[0].Contents[0].Value, ShouldEqual, `10.10.239.16`)
-		So(logs[0].Contents[1].Key, ShouldEqual, `ip_sebnet`)
-		So(logs[0].Contents[1].Value, ShouldEqual, `10.10.239.*/24`)
+		logs = processortest.Apply(processor, logs...)
+		So(logs[0].Contents.Len(), ShouldEqual, 2)
+		So(pipeline.GetStringValue(logs[0].Contents.Get(`ip`)), ShouldEqual, `10.10.239.16`)
+		So(pipeline.GetStringValue(logs[0].Contents.Get(`ip_sebnet`)), ShouldEqual, `10.10.239.*/24`)
 	})
 }
 
@@ -317,11 +307,7 @@ func benchmarkReplace(b *testing.B, s *ProcessorStringReplace, replaceCount int,
 
 	b.ResetTimer()
 	for loop := 0; loop < b.N; loop++ {
-		s.ProcessLogs([]*protocol.Log{{
-			Contents: []*protocol.Log_Content{
-				{Key: s.SourceKey, Value: value},
-			},
-		}})
+		processortest.Apply(s, processortest.Log(s.SourceKey, value))
 	}
 }
 
@@ -472,10 +458,10 @@ func TestZeroWidthRegexWarning(t *testing.T) {
 
 		// Should still work despite zero-width pattern
 		record := "test"
-		log := &protocol.Log{Time: 0}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
-		logs := []*protocol.Log{log}
-		out := processor.ProcessLogs(logs)
+		log := processortest.Log()
+		log.Contents.Add("content", record)
+		logs := []*models.Log{log}
+		out := processortest.Apply(processor, logs...)
 		So(len(out), ShouldEqual, 1)
 	})
 }
@@ -494,18 +480,18 @@ func TestRegexTimeoutProtection(t *testing.T) {
 
 		// Input that will trigger catastrophic backtracking
 		record := strings.Repeat("a", 10000) + "c" // many 'a's but no 'b'
-		log := &protocol.Log{Time: 0}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: "content", Value: record})
+		log := processortest.Log()
+		log.Contents.Add("content", record)
 
 		start := time.Now()
-		logs := []*protocol.Log{log}
-		out := processor.ProcessLogs(logs)
+		logs := []*models.Log{log}
+		out := processortest.Apply(processor, logs...)
 		elapsed := time.Since(start)
 
 		// Should complete quickly due to timeout protection
 		So(elapsed.Milliseconds(), ShouldBeLessThan, 500)
 		// Original value should be kept when timeout occurs
-		So(out[0].Contents[0].Value, ShouldEqual, record)
+		So(pipeline.GetStringValue(out[0].Contents.Get("content")), ShouldEqual, record)
 	})
 }
 
@@ -523,9 +509,7 @@ func TestRegexTimeoutDefault(t *testing.T) {
 	})
 }
 
-// ---- v2 (PipelineEvent / SendPb) Process path tests ----
-
-func TestProcessorStringReplace_ProcessV2InPlace(t *testing.T) {
+func TestProcessorStringReplace_ProcessInPlace(t *testing.T) {
 	processor := &ProcessorStringReplace{SourceKey: "k", Method: MethodConst, Match: "foo", ReplaceString: "bar"}
 	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
 
@@ -538,7 +522,7 @@ func TestProcessorStringReplace_ProcessV2InPlace(t *testing.T) {
 	assert.Equal(t, "barbar", log.GetIndices().Get("k"))
 }
 
-func TestProcessorStringReplace_ProcessV2ToDestKey(t *testing.T) {
+func TestProcessorStringReplace_ProcessToDestKey(t *testing.T) {
 	processor := &ProcessorStringReplace{SourceKey: "k", DestKey: "d", Method: MethodConst, Match: "foo", ReplaceString: "bar"}
 	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
 
@@ -552,7 +536,7 @@ func TestProcessorStringReplace_ProcessV2ToDestKey(t *testing.T) {
 	assert.Equal(t, "barbar", log.GetIndices().Get("d"))
 }
 
-func TestProcessorStringReplace_ProcessV2PassesThroughMetric(t *testing.T) {
+func TestProcessorStringReplace_ProcessPassesThroughMetric(t *testing.T) {
 	processor := &ProcessorStringReplace{SourceKey: "k", Method: MethodConst, Match: "foo", ReplaceString: "bar"}
 	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
 
@@ -565,4 +549,217 @@ func TestProcessorStringReplace_ProcessV2PassesThroughMetric(t *testing.T) {
 	require.Len(t, results[0].Events, 1)
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
+}
+
+func TestProcessorStringReplaceOwnedBody(t *testing.T) {
+	for _, test := range []struct {
+		name, method, match, replacement, dest, body, want string
+	}{
+		{name: "const match", method: MethodConst, match: "world", replacement: "planet", body: "hello world", want: "hello planet"},
+		{name: "const miss", method: MethodConst, match: "world", body: "hello", want: "hello"},
+		{name: "explicit in place", method: MethodConst, match: "world", replacement: "planet", dest: models.BodyKey, body: "hello world", want: "hello planet"},
+		{name: "empty body", method: MethodConst, match: "world"},
+		{name: "regex lookbehind and replacement captures", method: MethodRegex, match: `(?<=hello )(\w+)`, replacement: "$1-$1", body: "hello world", want: "hello world-world"},
+		{name: "regex miss preserves invalid UTF-8", method: MethodRegex, match: `\d+`, body: "hello\xff", want: "hello\xff"},
+		{name: "unquote plain text", method: MethodUnquote, body: "你好\rworld", want: "你好\rworld"},
+		{name: "unquote quoted text", method: MethodUnquote, body: "\"hello\"", want: "hello"},
+		{name: "unquote literal quote", method: MethodUnquote, body: "hello\"world", want: "hello\"world"},
+		{name: "unquote escaped newline", method: MethodUnquote, body: "hello\\nworld", want: "hello\nworld"},
+		{name: "unquote invalid UTF-8", method: MethodUnquote, body: "hello\xffworld", want: "hello\ufffdworld"},
+		{name: "unquote invalid literal newline", method: MethodUnquote, body: "hello\nworld", want: "hello\nworld"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: test.dest,
+				Method: test.method, Match: test.match, ReplaceString: test.replacement,
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			models.SetOwnedLogBody(log, []byte(test.body))
+			log.Contents.Add("other", "kept")
+			require.True(t, log.Contents.Contains(models.BodyKey))
+
+			processor.processLogEvent(log)
+
+			require.Equal(t, test.want, log.Contents.Get(models.BodyKey))
+			var keys []string
+			for key := range models.LogContentEntries(log.Contents) {
+				keys = append(keys, key)
+			}
+			require.Equal(t, []string{models.BodyKey, "other"}, keys)
+		})
+	}
+}
+
+func TestProcessorStringReplaceCopiesBodyWhenItCanStillBeMutated(t *testing.T) {
+	for _, test := range []struct {
+		name, dest string
+		readBody   func(*models.Log) []byte
+	}{
+		{name: "another destination", dest: "result"},
+		{name: "body already read", readBody: (*models.Log).GetBody},
+		{name: "body exposed via map", readBody: func(log *models.Log) []byte {
+			return log.Contents.Iterator()[models.BodyKey].([]byte)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: test.dest,
+				Method: MethodConst, Match: "not present",
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			body := []byte("source")
+			models.SetOwnedLogBody(log, body)
+			if test.readBody != nil {
+				body = test.readBody(log)
+			}
+
+			processor.processLogEvent(log)
+
+			body[0] = 'X'
+			if test.dest != "" {
+				require.Equal(t, []byte("Xource"), log.Contents.Get(models.BodyKey))
+				require.Equal(t, "source", log.Contents.Get(test.dest))
+			} else {
+				require.Equal(t, "source", log.Contents.Get(models.BodyKey))
+			}
+		})
+	}
+}
+
+func TestProcessorStringReplaceLeavesMissingBodyAbsent(t *testing.T) {
+	for _, dest := range []string{models.BodyKey, "result"} {
+		t.Run(dest, func(t *testing.T) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, DestKey: dest,
+				Method: MethodConst, Match: "source", ReplaceString: "replacement",
+			}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			log.Contents.Add("existing", "kept")
+
+			processor.processLogEvent(log)
+
+			require.False(t, log.Contents.Contains(dest))
+			require.Equal(t, 1, log.Contents.Len())
+		})
+	}
+}
+
+func BenchmarkProcessorStringReplaceOwnedBody(b *testing.B) {
+	for _, test := range []struct {
+		name, method, match, replacement string
+	}{
+		{name: "const hit", method: MethodConst, match: "plain", replacement: "changed"},
+		{name: "const miss", method: MethodConst, match: "not present"},
+		{name: "regex hit", method: MethodRegex, match: "(plain) text", replacement: "$1"},
+		{name: "unquote plain", method: MethodUnquote},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			processor := &ProcessorStringReplace{
+				SourceKey: models.BodyKey, Method: test.method,
+				Match: test.match, ReplaceString: test.replacement,
+			}
+			require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(1)
+			text := strings.Repeat("plain text with no escapes ", 16)
+
+			b.ReportAllocs()
+			for b.Loop() {
+				models.SetOwnedLogBody(log, []byte(text))
+				processor.processLogEvent(log)
+			}
+		})
+	}
+}
+
+func TestProcessorStringReplaceCopiesOwnedBodyStoredAfterMapExposure(t *testing.T) {
+	processor := &ProcessorStringReplace{SourceKey: models.BodyKey, Method: MethodConst, Match: "not present"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(1)
+	live := log.Contents.Iterator()
+	models.SetOwnedLogBody(log, []byte("source"))
+	log.Tags.Add(models.BodyKey, "tag")
+	borrowed := live[models.BodyKey].([]byte)
+
+	processor.processLogEvent(log)
+
+	borrowed[0] = 'X'
+	require.Equal(t, "source", live[models.BodyKey])
+	require.Equal(t, "tag", log.Tags.Get(models.BodyKey))
+}
+
+func TestProcessorStringReplaceUnquoteDetachesStringFromBodyView(t *testing.T) {
+	for _, dest := range []string{models.BodyKey, "result"} {
+		t.Run(dest, func(t *testing.T) {
+			processor := &ProcessorStringReplace{SourceKey: models.BodyKey, DestKey: dest, Method: MethodUnquote}
+			require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(2)
+			log.Contents.Add(models.BodyKey, strings.Clone("source"))
+			borrowed := log.GetBody()
+
+			processor.processLogEvent(log)
+
+			borrowed[0] = 'X'
+			require.Equal(t, "source", log.Contents.Get(dest))
+			if dest != models.BodyKey {
+				require.Equal(t, "Xource", log.Contents.Get(models.BodyKey))
+			}
+		})
+	}
+}
+
+type replaceStringer func() string
+
+func (f replaceStringer) String() string { return f() }
+
+func TestProcessorStringReplaceReadsDestinationAfterFormatting(t *testing.T) {
+	processor := &ProcessorStringReplace{
+		SourceKey: "source", DestKey: "before", Method: MethodConst, Match: "old", ReplaceString: "new",
+	}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	log := models.NewLogWithOrderedContents(2)
+	log.Contents.Add("source", replaceStringer(func() string {
+		processor.DestKey = "after"
+		return "old"
+	}))
+
+	processor.processLogEvent(log)
+
+	require.False(t, log.Contents.Contains("before"))
+	require.Equal(t, "new", log.Contents.Get("after"))
+}
+
+type replacementLookupTrace struct {
+	models.LogContents
+	calls []string
+}
+
+func (c *replacementLookupTrace) Contains(key string) bool {
+	c.calls = append(c.calls, "contains "+key)
+	return c.LogContents.Contains(key)
+}
+
+func (c *replacementLookupTrace) Get(key string) any {
+	c.calls = append(c.calls, "get "+key)
+	return c.LogContents.Get(key)
+}
+
+func TestProcessorStringReplaceCustomContentsLookupAndMetric(t *testing.T) {
+	processor := &ProcessorStringReplace{SourceKey: models.BodyKey, Method: MethodConst, Match: "old", ReplaceString: "new"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+	contents := &replacementLookupTrace{LogContents: models.NewLogContents()}
+	log := &models.Log{Contents: contents}
+
+	processor.processLogEvent(log)
+	require.Equal(t, []string{"contains content"}, contents.calls)
+	require.Zero(t, processor.logPairMetric.Collect().Value)
+
+	contents.calls = nil
+	contents.LogContents.Add(models.BodyKey, []byte("old"))
+	processor.processLogEvent(log)
+	require.Equal(t, []string{"contains content", "get content"}, contents.calls)
+	require.Equal(t, "new", contents.LogContents.Get(models.BodyKey))
+	require.Equal(t, float64(1), processor.logPairMetric.Collect().Value)
 }

@@ -16,10 +16,10 @@ package addfields
 
 import (
 	"fmt"
+	"unsafe"
 
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 )
 
 // ProcessorAddFields struct implement the Processor interface.
@@ -27,7 +27,9 @@ import (
 type ProcessorAddFields struct {
 	Fields        map[string]string // the appending fields
 	IgnoreIfExist bool              // Whether to ignore when the same key exists
-	context       pipeline.Context
+
+	context         pipeline.Context
+	boxedFieldValue any
 }
 
 const pluginType = "processor_add_fields"
@@ -39,6 +41,14 @@ func (p *ProcessorAddFields) Init(context pipeline.Context) error {
 		return fmt.Errorf("must specify Fields for plugin %v", pluginType)
 	}
 	p.context = context
+	p.boxedFieldValue = nil
+	if len(p.Fields) == 1 {
+		for _, value := range p.Fields {
+			if value != "" {
+				p.boxedFieldValue = value
+			}
+		}
+	}
 	return nil
 }
 
@@ -46,45 +56,7 @@ func (*ProcessorAddFields) Description() string {
 	return "add fields processor for ilogtail"
 }
 
-// ProcessLogs append Fields to each log.
-func (p *ProcessorAddFields) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		p.processLog(log)
-	}
-	return logArray
-}
-
-func (p *ProcessorAddFields) processLog(log *protocol.Log) {
-	if p.IgnoreIfExist && len(p.Fields) > 1 {
-		dict := make(map[string]bool)
-		for idx := range log.Contents {
-			dict[log.Contents[idx].Key] = true
-		}
-		for k, v := range p.Fields {
-			if _, exists := dict[k]; exists {
-				continue
-			}
-			newContent := &protocol.Log_Content{
-				Key:   k,
-				Value: v,
-			}
-			log.Contents = append(log.Contents, newContent)
-		}
-	} else {
-		for k, v := range p.Fields {
-			if p.IgnoreIfExist && p.isExist(log, k) {
-				continue
-			}
-			newContent := &protocol.Log_Content{
-				Key:   k,
-				Value: v,
-			}
-			log.Contents = append(log.Contents, newContent)
-		}
-	}
-}
-
-// Process implements the v2 ProcessorV2 interface: it appends Fields to each
+// Process implements the Processor interface: it appends Fields to each
 // Log event and passes Metric/Span events through unchanged.
 func (p *ProcessorAddFields) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
 	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
@@ -92,21 +64,21 @@ func (p *ProcessorAddFields) Process(in *models.PipelineGroupEvents, context pip
 
 func (p *ProcessorAddFields) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
+	boxedValue := p.boxedFieldValue
+	cachedValue, hasCachedValue := boxedValue.(string)
 	for k, v := range p.Fields {
 		if p.IgnoreIfExist && contents.Contains(k) {
 			continue
 		}
+		// Reuse the box only for the same byte range. The current value can
+		// have a different backing buffer even when its text is unchanged.
+		if hasCachedValue && len(v) == len(cachedValue) &&
+			unsafe.StringData(v) == unsafe.StringData(cachedValue) { //nolint:gosec // Compare addresses of live strings without dereferencing them.
+			contents.Add(k, boxedValue)
+			continue
+		}
 		contents.Add(k, v)
 	}
-}
-
-func (p *ProcessorAddFields) isExist(log *protocol.Log, key string) bool {
-	for idx := range log.Contents {
-		if log.Contents[idx].Key == key {
-			return true
-		}
-	}
-	return false
 }
 
 // Register the plugin to the Processors array.

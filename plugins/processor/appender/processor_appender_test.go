@@ -16,8 +16,11 @@ package appender
 
 import (
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/alibaba/ilogtail/plugins/processor/internal/processortest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,9 +29,7 @@ import (
 	"github.com/alibaba/ilogtail/pkg/helper/platformmeta"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/util"
-	"github.com/alibaba/ilogtail/plugins/test"
 	"github.com/alibaba/ilogtail/plugins/test/mock"
 )
 
@@ -45,26 +46,26 @@ func newProcessor() (*ProcessorAppender, error) {
 func TestIgnoreIfExistTrue(t *testing.T) {
 	_ = os.Setenv("my", "xxx")
 	processor, _ := newProcessor()
-	log := &protocol.Log{Time: 0}
-	log.Contents = append(log.Contents, &protocol.Log_Content{Key: "test_key", Value: "test_value"})
-	processor.processLog(log)
-	assert.Equal(t, "test_value", log.Contents[0].Value)
-	assert.Equal(t, "|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__", log.Contents[1].Value)
-	processor.processLog(log)
-	assert.Equal(t, "test_value", log.Contents[0].Value)
-	assert.Equal(t, "|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__"+"|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__", log.Contents[1].Value)
+	log := processortest.Log()
+	log.Contents.Add("test_key", "test_value")
+	processortest.Apply(processor, log)
+	assert.Equal(t, "test_value", pipeline.GetStringValue(log.Contents.Get("test_key")))
+	assert.Equal(t, "|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__", pipeline.GetStringValue(log.Contents.Get("a")))
+	processortest.Apply(processor, log)
+	assert.Equal(t, "test_value", pipeline.GetStringValue(log.Contents.Get("test_key")))
+	assert.Equal(t, "|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__"+"|host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|env:"+os.Getenv("my")+"|switch#$#__cloud_image_id__", pipeline.GetStringValue(log.Contents.Get("a")))
 
 	processor.SortLabels = true
-	log.Contents[1].Value = ""
-	processor.processLog(log)
-	assert.Equal(t, "host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|switch#$#__cloud_image_id__", log.Contents[1].Value)
-	log.Contents[1].Value = "z#$#x"
-	processor.processLog(log)
-	assert.Equal(t, "host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|switch#$#__cloud_image_id__"+"|z#$#x", log.Contents[1].Value)
+	log.Contents.Add("a", "")
+	processortest.Apply(processor, log)
+	assert.Equal(t, "host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|switch#$#__cloud_image_id__", pipeline.GetStringValue(log.Contents.Get("a")))
+	log.Contents.Add("a", "z#$#x")
+	processortest.Apply(processor, log)
+	assert.Equal(t, "host#$#"+util.GetHostName()+"|ip#$#"+util.GetIPAddress()+"|switch#$#__cloud_image_id__"+"|z#$#x", pipeline.GetStringValue(log.Contents.Get("a")))
 }
 
 func TestReadDynamic(t *testing.T) {
-	log := &protocol.Log{Time: 0}
+	log := processortest.Log()
 	ctx := mock.NewEmptyContext("p", "l", "c")
 	processor := &ProcessorAppender{
 		Key:   "a",
@@ -73,19 +74,19 @@ func TestReadDynamic(t *testing.T) {
 	processor.Platform = platformmeta.Mock
 	err := processor.Init(ctx)
 	require.NoError(t, err)
-	processor.processLog(log)
-	require.Equal(t, test.ReadLogVal(log, "a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
+	processortest.Apply(processor, log)
+	require.Equal(t, log.Contents.Get("a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
 
 	atomic.AddInt64(&platformmeta.MockManagerNum, 100)
-	log.Contents = log.Contents[:0]
-	processor.processLog(log)
-	require.Equal(t, test.ReadLogVal(log, "a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#100|__cloud_max_egress__#$#1000")
+	log = processortest.Log()
+	processortest.Apply(processor, log)
+	require.Equal(t, log.Contents.Get("a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#100|__cloud_max_egress__#$#1000")
 
 }
 
 func TestReadOnce(t *testing.T) {
 	atomic.StoreInt64(&platformmeta.MockManagerNum, 0)
-	log := &protocol.Log{Time: 0}
+	log := processortest.Log()
 	ctx := mock.NewEmptyContext("p", "l", "c")
 	processor := &ProcessorAppender{
 		Key:   "a",
@@ -95,14 +96,14 @@ func TestReadOnce(t *testing.T) {
 	processor.Platform = platformmeta.Mock
 	err := processor.Init(ctx)
 	require.NoError(t, err)
-	processor.processLog(log)
-	require.Equal(t, test.ReadLogVal(log, "a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
+	processortest.Apply(processor, log)
+	require.Equal(t, log.Contents.Get("a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
 
 	require.Equal(t, len(processor.replaceFuncs), 0)
 	atomic.AddInt64(&platformmeta.MockManagerNum, 100)
-	log.Contents = log.Contents[:0]
-	processor.processLog(log)
-	require.Equal(t, test.ReadLogVal(log, "a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
+	log = processortest.Log()
+	processortest.Apply(processor, log)
+	require.Equal(t, log.Contents.Get("a"), "|__cloud_instance_id__#$#id_xxx|__cloud_instance_name__#$#name_xxx|__cloud_region__#$#region_xxx|__cloud_zone__#$#zone_xxx|__cloud_vpc_id__#$#vpc_xxx|__cloud_vswitch_id__#$#vswitch_xxx|__cloud_instance_type__#$#type_xxx|__cloud_image_id__#$#image_xxx|__cloud_max_ingress__#$#0|__cloud_max_egress__#$#0")
 }
 
 func TestParameterCheck(t *testing.T) {
@@ -112,9 +113,7 @@ func TestParameterCheck(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// ---- v2 (PipelineEvent / SendPb) Process path tests ----
-
-func newAppenderV2(t *testing.T, key, value string) *ProcessorAppender {
+func newAppender(t *testing.T, key, value string) *ProcessorAppender {
 	processor := pipeline.Processors["processor_appender"]().(*ProcessorAppender)
 	processor.Key = key
 	processor.Value = value
@@ -122,8 +121,8 @@ func newAppenderV2(t *testing.T, key, value string) *ProcessorAppender {
 	return processor
 }
 
-func TestProcessorAppender_ProcessV2AppendsToExistingKey(t *testing.T) {
-	processor := newAppenderV2(t, "k", "_suffix")
+func TestProcessorAppender_ProcessAppendsToExistingKey(t *testing.T) {
+	processor := newAppender(t, "k", "_suffix")
 
 	log := models.NewLog("", nil, "", "", "", models.NewTags(), 0)
 	log.GetIndices().Add("k", "base")
@@ -134,8 +133,8 @@ func TestProcessorAppender_ProcessV2AppendsToExistingKey(t *testing.T) {
 	assert.Equal(t, "base_suffix", log.GetIndices().Get("k"))
 }
 
-func TestProcessorAppender_ProcessV2CreatesMissingKey(t *testing.T) {
-	processor := newAppenderV2(t, "k", "_suffix")
+func TestProcessorAppender_ProcessCreatesMissingKey(t *testing.T) {
+	processor := newAppender(t, "k", "_suffix")
 
 	log := models.NewLog("", nil, "", "", "", models.NewTags(), 0)
 
@@ -145,8 +144,8 @@ func TestProcessorAppender_ProcessV2CreatesMissingKey(t *testing.T) {
 	assert.Equal(t, "_suffix", log.GetIndices().Get("k"))
 }
 
-func TestProcessorAppender_ProcessV2PassesThroughMetric(t *testing.T) {
-	processor := newAppenderV2(t, "k", "_suffix")
+func TestProcessorAppender_ProcessPassesThroughMetric(t *testing.T) {
+	processor := newAppender(t, "k", "_suffix")
 
 	metric := models.NewSingleValueMetric("m", models.MetricTypeGauge, models.NewTags(), 0, 1.0)
 	context := helper.NewObservePipelineContext(10)
@@ -157,4 +156,95 @@ func TestProcessorAppender_ProcessV2PassesThroughMetric(t *testing.T) {
 	require.Len(t, results[0].Events, 1)
 	_, ok := results[0].Events[0].(*models.Metric)
 	assert.True(t, ok, "metric event must pass through unchanged")
+}
+
+func TestProcessorAppenderAppendsByteBodyIndependently(t *testing.T) {
+	t.Setenv("ILOGTAIL_APPENDER_TEST_EMPTY", "")
+	for _, test := range []struct {
+		name, body, suffix, want string
+		exposeMap                bool
+	}{
+		{name: "owned binary body", body: "base\x00\xff", suffix: "_suffix", want: "base\x00\xff_suffix"},
+		{name: "body in writable map", body: "base", suffix: "_suffix", want: "base_suffix", exposeMap: true},
+		{name: "empty rendered suffix", body: "base", suffix: "{{$ILOGTAIL_APPENDER_TEST_EMPTY}}", want: "base"},
+		{name: "empty body", suffix: "_suffix", want: "_suffix"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			processor := newAppender(t, models.BodyKey, test.suffix)
+			log := models.NewLogWithOrderedContents(2)
+			body := []byte(test.body)
+			models.SetOwnedLogBody(log, body)
+			log.Contents.Add("other", "kept")
+			var fields map[string]any
+			if test.exposeMap {
+				fields = log.Contents.Iterator()
+			}
+
+			processor.processLogEvent(log)
+
+			require.Equal(t, test.body, string(body))
+			if len(body) > 0 {
+				body[0] = 'X'
+			}
+			require.Equal(t, test.want, log.Contents.Get(models.BodyKey))
+			require.Equal(t, "kept", log.Contents.Get("other"))
+			if test.exposeMap {
+				require.Equal(t, test.want, fields[models.BodyKey])
+			}
+			first, found := models.FirstLogContentKey(log.Contents)
+			require.True(t, found)
+			require.Equal(t, models.BodyKey, first)
+		})
+	}
+}
+
+func TestProcessorAppenderSortLabelsWithByteBody(t *testing.T) {
+	processor := newAppender(t, models.BodyKey, "|ignored|a#$#first#$#detail|")
+	processor.SortLabels = true
+	log := models.NewLogWithOrderedContents(1)
+	models.SetOwnedLogBody(log, []byte("z#$#last"))
+
+	processor.processLogEvent(log)
+
+	require.Equal(t, "a#$#first#$#detail|z#$#last", log.Contents.Get(models.BodyKey))
+}
+
+func TestProcessorAppenderReadsByteBodyBeforeRenderingDynamicSuffix(t *testing.T) {
+	processor := newAppender(t, models.BodyKey, "suffix")
+	log := models.NewLogWithOrderedContents(1)
+	body := []byte("base")
+	models.SetOwnedLogBody(log, body)
+	processor.replaceFuncs = append(processor.replaceFuncs, func(value string) string {
+		body[0] = 'X'
+		return "_" + value
+	})
+
+	processor.processLogEvent(log)
+
+	require.Equal(t, "base_suffix", log.Contents.Get(models.BodyKey))
+}
+
+func BenchmarkProcessorAppenderConstantSuffix(b *testing.B) {
+	for _, asBytes := range []bool{true, false} {
+		name := "string"
+		if asBytes {
+			name = "bytes"
+		}
+		b.Run(name, func(b *testing.B) {
+			processor := &ProcessorAppender{Key: models.BodyKey, Value: " _suffix"}
+			require.NoError(b, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+			log := models.NewLogWithOrderedContents(1)
+			input := strings.Repeat("message from the native file input ", 12)
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if asBytes {
+					models.SetOwnedLogBody(log, []byte(input))
+				} else {
+					log.Contents.Add(models.BodyKey, input)
+				}
+				processor.processLogEvent(log)
+			}
+		})
+	}
 }
