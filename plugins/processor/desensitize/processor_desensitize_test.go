@@ -581,10 +581,10 @@ func BenchmarkDesensitizeFileBody(b *testing.B) {
 			if tt.parallel {
 				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
-					log := models.NewLogWithOrderedContents(1)
+					workerLog := models.NewLogWithOrderedContents(1)
 					for pb.Next() {
-						models.SetOwnedLogBody(log, []byte(tt.input))
-						p.processLogEvent(log)
+						models.SetOwnedLogBody(workerLog, []byte(tt.input))
+						p.processLogEvent(workerLog)
 					}
 				})
 				return

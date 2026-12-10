@@ -72,7 +72,8 @@ func (p *ProcessorAddFields) processLogEvent(log *models.Log) {
 		}
 		// Reuse the box only for the same byte range. The current value can
 		// have a different backing buffer even when its text is unchanged.
-		if hasCachedValue && len(v) == len(cachedValue) && unsafe.StringData(v) == unsafe.StringData(cachedValue) {
+		if hasCachedValue && len(v) == len(cachedValue) &&
+			unsafe.StringData(v) == unsafe.StringData(cachedValue) { //nolint:gosec // Compare addresses of live strings without dereferencing them.
 			contents.Add(k, boxedValue)
 			continue
 		}

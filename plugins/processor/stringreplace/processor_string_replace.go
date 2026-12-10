@@ -111,12 +111,13 @@ func (p *ProcessorStringReplace) replaceValue(val string, usesOwnedBody, fromByt
 		// directly replace with unlimited count (guarded by regex MatchTimeout)
 		newContVal, err = p.re.Replace(val, p.ReplaceString, -1, -1)
 	case MethodUnquote:
-		if strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"") {
+		switch {
+		case strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\""):
 			newContVal, err = strconv.Unquote(val)
-		} else if strings.IndexByte(val, '\\') >= 0 || strings.IndexByte(val, '"') >= 0 ||
-			strings.IndexByte(val, '\n') >= 0 || !utf8.ValidString(val) {
+		case strings.IndexByte(val, '\\') >= 0 || strings.IndexByte(val, '"') >= 0 ||
+			strings.IndexByte(val, '\n') >= 0 || !utf8.ValidString(val):
 			newContVal, err = strconv.Unquote("\"" + strings.ReplaceAll(val, "\"", "\\x22") + "\"")
-		} else {
+		default:
 			// Conversion of a borrowed one-byte slice can return a shared string.
 			if fromBytes && (usesOwnedBody || len(val) != 1) {
 				return val

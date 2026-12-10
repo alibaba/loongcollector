@@ -84,10 +84,10 @@ std::string GetUrlSignature(const std::string& httpMethod,
 // Reuse a digest already computed for the request header. Empty request
 // bodies use an empty digest in the signature's canonical string.
 std::string GetUrlSignatureWithContentMD5(const std::string& httpMethod,
-                                         const std::string& operationType,
-                                         std::map<std::string, std::string>& httpHeader,
-                                         const std::map<std::string, std::string>& parameterList,
-                                         std::string_view contentMd5,
-                                         const std::string& signKey);
+                                          const std::string& operationType,
+                                          std::map<std::string, std::string>& httpHeader,
+                                          const std::map<std::string, std::string>& parameterList,
+                                          std::string_view contentMd5,
+                                          const std::string& signKey);
 
 } // namespace logtail

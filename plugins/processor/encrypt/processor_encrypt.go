@@ -189,8 +189,7 @@ func (p *ProcessorEncrypt) encodeFixedIV(body []byte, text string, scratch *encr
 	mode.CryptBlocks(ciphertext, ciphertext)
 	encoded := make([]byte, hex.EncodedLen(len(ciphertext)))
 	hex.Encode(encoded, ciphertext)
-	// This private buffer is immutable after it becomes the output string.
-	return unsafe.String(unsafe.SliceData(encoded), len(encoded))
+	return unsafe.String(unsafe.SliceData(encoded), len(encoded)) //nolint:gosec // The fresh buffer is never mutated after conversion.
 }
 
 func (p *ProcessorEncrypt) encrypt(plaintext string) ([]byte, error) {

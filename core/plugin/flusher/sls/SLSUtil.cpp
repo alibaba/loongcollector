@@ -257,11 +257,11 @@ string GetUrlSignature(const string& httpMethod,
 }
 
 string GetUrlSignatureWithContentMD5(const string& httpMethod,
-                                    const string& operationType,
-                                    map<string, string>& httpHeader,
-                                    const map<string, string>& parameterList,
-                                    string_view contentMd5,
-                                    const string& signKey) {
+                                     const string& operationType,
+                                     map<string, string>& httpHeader,
+                                     const map<string, string>& parameterList,
+                                     string_view contentMd5,
+                                     const string& signKey) {
     string signature;
     string osstream;
     string contentType;

@@ -76,11 +76,11 @@ func (p *groupedPipeCollector) Collect(group *models.GroupInfo, events ...models
 		return
 	}
 	if first := p.firstGroup; first != nil {
-		events := first.Events
+		firstEvents := first.Events
 		if !p.ownsFirstGroup {
-			events = append([]models.PipelineEvent(nil), events...)
+			firstEvents = append([]models.PipelineEvent(nil), firstEvents...)
 		}
-		p.groupEvents[first.Group] = events
+		p.groupEvents[first.Group] = firstEvents
 		p.firstGroup = nil
 		p.ownsFirstGroup = false
 	}
