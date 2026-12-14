@@ -88,37 +88,6 @@ function filter_dependencies() {
 #  rm -rf "${input_file}"-compress
 }
 
-function find_licenses() {
-  input_file=$1
-  output_file_prefix=$2
-
-  tmpdir="$(mktemp -d)"
-  cat $input_file | while read line
-  do
-    if [[ $line == *iLogtail* ]]; then
-        forkRepo=$(echo $line|awk '{print $1}')
-        url="http://$forkRepo"
-    else
-       url="https://pkg.go.dev/$line?tab=licenses"
-    fi
-    wget $url -O "$tmpdir"/LICENSE
-    if [ ! -s "$tmpdir"/LICENSE ]; then
-       echo "NOT_SUPPORT_SEARCH: - $line"
-       echo "NOT_SUPPORT_SEARCH: - $line"  >> "$output_file_prefix-NOT_FOUND"
-       continue
-    fi
-
-    line=$(echo $line | sed 's/_/\\_/g')
-    if [[ $line == *iLogtail* ]]; then
-      license_type=`cat "$tmpdir"/LICENSE|grep "license"|sort|uniq|grep -e ".*\s\(licenses\sfound\|license\)$"| awk '{print $1}'`
-      echo "- [$line]($url) based on $license_type" >> "$output_file_prefix-fork"
-    else
-      license_type=`cat "$tmpdir"/LICENSE|grep "#lic-0"|cut -f 2 -d ">"|cut -f 1 -d "<"`
-      echo "- [$line]($url)" >> "$output_file_prefix-$license_type"
-    fi
-  done
-}
-
 export ROOT_DIR=$(cd $(dirname "${BASH_SOURCE[0]}") && cd .. && pwd)
 export OUTPUT_DIR=$ROOT_DIR/find_licenses
 
@@ -146,9 +115,8 @@ fi
 if [ -s "$OUTPUT_DIR"/ADDING ]; then
   print_msg "FOLLOWING DEPENDENCIES SHOULD BE ADDED to $LICENSE_FILE "
   cat "$OUTPUT_DIR"/ADDING
-  print_msg "TRY TO SEARCH LICENSE TYPE "
-  find_licenses "$OUTPUT_DIR"/ADDING "$OUTPUT_DIR"/LICENSE
-  echo "THE FOUNDED TYPES WERE SAVED AS $OUTPUT_DIR/LICENSE-{type} file"
+  # Keep the dependency inventory local. It may contain private module paths.
+  print_msg "Review the modules in $OUTPUT_DIR/ADDING using their local license files."
 fi
 
 if [ -s "$OUTPUT_DIR"/ADDING ] || [ -s "$OUTPUT_DIR"/REMOVING ] ; then

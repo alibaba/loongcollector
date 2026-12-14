@@ -11,5 +11,5 @@ make check-dependency-licenses
 ```
 
 - When the prompt `DEPENDENCIES CHECKING IS PASSED`, it means that the dependency package check passed.
-- When the prompt `FOLLOWING DEPENDENCIES SHOULD BE ADDED to LICENSE_OF_ILOGTAIL_DEPENDENCIES.md`, it means that the dependent package will need to be added (you need to ensure that the license is compatible with the Apache 2.0 license), you can view the file `find_licenses/LICENSE-{liencese type}` to adding the dependency package license.
+- For additions, check `find_licenses/ADDING` and review each resolved module’s local license, README, or file headers before updating the inventory. The script keeps module names out of public license searches.
 - When the prompt `FOLLOWING DEPENDENCIES IN LICENSE_OF_ILOGTAIL_DEPENDENCIES.md SHOULD BE REMOVED`, it means that there are redundant dependent packages, just delete them as prompted.

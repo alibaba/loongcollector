@@ -11,7 +11,7 @@ make check-dependency-licenses
 ```
 
 - 当提示 `DEPENDENCIES CHECKING IS PASSED` 时，说明依赖包检查通过。
-- 当提示 `FOLLOWING DEPENDENCIES SHOULD BE ADDED to LICENSE_OF_ILOGTAIL_DEPENDENCIES.md` 时，说明依赖包将需要被添加（需要保证协议与Apache 2.0 协议兼容），可以查看 `find_licenses/LICENSE-{liencese type}`文件查看待添加依赖包协议。
+- 如果检查提示新增依赖，请查看 `find_licenses/ADDING`，按实际使用版本核对本地模块的 LICENSE、README 或源文件声明，再更新清单。脚本不向公共站点查询模块路径。
 - 当提示 `FOLLOWING DEPENDENCIES IN LICENSE_OF_ILOGTAIL_DEPENDENCIES.md SHOULD BE REMOVED` 时，说明存在多余的依赖包，按提示进行删除即可。
 
 ## Fork 代码库管理
@@ -35,7 +35,7 @@ replace (
 
 ### License 声明
 
-请执行`make check-dependency-licenses` 指令，脚本程序将自动在find_licenses文件夹生成markdown 说明，请将说明放置于[LICENSE_OF_ILOGTAIL_DEPENDENCIES.md](../../../../licenses/LICENSE_OF_ILOGTAIL_DEPENDENCIES.md)文件末端，如下样例。
+执行 `make check-dependency-licenses`，根据 `find_licenses/ADDING` 核对实际使用的 fork 和上游仓库，并参照下例更新[依赖清单](../../../../licenses/LICENSE_OF_ILOGTAIL_DEPENDENCIES.md)。
 
 ```go
 ## LoongCollector used or modified source code from these projects
