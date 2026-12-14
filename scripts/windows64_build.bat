@@ -131,13 +131,17 @@ cd %LOONGCOLLECTOR_SRC_PATH%
 IF exist output ( rd /s /q output )
 mkdir output
 xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\go_pipeline\Release\GoPluginAdapter.dll %LOONGCOLLECTOR_SRC_PATH%\pkg\logtail\
-set LDFLAGS="-X "github.com/alibaba/ilogtail/pluginmanager.BaseVersion=%LOONCOLLECTOR_VERSION%""
-go build -mod=mod -buildmode=c-shared -ldflags=%LDFLAGS% -o output\GoPluginBase.dll %LOONGCOLLECTOR_SRC_UNIX_PATH%\plugin_main
+if errorlevel 1 exit /b 1
+REM Older MinGW linkers emit invalid PE sections for DWARF 5 (loader error 193).
+set "LDFLAGS=-w -X github.com/alibaba/ilogtail/pkg/config.BaseVersion=%LOONCOLLECTOR_VERSION%"
+go build -mod=mod -buildmode=c-shared -ldflags="%LDFLAGS%" -o output\GoPluginBase.dll %LOONGCOLLECTOR_SRC_UNIX_PATH%\plugin_main
 if not %ERRORLEVEL% == 0 (
     echo Build iLogtail plugin source failed.
     exit /b 1
 )
 go version -m output\GoPluginBase.dll | findstr /L /E /C:": %GOTOOLCHAIN%" || exit /b 1
+copy /Y "pkg\logtail\GoPluginAdapter.dll" "output\GoPluginAdapter.dll" || exit /b 1
+go run -mod=readonly ./tools/checkplugin output\GoPluginBase.dll || exit /b 1
 echo Build plugins success
 
 REM Record git hash
@@ -154,7 +158,6 @@ if "%BOOL_OPENSOURCE%"=="true" (
 
 :pkgOpenSource
 xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\Release\loongcollector.exe %OUTPUT_DIR%
-xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\go_pipeline\Release\GoPluginAdapter.dll %OUTPUT_DIR%
 echo { >  %LOONGCOLLECTOR_SRC_PATH%\output\ilogtail_config.json & echo } >> %OUTPUT_DIR%\ilogtail_config.json
 
 :pkgEnterprise
