@@ -24,8 +24,6 @@
 #include <unistd.h>
 #elif defined(_WIN32)
 #include <windows.h>
-#elif defined(__APPLE__)
-#include <sys/stat.h>
 #endif
 
 namespace logtail::fsutil {
@@ -88,15 +86,6 @@ inline int64_t GetFileCreationTimeMs(HANDLE file) {
     constexpr int64_t kUnixEpochMs = 11644473600000LL;
     const auto ms = static_cast<int64_t>(ticks.QuadPart / 10000);
     return ms > kUnixEpochMs ? ms - kUnixEpochMs : -1;
-}
-#elif defined(__APPLE__)
-inline int64_t GetFileCreationTimeMs(int fd) {
-    struct stat info {};
-    if (fstat(fd, &info) != 0 || info.st_birthtimespec.tv_sec <= 0
-        || info.st_birthtimespec.tv_sec >= INT64_MAX / 1000) {
-        return -1;
-    }
-    return info.st_birthtimespec.tv_sec * 1000 + info.st_birthtimespec.tv_nsec / 1000000;
 }
 #endif
 
