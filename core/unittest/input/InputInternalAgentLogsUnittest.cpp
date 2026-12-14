@@ -26,6 +26,7 @@
 #include "collection_pipeline/CollectionPipelineContext.h"
 #include "collection_pipeline/plugin/PluginRegistry.h"
 #include "collection_pipeline/plugin/instance/ProcessorInstance.h"
+#include "common/FileSystemUtil.h"
 #include "common/JsonUtil.h"
 #include "common/RuntimeUtil.h"
 #include "config/CollectionConfig.h"
@@ -41,6 +42,8 @@
 #include "plugin/processor/ProcessorTimestampFilterNative.h"
 #include "plugin/processor/inner/ProcessorSplitMultilineLogStringNative.h"
 #include "unittest/Unittest.h"
+
+DECLARE_FLAG_STRING(check_point_filename);
 
 using namespace std;
 namespace fs = std::filesystem;
@@ -69,6 +72,8 @@ protected:
     }
 
     void SetUp() override {
+        // Keep the Logtail checkpoint local to this test binary, like the default file_check_point.
+        STRING_FLAG(check_point_filename) = GetAgentDataDir() + "logtail_check_point";
         LoongCollectorMonitor::mIpAddr = "10.0.1.11";
         AppConfig::GetInstance()->SetLoongcollectorConfDir(GetProcessExecutionDir());
         p.mName = "onetime-al-test";
@@ -84,13 +89,7 @@ protected:
                   "2026-08-24 13:52:01 [info] [metric_mock.go:42] [Start] mock go pipeline started\n"
                   "2026-08-24 13:52:02 [info] [metric_mock.go:88] [Collect] emit 1 points\n");
         writeFile(GetAgentAppInfoFile(), "{\"ip\":\"10.0.1.11\"}\n");
-        {
-            const fs::path checkpoint(GetCheckPointFileName());
-            if (checkpoint.has_parent_path()) {
-                fs::create_directories(checkpoint.parent_path());
-            }
-            writeFile(checkpoint.string(), "{\"version\":1}\n");
-        }
+        ASSERT_TRUE(OverwriteFile(GetCheckPointFileName(), "{\"version\":1}\n"));
         const fs::path pipelineLocal = fs::path(AppConfig::GetInstance()->GetLoongcollectorConfDir())
             / GetContinuousPipelineConfigDir() / "local";
         fs::create_directories(pipelineLocal);
@@ -110,6 +109,7 @@ protected:
         removeFile(Join(GetAgentLogDir(), GetPluginLogName()));
         removeFile(GetAgentAppInfoFile());
         removeFile(GetCheckPointFileName());
+        STRING_FLAG(check_point_filename) = mOriginalCheckpointFileName;
         error_code ec;
         fs::remove_all(
             fs::path(AppConfig::GetInstance()->GetLoongcollectorConfDir()) / GetContinuousPipelineConfigDir(), ec);
@@ -145,6 +145,7 @@ private:
         return pipeline;
     }
 
+    const string mOriginalCheckpointFileName = STRING_FLAG(check_point_filename);
     CollectionPipeline p;
     CollectionPipelineContext ctx;
 };
