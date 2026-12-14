@@ -216,7 +216,7 @@ func (m *metadataHandler) findPodByPodIPPort(ip string, port int32, objs map[str
 		}
 	} else {
 		// without port
-		if objs[ip] == nil || len(objs[ip]) == 0 {
+		if len(objs[ip]) == 0 {
 			return nil
 		}
 		podMetadata := m.convertObj2PodResponse(objs[ip][0])

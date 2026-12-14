@@ -27,7 +27,7 @@ type TestDoc struct {
 	Field3 int64             `json:"field_3" mapstructure:"field_33" comment:"field three"`
 	Field4 []string          `json:"field_4" comment:"field four"`
 	Field5 map[string]string `json:"field_5" comment:"field five"`
-	//nolint:unused,structcheck
+	//nolint:unused
 	ignoreField string
 }
 

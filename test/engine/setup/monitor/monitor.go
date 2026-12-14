@@ -76,7 +76,7 @@ func (m *Monitor) Start(ctx context.Context, containerName string, timeout int) 
 			m.isMonitoring.Store(true)
 			m.statistic = NewMonitorStatistic(config.CaseName)
 			m.stopCh = make(chan int)
-			go m.monitoring(client, containerFullName, timeout)
+			go m.monitoring(ctx, client, containerFullName, timeout)
 			return ctx, nil
 		}
 	}
@@ -84,7 +84,7 @@ func (m *Monitor) Start(ctx context.Context, containerName string, timeout int) 
 	return ctx, err
 }
 
-func (m *Monitor) monitoring(client *client.Client, containerName string, timeout int) {
+func (m *Monitor) monitoring(ctx context.Context, client *client.Client, containerName string, timeout int) {
 	// create csv file
 	root, _ := filepath.Abs(".")
 	reportDir := root + "/report/"
@@ -101,12 +101,12 @@ func (m *Monitor) monitoring(client *client.Client, containerName string, timeou
 	timeoutTimer := time.NewTimer(time.Duration(timeout) * time.Minute)
 	defer timeoutTimer.Stop()
 
-	logger.Info(context.Background(), "Start monitoring container:", containerName)
+	logger.Info(ctx, "Start monitoring container:", containerName)
 	request := &v1.ContainerInfoRequest{NumStats: 10}
 	for {
 		select {
 		case <-timeoutTimer.C:
-			logger.Error(context.Background(), selfmonitor.MonitorTimeoutAlarm, "Monitoring timeout after", timeout, "minutes")
+			logger.Error(ctx, selfmonitor.MonitorTimeoutAlarm, "Monitoring timeout after", timeout, "minutes")
 			bytes, _ := m.statistic.MarshalStatisticJSON()
 			_ = os.WriteFile(statisticFile, bytes, 0600)
 			bytes, _ = m.statistic.MarshalRecordsJSON()
@@ -121,8 +121,8 @@ func (m *Monitor) monitoring(client *client.Client, containerName string, timeou
 			copy(cpuRawData, m.statistic.GetCPURawData())
 			sort.Float64s(cpuRawData)
 			lowThreshold = cpuRawData[len(cpuRawData)/2] * 0.3
-			logger.Info(context.Background(), "median of CPU usage rate(%)", cpuRawData[len(cpuRawData)/2])
-			logger.Info(context.Background(), "Low threshold of CPU usage rate(%)", lowThreshold)
+			logger.Info(ctx, "median of CPU usage rate(%)", cpuRawData[len(cpuRawData)/2])
+			logger.Info(ctx, "Low threshold of CPU usage rate(%)", lowThreshold)
 			if lowThreshold < 1 {
 				m.isMonitoring.Store(false)
 				m.stopCh <- exitCodeErrorNotProcessing

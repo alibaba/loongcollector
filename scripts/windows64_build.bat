@@ -20,6 +20,14 @@ REM 2. Build iLogtail.
 REM 3. Build iLogtail plugin.
 REM 4. Make package.
 
+setlocal
+REM Toolchain downloads require a checksum database, even on legacy runners.
+set "GOTOOLCHAIN=local"
+for /f "delims=" %%s in ('go env GOSUMDB') do if /i "%%s"=="off" set "GOSUMDB=sum.golang.org"
+set "GOTOOLCHAIN=go1.26.12"
+if not defined GOPROXY set "GOPROXY=https://goproxy.cn,direct"
+go version | findstr /L /C:"go version %GOTOOLCHAIN% windows/amd64" || exit /b 1
+
 set LOONCOLLECTOR_VERSION=3.0.0
 if not "%1" == "" set LOONCOLLECTOR_VERSION=%1
 set CurrentPath=%~dp0
@@ -63,7 +71,6 @@ set DEVENV_BIN="C:\Program Files (x86)\Microsoft Visual Studio\2017\Community\Co
 set OUTPUT_DIR=%LOONGCOLLECTOR_SRC_PATH%\output
 set LOONCOLLECTOR_CORE_BUILD_PATH=%LOONGCOLLECTOR_SRC_PATH%\core\build
 
-go env -w GOPROXY="https://goproxy.cn,direct"
 set GOARCH=amd64
 set GOFLAGS=-buildvcs=false
 set CGO_ENABLED=1
@@ -115,6 +122,7 @@ del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_debug.go
 del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_windows.go
 del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_linux.go
 go run -mod=mod %LOONGCOLLECTOR_SRC_UNIX_PATH%\tools\builder -root-dir=%LOONGCOLLECTOR_SRC_UNIX_PATH% -modfile="go.mod"
+if errorlevel 1 exit /b 1
 echo generating plugins finished successfully
 
 REM Build plugins (GoPluginBase.dll, GoPluginBase.h)
@@ -129,6 +137,7 @@ if not %ERRORLEVEL% == 0 (
     echo Build iLogtail plugin source failed.
     exit /b 1
 )
+go version -m output\GoPluginBase.dll | findstr /L /E /C:": %GOTOOLCHAIN%" || exit /b 1
 echo Build plugins success
 
 REM Record git hash

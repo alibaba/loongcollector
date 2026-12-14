@@ -127,7 +127,7 @@ func SplitRegexFromMap(input map[string]string) (staticResult map[string]string,
 
 func CreateDockerClient(opt ...docker.Opt) (client *docker.Client, err error) {
 	opt = append(opt, docker.FromEnv)
-	client, err = docker.NewClientWithOpts(opt...)
+	client, err = docker.New(opt...)
 	if err != nil {
 		return nil, err
 	}

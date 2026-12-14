@@ -47,9 +47,9 @@ jobs:
       fail-fast: true
     steps:
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
-          go-version: 1.25.9
+          go-version: 1.26.12
 
       - name: Check out code
         uses: actions/checkout@v4
@@ -78,9 +78,9 @@ jobs:
           sudo apt-get clean && sudo apt-get update && sudo apt-get install -y libsystemd-dev
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
-          go-version: 1.25.9
+          go-version: 1.26.12
 
       - name: Check out code
         uses: actions/checkout@v4
@@ -119,9 +119,9 @@ jobs:
           sudo apt-get clean && sudo apt-get update && sudo apt-get install -y libsystemd-dev
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
-          go-version: 1.25.9
+          go-version: 1.26.12
 
       - name: Check out code
         uses: actions/checkout@v4
@@ -129,10 +129,10 @@ jobs:
           submodules: false
 
       - name: UnitTest
-        run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.25.9+auto make unittest_plugin
+        run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.26.12 make unittest_plugin
 
       - name: UnitTest PluginManager
-        run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.25.9+auto make unittest_pluginmanager
+        run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.26.12 make unittest_pluginmanager
 
   actions-timeline:
     needs: 

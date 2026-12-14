@@ -68,8 +68,8 @@ GOARCH=$(go env GOARCH)
 if [[ $MOD = "vendor" ]]; then
   cd vendor/github.com/valyala/gozstd
 else
-  "$CURRDIR/import_plugins.sh" "$PLUGINS_CONFIG_FILE" "$GO_MOD_FILE"
-  cd $(go env GOMODCACHE)/github.com/valyala/gozstd@*
+  gozstd_dir=$(go list -modfile="$GO_MOD_FILE" -m -f '{{.Dir}}' github.com/valyala/gozstd)
+  cd "$gozstd_dir"
 fi
 # if libzstd.a is available in the image, copy instead of rebuild
 lib_name=libzstd_${GOOS}_${GOARCH}.a
