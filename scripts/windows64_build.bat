@@ -21,12 +21,12 @@ REM 3. Build iLogtail plugin.
 REM 4. Make package.
 
 setlocal
-REM Toolchain downloads require a checksum database, even on legacy runners.
+REM Use the preinstalled toolchain and fail early if the runner is out of date.
 set "GOTOOLCHAIN=local"
 for /f "delims=" %%s in ('go env GOSUMDB') do if /i "%%s"=="off" set "GOSUMDB=sum.golang.org"
-set "GOTOOLCHAIN=go1.26.12"
+set "GO_BUILD_VERSION=go1.26.12"
 if not defined GOPROXY set "GOPROXY=https://goproxy.cn,direct"
-go version | findstr /L /C:"go version %GOTOOLCHAIN% windows/amd64" || exit /b 1
+go version | findstr /L /C:"go version %GO_BUILD_VERSION% windows/amd64" || exit /b 1
 
 set LOONCOLLECTOR_VERSION=3.0.0
 if not "%1" == "" set LOONCOLLECTOR_VERSION=%1
@@ -139,7 +139,7 @@ if not %ERRORLEVEL% == 0 (
     echo Build iLogtail plugin source failed.
     exit /b 1
 )
-go version -m output\GoPluginBase.dll | findstr /L /E /C:": %GOTOOLCHAIN%" || exit /b 1
+go version -m output\GoPluginBase.dll | findstr /L /E /C:": %GO_BUILD_VERSION%" || exit /b 1
 copy /Y "pkg\logtail\GoPluginAdapter.dll" "output\GoPluginAdapter.dll" || exit /b 1
 go run -mod=readonly ./tools/checkplugin output\GoPluginBase.dll || exit /b 1
 echo Build plugins success
