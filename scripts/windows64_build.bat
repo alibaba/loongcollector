@@ -139,7 +139,13 @@ if not %ERRORLEVEL% == 0 (
     echo Build iLogtail plugin source failed.
     exit /b 1
 )
-go version -m output\GoPluginBase.dll | findstr /L /E /C:": %GO_BUILD_VERSION%" || exit /b 1
+set "PLUGIN_GO_VERSION="
+for /f "tokens=2" %%v in ('go version output\GoPluginBase.dll') do set "PLUGIN_GO_VERSION=%%v"
+echo GoPluginBase.dll toolchain: %PLUGIN_GO_VERSION%
+if not "%PLUGIN_GO_VERSION%"=="%GO_BUILD_VERSION%" (
+    echo Expected %GO_BUILD_VERSION%
+    exit /b 1
+)
 copy /Y "pkg\logtail\GoPluginAdapter.dll" "output\GoPluginAdapter.dll" || exit /b 1
 go run -mod=readonly ./tools/checkplugin output\GoPluginBase.dll || exit /b 1
 echo Build plugins success
