@@ -32,6 +32,7 @@ struct FileReaderOptions {
     InputType mInputType = InputType::Unknown;
     Encoding mFileEncoding = Encoding::UTF8;
     bool mTailingAllMatchedFiles = false;
+    bool mUseAutoFixedTailSize = false;
     uint32_t mTailSizeKB;
     uint32_t mFlushTimeoutSecs;
     uint32_t mReadDelaySkipThresholdBytes = 0;

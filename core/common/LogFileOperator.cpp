@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <io.h>
 #endif
+#include "FileCreationTime.h"
 #include "FileSystemUtil.h"
 
 namespace logtail {
@@ -122,6 +123,17 @@ int64_t LogFileOperator::GetFileSize() const {
     return static_cast<int64_t>(liSize.QuadPart);
 #else
     return static_cast<int64_t>(lseek(mFd, 0, SEEK_END));
+#endif
+}
+
+int64_t LogFileOperator::GetCreationTimeMs() const {
+    if (!IsOpen()) {
+        return -1;
+    }
+#if defined(_MSC_VER)
+    return fsutil::GetFileCreationTimeMs(mFile);
+#else
+    return fsutil::GetFileCreationTimeMs(mFd);
 #endif
 }
 

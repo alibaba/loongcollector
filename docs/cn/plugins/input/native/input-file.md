@@ -32,7 +32,8 @@
 |  ExcludeFiles  |  []string  |  否  |  空  |  文件名黑名单。支持使用\*通配符。  |
 |  ExcludeDirs  |  []string  |  否  |  空  |  目录黑名单。路径必须为绝对路径，支持使用\*通配符  |
 |  FileEncoding  |  string  |  否  |  utf8  |  文件编码格式。可选值包括utf8和gbk。  |
-|  TailSizeKB  |  uint  |  否  |  1024  |  配置首次生效时，匹配文件的起始采集位置距离文件结尾的大小。如果文件大小小于该值，则从头开始采集，取值范围为0～10485760KB。  |
+|  TailSizeKB  |  uint  |  否  |  1024（Linux），51200（Windows）  |  首次从文件末尾回读的窗口大小，单位为 KiB。默认情况下，创建不超过 10 分钟的文件使用原配置与 20480 KiB（20 MiB）中的较大值。旧文件或无法获取创建时间时使用原配置。文件小于窗口时从头读取。  |
+|  UseAutoFixedTailSize  |  bool  |  否  |  false  |  设为 true 时，首次尾读始终按 TailSizeKB 定位。若 TailSizeKB 为 0 且只希望从末尾读取后续追加内容，需将此项设为 true，否则新文件可能回读最多 20 MiB。此项不影响检查点续读或已有的从头读取逻辑。  |
 |  Multiline  |  object  |  否  |  空  |  多行聚合选项。详见表1。  |
 |  EnableContainerDiscovery  |  bool  |  否  |  false  |  是否启用容器发现功能。仅当 LoongCollector 以 **DaemonSet** 模式运行，且采集文件路径为容器内路径时有效。  |
 |  ContainerFilters  |  object  |  否  |  空  |  容器过滤选项。多个选项之间为“且”的关系，仅当EnableContainerDiscovery取值为true时有效，详见表2。  |
