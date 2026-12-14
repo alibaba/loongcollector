@@ -20,8 +20,8 @@ import (
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/plugins/processor/internal/asciiregex"
 )
 
 const pluginType = "processor_filter_regex"
@@ -35,8 +35,8 @@ type ProcessorRegexFilter struct {
 	Include map[string]string
 	Exclude map[string]string
 
-	includeRegex map[string]*regexp.Regexp
-	excludeRegex map[string]*regexp.Regexp
+	includeRegex map[string]fieldRegex
+	excludeRegex map[string]fieldRegex
 	filterMetric selfmonitor.CounterMetric
 	context      pipeline.Context
 }
@@ -45,25 +45,25 @@ type ProcessorRegexFilter struct {
 func (p *ProcessorRegexFilter) Init(context pipeline.Context) error {
 	p.context = context
 	if p.Include != nil {
-		p.includeRegex = make(map[string]*regexp.Regexp)
+		p.includeRegex = make(map[string]fieldRegex)
 		for key, val := range p.Include {
 			reg, err := regexp.Compile(val)
 			if err != nil {
 				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.FilterInitAlarm, "init include filter error, key", key, "regex", val, "error", err)
 				return err
 			}
-			p.includeRegex[key] = reg
+			p.includeRegex[key] = fieldRegex{reg: reg, ascii: asciiregex.Compile(val)}
 		}
 	}
 	if p.Exclude != nil {
-		p.excludeRegex = make(map[string]*regexp.Regexp)
+		p.excludeRegex = make(map[string]fieldRegex)
 		for key, val := range p.Exclude {
 			reg, err := regexp.Compile(val)
 			if err != nil {
 				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.FilterInitAlarm, "init exclude filter error, key", key, "regex", val, "error", err)
 				return err
 			}
-			p.excludeRegex[key] = reg
+			p.excludeRegex[key] = fieldRegex{reg: reg, ascii: asciiregex.Compile(val)}
 		}
 	}
 	metricsRecord := p.context.GetMetricRecord()
@@ -75,74 +75,76 @@ func (*ProcessorRegexFilter) Description() string {
 	return "regex filter for logtail"
 }
 
-func (p *ProcessorRegexFilter) IsLogMatch(log *protocol.Log) bool {
-	if p.includeRegex != nil {
-		includeCount := 0
-		for _, cont := range log.Contents {
-			if reg, ok := p.includeRegex[cont.Key]; ok {
-				if reg.MatchString(cont.Value) {
-					includeCount++
-				} else {
-					// not match
-					// logger.Info("include not match", "kv", cont.GetKey(), cont.GetValue(), "match result", matchRst)
-					return false
-				}
-			}
-		}
-		// not match all
-		if includeCount < len(p.includeRegex) {
-			// logger.Info("include count not match", includeCount)
-			return false
-		}
-	}
-
-	if p.excludeRegex != nil {
-		for _, cont := range log.Contents {
-			if reg, ok := p.excludeRegex[cont.Key]; ok {
-				if reg.MatchString(cont.Value) {
-					// if match, return false
-					// logger.Info("exclude not match", *cont)
-					return false
-				}
-			}
-		}
-	}
-
-	return true
-}
-
-func (p *ProcessorRegexFilter) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	totalLen := len(logArray)
-	nextIdx := 0
-	for idx := 0; idx < totalLen; idx++ {
-		if p.IsLogMatch(logArray[idx]) {
-			if idx != nextIdx {
-				logArray[nextIdx] = logArray[idx]
-			}
-			nextIdx++
-		} else {
-			p.filterMetric.Add(1)
-		}
-	}
-	logArray = logArray[:nextIdx]
-	return logArray
-}
-
 func init() {
 	pipeline.Processors[pluginType] = func() pipeline.Processor {
 		return &ProcessorRegexFilter{}
 	}
 }
 
-// isLogMatchV2 mirrors IsLogMatch for the v2 models.Log representation, matching
-// Include/Exclude regexes against the field values held in log.GetIndices().
-func (p *ProcessorRegexFilter) isLogMatchV2(log *models.Log) bool {
+// isLogMatch tests the log field values against the configured patterns.
+func (p *ProcessorRegexFilter) isLogMatch(log *models.Log) bool {
+	if p.includeRegex == nil && p.excludeRegex == nil {
+		return true
+	}
 	contents := log.GetIndices()
+	// The old Iterator path released ownership even if the rules never read
+	// the body. It also defines how custom contents expose their fields.
+	body, hasBody, _, ordered := models.LookupOrderedLogContentForReplacement(contents, models.BodyKey)
+	if !ordered {
+		return p.matchWithIterator(contents)
+	}
+	lookup := func(key string) (any, bool) {
+		if key == models.BodyKey {
+			return body, hasBody
+		}
+		value, found, _, _ := models.LookupOrderedLogContentForReplacement(contents, key)
+		return value, found
+	}
+
+	included := true
+	for key, reg := range p.includeRegex {
+		value, found := lookup(key)
+		if !regularFilterValue(value) {
+			return p.matchWithIterator(contents)
+		}
+		if !found || (included && !reg.match(value)) {
+			included = false
+		}
+	}
+	if !included {
+		return false
+	}
+
+	excluded := false
+	for key, reg := range p.excludeRegex {
+		value, found := lookup(key)
+		if !regularFilterValue(value) {
+			return p.matchWithIterator(contents)
+		}
+		if found && !excluded && reg.match(value) {
+			excluded = true
+		}
+	}
+	return !excluded
+}
+
+// Other value types can invoke user formatting code. Preserve the original
+// iterator order and matching short circuits for those values.
+func regularFilterValue(value any) bool {
+	switch value.(type) {
+	case string, []byte, nil:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *ProcessorRegexFilter) matchWithIterator(contents models.LogContents) bool {
 	if p.includeRegex != nil {
 		includeCount := 0
 		for key, value := range contents.Iterator() {
 			if reg, ok := p.includeRegex[key]; ok {
-				if reg.MatchString(pipeline.GetStringValue(value)) {
+				if reg.reg.MatchString(pipeline.GetStringValue(value)) {
 					includeCount++
 				} else {
 					// not match
@@ -159,7 +161,7 @@ func (p *ProcessorRegexFilter) isLogMatchV2(log *models.Log) bool {
 	if p.excludeRegex != nil {
 		for key, value := range contents.Iterator() {
 			if reg, ok := p.excludeRegex[key]; ok {
-				if reg.MatchString(pipeline.GetStringValue(value)) {
+				if reg.reg.MatchString(pipeline.GetStringValue(value)) {
 					// if match, return false
 					return false
 				}
@@ -170,10 +172,26 @@ func (p *ProcessorRegexFilter) isLogMatchV2(log *models.Log) bool {
 	return true
 }
 
-// Process implements the v2 ProcessorV2 interface. Log events are filtered by
-// the Include/Exclude field-value regexes (dropping logs that do not match,
-// mirroring the v1 semantics), while Metric/Span and any other non-Log events
-// always pass through unchanged. The original event order is preserved.
+type fieldRegex struct {
+	reg   *regexp.Regexp
+	ascii asciiregex.Pattern
+}
+
+func (r fieldRegex) match(value any) bool {
+	if body, ok := value.([]byte); ok {
+		if r.ascii != nil {
+			return asciiregex.Match(r.ascii, body)
+		}
+		return r.reg.Match(body)
+	}
+	text := pipeline.GetStringValue(value)
+	if r.ascii != nil {
+		return asciiregex.Match(r.ascii, text)
+	}
+	return r.reg.MatchString(text)
+}
+
+// Process filters logs by field value and passes other events through in order.
 func (p *ProcessorRegexFilter) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
 	if in == nil {
 		return
@@ -181,7 +199,7 @@ func (p *ProcessorRegexFilter) Process(in *models.PipelineGroupEvents, context p
 	survivors := make([]models.PipelineEvent, 0, len(in.Events))
 	for _, event := range in.Events {
 		if event.GetType() == models.EventTypeLogging {
-			if p.isLogMatchV2(event.(*models.Log)) {
+			if p.isLogMatch(event.(*models.Log)) {
 				survivors = append(survivors, event)
 			} else {
 				p.filterMetric.Add(1)

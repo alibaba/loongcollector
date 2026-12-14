@@ -19,14 +19,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 const (
@@ -99,30 +100,8 @@ func (*ProcessorStringReplace) Description() string {
 	return "regex replace processor for logtail"
 }
 
-func (p *ProcessorStringReplace) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	replaceCount := 0
-	for _, log := range logArray {
-		for _, cont := range log.Contents {
-			if p.SourceKey != cont.Key {
-				continue
-			}
-			newContVal := p.replaceValue(cont.Value)
-			if len(p.DestKey) > 0 {
-				log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.DestKey, Value: newContVal})
-			} else {
-				cont.Value = newContVal
-			}
-			replaceCount++
-		}
-	}
-	p.logPairMetric.Add(int64(replaceCount))
-	return logArray
-}
-
-// replaceValue applies the configured replace Method to val, falling back to the
-// original value on error. Shared by the v1 (protocol.Log) and v2 (models.Log)
-// processing paths.
-func (p *ProcessorStringReplace) replaceValue(val string) string {
+// replaceValue applies the configured replacement and keeps the original value on error.
+func (p *ProcessorStringReplace) replaceValue(val string, usesOwnedBody, fromBytes bool) string {
 	var newContVal string
 	var err error
 	switch p.Method {
@@ -132,15 +111,27 @@ func (p *ProcessorStringReplace) replaceValue(val string) string {
 		// directly replace with unlimited count (guarded by regex MatchTimeout)
 		newContVal, err = p.re.Replace(val, p.ReplaceString, -1, -1)
 	case MethodUnquote:
-		if strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"") {
+		switch {
+		case strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\""):
 			newContVal, err = strconv.Unquote(val)
-		} else {
+		case strings.IndexByte(val, '\\') >= 0 || strings.IndexByte(val, '"') >= 0 ||
+			strings.IndexByte(val, '\n') >= 0 || !utf8.ValidString(val):
 			newContVal, err = strconv.Unquote("\"" + strings.ReplaceAll(val, "\"", "\\x22") + "\"")
+		default:
+			// Conversion of a borrowed one-byte slice can return a shared string.
+			if fromBytes && (usesOwnedBody || len(val) != 1) {
+				return val
+			}
+			return strings.Clone(val)
 		}
 	default:
 		newContVal = val
 	}
 	if err != nil {
+		// The logger can retain its arguments while the body field still holds the buffer.
+		if usesOwnedBody {
+			val = strings.Clone(val)
+		}
 		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.ProcessorStringReplaceAlarm, "error", err,
 			"method", p.Method, "source_key", p.SourceKey, "content", val)
 		newContVal = val
@@ -148,7 +139,7 @@ func (p *ProcessorStringReplace) replaceValue(val string) string {
 	return newContVal
 }
 
-// Process implements the v2 ProcessorV2 interface: it replaces the SourceKey
+// Process implements the Processor interface: it replaces the SourceKey
 // value of each Log event (writing to DestKey when set, otherwise in place);
 // Metric/Span events pass through unchanged.
 func (p *ProcessorStringReplace) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
@@ -157,11 +148,30 @@ func (p *ProcessorStringReplace) Process(in *models.PipelineGroupEvents, context
 
 func (p *ProcessorStringReplace) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
-	if !contents.Contains(p.SourceKey) {
+	var value any
+	var found, owned, ordered bool
+	if p.SourceKey == models.BodyKey && (p.DestKey == "" || p.DestKey == p.SourceKey) {
+		value, found, owned, ordered = models.LookupOrderedLogContentForReplacement(contents, p.SourceKey)
+	}
+	if !ordered {
+		if !contents.Contains(p.SourceKey) {
+			return
+		}
+		value = contents.Get(p.SourceKey)
+	} else if !found {
 		return
 	}
-	newContVal := p.replaceValue(pipeline.GetStringValue(contents.Get(p.SourceKey)))
-	if len(p.DestKey) > 0 {
+
+	body, isBytes := value.([]byte)
+	usesOwnedBody := owned && isBytes && len(body) != 0
+	var text string
+	if usesOwnedBody {
+		text = util.ZeroCopyBytesToString(body)
+	} else {
+		text = pipeline.GetStringValue(value)
+	}
+	newContVal := p.replaceValue(text, usesOwnedBody, isBytes)
+	if p.DestKey != "" {
 		contents.Add(p.DestKey, newContVal)
 	} else {
 		contents.Add(p.SourceKey, newContVal)

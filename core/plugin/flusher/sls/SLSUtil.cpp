@@ -252,12 +252,18 @@ string GetUrlSignature(const string& httpMethod,
                        const map<string, string>& parameterList,
                        const string& content,
                        const string& signKey) {
-    string contentMd5;
+    return GetUrlSignatureWithContentMD5(
+        httpMethod, operationType, httpHeader, parameterList, content.empty() ? string{} : CalcMD5(content), signKey);
+}
+
+string GetUrlSignatureWithContentMD5(const string& httpMethod,
+                                     const string& operationType,
+                                     map<string, string>& httpHeader,
+                                     const map<string, string>& parameterList,
+                                     string_view contentMd5,
+                                     const string& signKey) {
     string signature;
     string osstream;
-    if (!content.empty()) {
-        contentMd5 = CalcMD5(content);
-    }
     string contentType;
     map<string, string>::iterator iter = httpHeader.find(CONTENT_TYPE);
     if (iter != httpHeader.end()) {

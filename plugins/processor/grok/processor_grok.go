@@ -30,8 +30,8 @@ import (
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 const (
@@ -53,10 +53,11 @@ type ProcessorGrok struct {
 	TimeoutError        bool              // Whether to report an error if the match timeout, default is false
 
 	context           pipeline.Context
-	originalPatterns  map[string]string // The initial form of all imported grok patterns, e.g. {"SYSLOGPROG":`%{PROG:program}(?:\[%{POSINT:pid:int}\])?`},
-	processedPatterns map[string]string // The parsed grok patterns in regular expression, e.g. {"SYSLOGPROG":{`(?P<program>[\x21-\x5a\x5c\x5e-\x7e]+)(?:\[(?P<pid>\b(?:[1-9][0-9]*)\b)\])?`,{"pid":"int"}}
-	compiledPatterns  []*regexp2.Regexp // The compiled regexp object of the patterns in Match
-	aliases           map[string]string // Correspondence between alias and original name, e.g. {"pid":"POSINT", "program":"PROG"}
+	originalPatterns  map[string]string   // The initial form of all imported grok patterns, e.g. {"SYSLOGPROG":`%{PROG:program}(?:\[%{POSINT:pid:int}\])?`},
+	processedPatterns map[string]string   // The parsed grok patterns in regular expression, e.g. {"SYSLOGPROG":{`(?P<program>[\x21-\x5a\x5c\x5e-\x7e]+)(?:\[(?P<pid>\b(?:[1-9][0-9]*)\b)\])?`,{"pid":"int"}}
+	compiledPatterns  []*regexp2.Regexp   // The compiled regexp object of the patterns in Match
+	asciiPatterns     []*asciiGrokPattern // Equivalent anchored patterns indexed by compiledPatterns
+	aliases           map[string]string   // Correspondence between alias and original name, e.g. {"pid":"POSINT", "program":"PROG"}
 }
 
 // Init called for init some system resources, like socket, mutex...
@@ -106,68 +107,38 @@ func (*ProcessorGrok) Description() string {
 	return "grok processor for logtail"
 }
 
-func (p *ProcessorGrok) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		p.processLog(log)
-	}
-	return logArray
-}
-
-func (p *ProcessorGrok) processLog(log *protocol.Log) {
-	findKey := false
-	for i, cont := range log.Contents {
-		if len(p.SourceKey) == 0 || p.SourceKey == cont.Key {
-			findKey = true
-			parseResult := p.processGrok(log, &cont.Value)
-
-			// no match error
-			if parseResult == matchFail && p.NoMatchError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GrokFindAlarm, "error", "all match fail",
-					"source_key", p.SourceKey, "content", cont.Value)
-			}
-
-			// tome out error
-			if parseResult == matchTimeOut && p.TimeoutError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GrokFindAlarm, "error", "match time out",
-					"source_key", p.SourceKey, "content", cont.Value)
-			}
-
-			// keep source
-			if (parseResult == matchSuccess && !p.KeepSource) || (parseResult != matchSuccess && !p.IgnoreParseFailure) {
-				log.Contents = append(log.Contents[:i], log.Contents[i+1:]...)
-			}
-		}
-	}
-
-	// no key err
-	if !findKey && p.NoKeyError {
-		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GrokFindAlarm, "error", "anchor cannot find key",
-			"source_key", p.SourceKey)
-	}
-}
-
-func (p *ProcessorGrok) processGrok(log *protocol.Log, val *string) MatchResult {
-	names, captures, result := p.matchGrok(*val)
-	if result == matchSuccess {
-		for i := 0; i < len(captures); i++ {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: names[i], Value: captures[i]})
-		}
-	}
-	return result
-}
-
-// matchGrok tries the configured patterns in order against val and, on the
-// first pattern that matches, returns the extracted field names and captures
-// plus matchSuccess; it returns matchTimeOut on timeout/regex error and
-// matchFail when nothing matches. This is the shared match logic reused by both
-// the v1 (ProcessLogs) and v2 (Process) code paths so their semantics stay
-// identical.
+// matchGrok matches the input against the compiled patterns and returns the named captures.
 func (p *ProcessorGrok) matchGrok(val string) ([]string, []string, MatchResult) {
+	return p.matchGrokWithCaptures(val, nil)
+}
+
+func (p *ProcessorGrok) matchGrokWithCaptures(val string, captureBuffer []string) ([]string, []string, MatchResult) {
 	deadline := time.Now().Add(time.Duration(p.TimeoutMilliSeconds) * time.Millisecond)
 
-	for _, gr := range p.compiledPatterns {
+	asciiChecked, asciiInput := false, false
+	for i, gr := range p.compiledPatterns {
 		if time.Now().After(deadline) {
 			return nil, nil, matchTimeOut
+		}
+		if (!asciiChecked || asciiInput) && len(val) <= maxGrokASCIIBytes && i < len(p.asciiPatterns) &&
+			p.TimeoutMilliSeconds == defaultRegexTimeoutMs && gr.MatchTimeout == defaultRegexTimeoutMs*time.Millisecond {
+			if fast := p.asciiPatterns[i]; fast != nil && fast.source == gr.String() {
+				captures, result := fast.match(val, deadline, captureBuffer)
+				if result == matchSuccess {
+					return fast.names, captures, result
+				}
+				if result == matchTimeOut {
+					return nil, nil, result
+				}
+				// A scanner match has already checked every byte. A failure
+				// still needs regexp2 for Unicode and line boundaries.
+				if !asciiChecked {
+					asciiChecked, asciiInput = true, isBoundedGrokASCII(val)
+				}
+				if asciiInput {
+					continue
+				}
+			}
 		}
 		m, err := gr.FindStringMatch(val)
 		if err != nil {
@@ -182,11 +153,14 @@ func (p *ProcessorGrok) matchGrok(val string) ([]string, []string, MatchResult) 
 			}
 			gps := m.Groups()
 			for i := range gps {
-				_, err = strconv.ParseInt(gps[i].Name, 10, 32)
-				if err != nil && gps[i].Capture.String() != "" {
-					name := p.nameToAlias(gps[i].Name)
-					names = append(names, name)
-					captures = append(captures, gps[i].Capture.String())
+				group := &gps[i]
+				if _, parseErr := strconv.ParseInt(group.Name, 10, 32); parseErr == nil {
+					continue
+				}
+				capture := group.String()
+				if capture != "" {
+					names = append(names, p.nameToAlias(group.Name))
+					captures = append(captures, capture)
 				}
 			}
 			m, err = gr.FindNextMatch(m)
@@ -343,6 +317,7 @@ func (p *ProcessorGrok) nameToAlias(name string) string {
 // compile all patterns in match
 func (p *ProcessorGrok) compileMatchs() error {
 	p.compiledPatterns = []*regexp2.Regexp{}
+	p.asciiPatterns = nil
 	for _, pattern := range p.Match {
 		newPattern, err := p.denormalizePattern(pattern)
 		if err != nil {
@@ -363,6 +338,19 @@ func (p *ProcessorGrok) compileMatchs() error {
 		gr.MatchTimeout = time.Millisecond * time.Duration(p.TimeoutMilliSeconds)
 
 		p.compiledPatterns = append(p.compiledPatterns, gr)
+		var fast *asciiGrokPattern
+		if p.TimeoutMilliSeconds == defaultRegexTimeoutMs {
+			fast = compileASCIIGrok(gr)
+		}
+		p.asciiPatterns = append(p.asciiPatterns, fast)
+	}
+	// Later expressions can update an alias that earlier expressions use.
+	for _, fast := range p.asciiPatterns {
+		if fast != nil {
+			for i, name := range fast.names {
+				fast.names[i] = p.nameToAlias(name)
+			}
+		}
 	}
 	return nil
 }
@@ -457,11 +445,7 @@ func sortGraph(g graph) ([]string, []string) {
 	return order, nil
 }
 
-// Process implements the v2 ProcessorV2 interface: it matches the SourceKey
-// value of each Log event against the configured grok patterns and writes the
-// extracted fields into the log, faithfully reproducing the v1 transform
-// (KeepSource / IgnoreParseFailure / NoKeyError / NoMatchError / TimeoutError).
-// Metric and Span events pass through unchanged.
+// Process extracts named Grok captures from logs. Other event types pass through.
 func (p *ProcessorGrok) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
 	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
 }
@@ -469,7 +453,7 @@ func (p *ProcessorGrok) Process(in *models.PipelineGroupEvents, context pipeline
 func (p *ProcessorGrok) processLogEvent(log *models.Log) {
 	contents := log.GetIndices()
 
-	// v1 parses the field named by SourceKey, or every field when SourceKey is
+	// Parse the field named by SourceKey, or every field when SourceKey is
 	// not configured. Snapshot the keys first so we do not mutate the map while
 	// iterating it.
 	var keys []string
@@ -484,17 +468,36 @@ func (p *ProcessorGrok) processLogEvent(log *models.Log) {
 	findKey := false
 	for _, key := range keys {
 		findKey = true
-		val := pipeline.GetStringValue(contents.Get(key))
-		names, captures, parseResult := p.matchGrok(val)
+		raw, _, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, key)
+		if !ordered {
+			raw = contents.Get(key)
+		}
+		body, byteBacked := raw.([]byte)
+		borrowed := owned && byteBacked
+		var val string
+		if borrowed {
+			// The matcher reads the body synchronously and owns its captures.
+			val = util.ZeroCopyBytesToString(body)
+		} else {
+			val = pipeline.GetStringValue(raw)
+		}
+		var captureBuffer [8]string
+		names, captures, parseResult := p.matchGrokWithCaptures(val, captureBuffer[:0])
 
 		// no match error
 		if parseResult == matchFail && p.NoMatchError {
+			if borrowed {
+				val = string(body)
+			}
 			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GrokFindAlarm, "error", "all match fail",
 				"source_key", p.SourceKey, "content", val)
 		}
 
 		// time out error
 		if parseResult == matchTimeOut && p.TimeoutError {
+			if borrowed {
+				val = string(body)
+			}
 			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GrokFindAlarm, "error", "match time out",
 				"source_key", p.SourceKey, "content", val)
 		}
