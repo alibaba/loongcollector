@@ -43,6 +43,7 @@ class PipelineUnittest : public ::testing::Test {
 public:
     void OnSuccessfulInit() const;
     void OnFailedInit() const;
+    void TestDefaultLogTopicInGoPipeline() const;
     void OnInitVariousTopology() const;
     void TestProcessQueue() const;
     void RejectMixedInputQueuesBeforeFlusherInit() const;
@@ -340,6 +341,45 @@ void PipelineUnittest::OnSuccessfulInit() const {
     APSARA_TEST_EQUAL(1U, pipeline->mRouter.mConditions.size());
     APSARA_TEST_EQUAL(1U, pipeline->mRouter.mAlwaysMatchedFlusherIdx.size());
     APSARA_TEST_EQUAL(0, pipeline->mInProcessCnt.load());
+}
+
+void PipelineUnittest::TestDefaultLogTopicInGoPipeline() const {
+    // File input followed by a Go processor is a supported collection path.
+    // Check the topic configuration passed across the language boundary.
+    struct TopicCase {
+        const char* type;
+        const char* format;
+        const char* expected;
+    };
+    const TopicCase cases[] = {
+        {"custom", "fixed-topic", "fixed-topic"},
+        {"machine_group_topic", "group-topic", "group-topic"},
+        {"custom", "", ""},
+        {"filepath", "(.+)", ""},
+        {"none", "", ""},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.type);
+        auto detail = make_unique<Json::Value>(Json::objectValue);
+        (*detail)["global"]["TopicType"] = c.type;
+        (*detail)["global"]["TopicFormat"] = c.format;
+        (*detail)["inputs"][0]["Type"] = "input_file";
+        (*detail)["inputs"][0]["FilePaths"][0] = "/home/test.log";
+        (*detail)["processors"][0]["Type"] = "processor_add_fields";
+        (*detail)["processors"][0]["Fields"]["env"] = "test";
+        auto& flusher = (*detail)["flushers"][0];
+        flusher["Type"] = "flusher_sls";
+        flusher["Project"] = "test_project";
+        flusher["Logstore"] = "test_logstore";
+        flusher["Region"] = "test_region";
+        flusher["Endpoint"] = "test_endpoint";
+        CollectionConfig config(configName, std::move(detail), filepath);
+        APSARA_TEST_TRUE_FATAL(config.Parse());
+        CollectionPipeline pipeline;
+        APSARA_TEST_TRUE_FATAL(pipeline.Init(std::move(config)));
+        const auto& global = pipeline.mGoPipelineWithoutInput["global"];
+        APSARA_TEST_EQUAL(string(c.expected), global.get("DefaultLogTopic", "").asString());
+    }
 }
 
 void PipelineUnittest::OnFailedInit() const {
@@ -3161,6 +3201,7 @@ void PipelineUnittest::TestMultiFlusherAndRouter() const {
 
 UNIT_TEST_CASE(PipelineUnittest, OnSuccessfulInit)
 UNIT_TEST_CASE(PipelineUnittest, OnFailedInit)
+UNIT_TEST_CASE(PipelineUnittest, TestDefaultLogTopicInGoPipeline)
 UNIT_TEST_CASE(PipelineUnittest, TestProcessQueue)
 UNIT_TEST_CASE(PipelineUnittest, RejectMixedInputQueuesBeforeFlusherInit)
 UNIT_TEST_CASE(PipelineUnittest, OnInitVariousTopology)

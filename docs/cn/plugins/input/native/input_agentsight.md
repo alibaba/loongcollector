@@ -36,6 +36,18 @@ dev
 |  ProbeConfig.MessageDeltaOnly  |  bool  |  否  |  `true`  |  为 `true` 时**不**输出全量 `gen_ai.input.messages`；仍输出 `gen_ai.input.messages_delta`、`gen_ai.system_instructions_hash` / `gen_ai.tool.definitions_hash`（非空时），以及 hash 相对上一轮变化时的 `gen_ai.system_instructions` / `gen_ai.tool.definitions`。为 `false` 时**每次**输出非空的全量 `gen_ai.input.messages`。**不影响** `gen_ai.output.messages`；`messages_delta` 及 session 状态维护**不受**本开关影响。  |
 |  ProbeConfig.RawHttpsFallback  |  bool  |  否  |  `false`  |  为 `true` 时，**无法解析为 LLM 语义**的流量（未知 API path、非标准 body）不再被丢弃，而是以原始 HTTP 形式上报（`event.name=http.request` / `http.response`，见下文）。需要 `libagentsight >= 0.9.0`；旧版动态库上该开关无效（日志告警后自动降级为关闭）。**默认关闭**：原始 body 未做任何脱敏。  |
 
+### SLS 日志主题
+
+要为此配置采集的 LLM 日志和原始 HTTP 日志设置同一个 Topic，在与 `inputs` 同级的 `global` 中填写主题名：
+
+```yaml
+global:
+  TopicType: custom
+  TopicFormat: agentsight-prod
+```
+
+配置生效后，在目标 Logstore 中查询 `__topic__: "agentsight-prod"` 即可查看新采集的日志。
+
 ### 容器元信息标签（自动附加）
 
 当采集器运行在**容器化部署**（K8s DaemonSet、或挂载了 `/:/logtail_host` 的 docker 容器；判定依据为 `/logtail_host` 路径存在）时，本插件会自动把事件所属容器的元信息以**组级 Tag** 形式附加到每条事件组上——与 `input_file` / `input_container_stdio` 的容器元信息透传**同一渠道、同一套键名**，下游可用相同的键跨插件聚合。无需任何配置开关。
