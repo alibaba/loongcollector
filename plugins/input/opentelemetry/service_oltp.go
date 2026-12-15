@@ -371,9 +371,10 @@ func handleUnmatchedMethod(resp http.ResponseWriter) {
 
 func writeResponse(w http.ResponseWriter, contentType string, statusCode int, msg []byte) {
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(statusCode)
 	// Nothing we can do with the error if we cannot write to the response.
-	_, _ = w.Write(msg)
+	_, _ = w.Write(msg) // #nosec G705 -- Serialized OTLP protobuf, JSON or a fixed plain-text error.
 }
 
 type Protocals struct {

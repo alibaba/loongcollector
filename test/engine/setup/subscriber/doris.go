@@ -32,7 +32,7 @@ import (
 )
 
 const dorisName = "doris"
-const dorisQuerySQL = "select time, `__name__`, `__value__`, `__labels__` from `%s`.`%s` where time > %v order by time limit 100"
+const dorisQuerySQL = "select time, `__name__`, `__value__`, `__labels__` from `%s`.`%s` where time > ? order by time limit 100"
 
 type DorisSubscriber struct {
 	Address     string `mapstructure:"address" comment:"the doris FE address (format: http://host:port)"`
@@ -120,13 +120,16 @@ func (d *DorisSubscriber) queryRecords() (batch *Batch, err error) {
 		Records: []*Record{},
 	}
 
-	query := fmt.Sprintf(dorisQuerySQL, d.Database, d.Table, d.lastTimestamp)
+	// SQL placeholders cannot represent identifiers. Escape embedded backticks.
+	database := strings.ReplaceAll(d.Database, "`", "``")
+	table := strings.ReplaceAll(d.Table, "`", "``")
+	query := fmt.Sprintf(dorisQuerySQL, database, table) // #nosec G201 -- Only escaped identifiers are interpolated.
 	logger.Debugf(context.Background(), "doris subscriber query: %s", query)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	rows, err := d.client.QueryContext(ctx, query)
+	rows, err := d.client.QueryContext(ctx, query, d.lastTimestamp)
 	if err != nil {
 		logger.Warningf(context.Background(), selfmonitor.DorisSubscriberAlarm, "failed to query doris, query: %s, err: %s", query, err)
 		return

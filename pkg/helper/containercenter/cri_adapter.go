@@ -523,6 +523,9 @@ func (cw *CRIRuntimeWrapper) lookupRootfsCache(containerID string) (string, bool
 func (cw *CRIRuntimeWrapper) lookupContainerRootfsAbsDir(info container.InspectResponse) string {
 	// For cri-runtime
 	containerID := info.ID
+	if containerID == "" || containerID == "." || containerID == ".." || strings.Contains(containerID, "/") {
+		return ""
+	}
 	if dir, ok := cw.lookupRootfsCache(containerID); ok {
 		return dir
 	}
@@ -567,8 +570,8 @@ func (cw *CRIRuntimeWrapper) lookupContainerRootfsAbsDir(info container.InspectR
 		for _, c := range cDirs {
 			for _, d := range dDirs {
 				for _, b := range bDirs {
-					dir := path.Join(a, b, c, info.ID, d)
-					if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+					dir := path.Join(a, b, c, containerID, d)
+					if fi, err := os.Stat(dir); err == nil && fi.IsDir() { // #nosec G703 -- Trusted state roots, validated single-component ID.
 						cw.rootfsLock.Lock()
 						cw.rootfsCache[containerID] = dir
 						cw.rootfsLock.Unlock()

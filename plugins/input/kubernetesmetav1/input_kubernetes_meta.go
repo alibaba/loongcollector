@@ -86,11 +86,12 @@ func (in *InputKubernetesMeta) Init(context pipeline.Context) (int, error) {
 	// When kubeConfigPath is empty, cluster config would be read.
 	if in.KubeConfigPath != "" {
 		if _, err := os.Stat(in.KubeConfigPath); err != nil {
-			path := filepath.Join(os.Getenv("HOME"), ".kube", "config")
-			if _, err := os.Stat(path); err != nil {
-				in.KubeConfigPath = ""
-			} else {
-				in.KubeConfigPath = path
+			in.KubeConfigPath = ""
+			if home, err := os.UserHomeDir(); err == nil {
+				path := filepath.Join(home, ".kube", "config")
+				if _, err := os.Stat(path); err == nil {
+					in.KubeConfigPath = path
+				}
 			}
 		}
 	}

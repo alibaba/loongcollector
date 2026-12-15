@@ -86,7 +86,7 @@ func generatePluginDoc(fileName, pluginType string, doc Doc) {
 func extractDocConfig(doc Doc) (configs []*FieldConfig) {
 	rt := reflect.TypeOf(doc)
 	val := reflect.ValueOf(doc)
-	if rt.Kind() == reflect.Ptr {
+	if rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
 		val = val.Elem()
 	}
