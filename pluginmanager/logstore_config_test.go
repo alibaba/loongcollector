@@ -453,6 +453,33 @@ func TestUnknownInputFailsConfiguration(t *testing.T) {
 	}
 }
 
+func TestUnloadPartiallyLoadedConfig(t *testing.T) {
+	savedWith, savedWithout := ToStartPipelineConfigWithInput, ToStartPipelineConfigWithoutInput
+	t.Cleanup(func() {
+		ToStartPipelineConfigWithInput, ToStartPipelineConfigWithoutInput = savedWith, savedWithout
+	})
+	ToStartPipelineConfigWithInput, ToStartPipelineConfigWithoutInput = nil, nil
+
+	// LoadGoPipelines stages /2 first and rolls it back if /1 fails to load.
+	require.NoError(t, LoadLogstoreConfig("project", "store", "rollback/2", 0,
+		`{"flushers":[{"type":"flusher_stdout"}]}`))
+	require.Error(t, LoadLogstoreConfig("project", "store", "rollback/1", 0,
+		`{"inputs":[{"type":"input_not_registered"}]}`))
+	require.Nil(t, ToStartPipelineConfigWithInput)
+	require.NotNil(t, ToStartPipelineConfigWithoutInput)
+	require.NoError(t, UnloadPartiallyLoadedConfig("rollback/2"))
+	require.Nil(t, ToStartPipelineConfigWithoutInput)
+	require.Error(t, UnloadPartiallyLoadedConfig("rollback/2"))
+
+	// An unmatched unload must leave the other pending pipeline intact.
+	withInput := &LogstoreConfig{ConfigNameWithSuffix: "rollback/1"}
+	ToStartPipelineConfigWithInput = withInput
+	require.Error(t, UnloadPartiallyLoadedConfig("rollback/2"))
+	require.Same(t, withInput, ToStartPipelineConfigWithInput)
+	require.NoError(t, UnloadPartiallyLoadedConfig("rollback/1"))
+	require.Nil(t, ToStartPipelineConfigWithInput)
+}
+
 func TestLogstoreConfig_ProcessPipelineEventGroup_Topic(t *testing.T) {
 	tests := []struct {
 		name string
