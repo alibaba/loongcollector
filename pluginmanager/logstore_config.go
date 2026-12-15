@@ -530,11 +530,11 @@ func LoadLogstoreConfig(project string, logstore string, configName string, logs
 
 func UnloadPartiallyLoadedConfig(configName string) error {
 	logger.Info(context.Background(), "unload config", configName)
-	if ToStartPipelineConfigWithInput.ConfigNameWithSuffix == configName {
+	if ToStartPipelineConfigWithInput != nil && ToStartPipelineConfigWithInput.ConfigNameWithSuffix == configName {
 		ToStartPipelineConfigWithInput = nil
 		return nil
 	}
-	if ToStartPipelineConfigWithoutInput.ConfigNameWithSuffix == configName {
+	if ToStartPipelineConfigWithoutInput != nil && ToStartPipelineConfigWithoutInput.ConfigNameWithSuffix == configName {
 		ToStartPipelineConfigWithoutInput = nil
 		return nil
 	}
