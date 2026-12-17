@@ -29,7 +29,7 @@
 |  IgnoringStderr  |  bool  |  否  |  false  |  是否忽略标准出错信息stderr。 |
 |  IgnoreParseWarning  |  bool  |  否  |  false  |  解析容器日志时，是否忽略解析告警。  |
 |  KeepingSourceWhenParseFail  |  bool  |  否  |  true  |  当解析失败时是否保留原始内容。  |
-|  TailSizeKB  |  uint  |  否  |  1024（Linux）  |  首次从文件末尾回读的窗口大小，单位为 KiB。默认情况下，创建不超过 10 分钟的文件使用原配置与 20480 KiB（20 MiB）中的较大值。旧文件或无法获取创建时间时使用原配置。文件小于窗口时从头读取。  |
+|  TailSizeKB  |  uint  |  否  |  1024（Linux）  |  首次从文件末尾回读的窗口大小，单位为 KiB。创建不超过 10 分钟的文件默认取原配置和 20 MiB 中的较大值。若 ReadDelaySkipThresholdBytes 大于 0，先将 20 MiB 限制在该字节阈值内，再与原配置取较大值。旧文件或无法获取创建时间时使用原配置。文件小于窗口时从头读取。  |
 |  UseAutoFixedTailSize  |  bool  |  否  |  false  |  设为 true 时，首次尾读始终按 TailSizeKB 定位。若 TailSizeKB 为 0 且只希望从末尾读取后续追加内容，需将此项设为 true，否则新文件可能回读最多 20 MiB。此项不影响检查点续读或已有的从头读取逻辑。  |
 |  Multiline  |  object  |  否  |  空  |  多行聚合选项，详见表1。  |
 |  ContainerFilters  |  object  |  否  |  空  |  容器过滤选项。多个选项之间为“且”的关系，详见表2。  |

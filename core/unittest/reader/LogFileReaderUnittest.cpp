@@ -75,6 +75,7 @@ public:
         FileServer::GetInstance()->RemoveFileDiscoveryConfig("");
     }
     void TestFirstTailWindow();
+    void TestFirstTailWithSkipThreshold();
     void TestReadGBK();
     void TestReadUTF8();
     void TestSetExpectedFileSize();
@@ -97,6 +98,7 @@ protected:
 };
 
 UNIT_TEST_CASE(LogFileReaderUnittest, TestFirstTailWindow);
+UNIT_TEST_CASE(LogFileReaderUnittest, TestFirstTailWithSkipThreshold);
 UNIT_TEST_CASE(LogFileReaderUnittest, TestReadGBK);
 UNIT_TEST_CASE(LogFileReaderUnittest, TestReadUTF8);
 UNIT_TEST_CASE(LogFileReaderUnittest, TestSetExpectedFileSize);
@@ -158,6 +160,11 @@ void LogFileReaderUnittest::TestFirstTailWindow() {
     check(24 * 1024, false, 0, kSize - 24 * kMiB + 1);
     check(32 * 1024, false, 0, 0);
     check(40 * 1024, false, 0, 0);
+    readerOpts.mReadDelaySkipThresholdBytes = 24 * kMiB;
+    check(1024, false, 0, created > 0 ? kExpanded : kOriginal);
+    readerOpts.mReadDelaySkipThresholdBytes = 4 * kMiB;
+    check(0, true, 0, kSize);
+    readerOpts.mReadDelaySkipThresholdBytes = 0;
 
     op.Close();
     // The file fits in the expanded window, but not the original one.
@@ -173,6 +180,68 @@ void LogFileReaderUnittest::TestFirstTailWindow() {
     check(1024, true, 1, 11 * kMiB + 1);
     op.Close();
     EXPECT_EQ(-1, op.GetCreationTimeMs());
+    std::remove(path.c_str());
+}
+
+void LogFileReaderUnittest::TestFirstTailWithSkipThreshold() {
+    constexpr uint32_t kMiB = 1024 * 1024;
+    const std::string name = "first_tail_skip.log";
+    const std::string path = logPathDir + PATH_SEPARATOR + name;
+    {
+        // 20 MiB of complete 64-byte lines with a unique marker on the last line.
+        std::string block(kMiB, 'x');
+        for (size_t i = 63; i < block.size(); i += 64) {
+            block[i] = '\n';
+        }
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        for (int i = 0; i < 19; ++i) {
+            file << block;
+        }
+        block.replace(block.size() - 5, 4, "TAIL");
+        file << block;
+        ASSERT_TRUE(file.good());
+    }
+
+    LogFileReader::BUFFER_SIZE = 512 * 1024;
+    auto check = [&](uint32_t tailKB, uint32_t skipBytes, bool fixed, uint64_t expectedBytes) {
+        SCOPED_TRACE(testing::Message() << "TailSizeKB=" << tailKB << " skip=" << skipBytes << " fixed=" << fixed);
+        readerOpts.mTailSizeKB = tailKB;
+        readerOpts.mReadDelaySkipThresholdBytes = skipBytes;
+        readerOpts.mUseAutoFixedTailSize = fixed;
+        MultilineOptions multilineOpts;
+        LogFileReader reader(logPathDir,
+                             name,
+                             DevInode(),
+                             std::make_pair(&readerOpts, &ctx),
+                             std::make_pair(&multilineOpts, &ctx),
+                             std::make_pair(&fileTagOpts, &ctx));
+        reader.UpdateReaderManual();
+        const int64_t created = reader.mLogFileOp.GetCreationTimeMs();
+        const auto now = std::chrono::milliseconds(created > 0 ? created + 1 : 1700000000000LL);
+        ScopedClockOverride clock{std::chrono::system_clock::time_point(now)};
+        reader.InitReader(true, LogFileReader::BACKWARD_TO_FIXED_POS);
+        ASSERT_TRUE(reader.CheckFileSignatureAndOffset(true));
+
+        uint64_t bytesRead = 0;
+        bool sawTail = false;
+        bool more;
+        do {
+            LogBuffer buffer;
+            more = reader.ReadLog(buffer, nullptr);
+            bytesRead += buffer.readLength;
+            sawTail |= buffer.rawBuffer.find("TAIL") != StringView::npos;
+            ASSERT_TRUE(!more || buffer.readLength > 0);
+        } while (more);
+        EXPECT_TRUE(sawTail);
+        EXPECT_EQ(created > 0 ? expectedBytes : tailKB * 1024 - 64, bytesRead);
+    };
+
+    // A nonzero start on a line boundary advances past one line during alignment.
+    check(1024, 4 * kMiB, false, 4 * kMiB - 64);
+    check(1024, 4 * kMiB, true, kMiB - 64);
+    check(1024, 4 * kMiB + 1, false, 4 * kMiB);
+    check(4352, 4 * kMiB, false, 4352 * 1024 - 64); // Never shrink the configured window.
+    check(1024, 0, false, 20 * kMiB);
     std::remove(path.c_str());
 }
 
