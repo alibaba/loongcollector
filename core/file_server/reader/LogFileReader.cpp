@@ -792,16 +792,32 @@ bool LogFileReader::CheckForFirstOpen(FileReadPolicy policy) {
 }
 
 void LogFileReader::SetFilePosBackwardToFixedPos(LogFileOperator& op) {
-    int64_t endOffset = op.GetFileSize();
-    mLastFilePos = endOffset <= ((int64_t)mReaderConfig.first->mTailSizeKB * 1024)
-        ? 0
-        : (endOffset - ((int64_t)mReaderConfig.first->mTailSizeKB * 1024));
+    constexpr int64_t kNewFileWindow = 20 * 1024 * 1024;
+    constexpr int64_t kNewFileAgeMs = 10 * 60 * 1000;
+    const int64_t endOffset = op.GetFileSize();
+    const auto& options = *mReaderConfig.first;
+    int64_t window = static_cast<int64_t>(options.mTailSizeKB) * 1024;
+    // A larger initial backlog can trigger GetRawData's skip-to-EOF policy after the first chunk.
+    // Limit only the automatic expansion, never the configured tail.
+    const int64_t autoWindow = options.mReadDelaySkipThresholdBytes > 0
+        ? std::min<int64_t>(kNewFileWindow, options.mReadDelaySkipThresholdBytes)
+        : kNewFileWindow;
+    // Only query its birth time when a larger window could change the start position.
+    if (!options.mUseAutoFixedTailSize && window < autoWindow && endOffset > window) {
+        const int64_t now = GetCurrentTimeInMilliSeconds();
+        const int64_t created = op.GetCreationTimeMs();
+        if (created > 0 && created <= now && now - created <= kNewFileAgeMs) {
+            window = autoWindow;
+        }
+    }
+    mLastFilePos = endOffset <= window ? 0 : endOffset - window;
 
     // If data at the beginning of the file is skipped, send a warning and an alarm
     if (mLastFilePos > 0) {
         std::ostringstream oss;
-        oss << "File size " << (endOffset / 1024) << "KB > " << mReaderConfig.first->mTailSizeKB
-            << "KB when discovered, skipped " << mLastFilePos << " bytes from the beginning of file: " << mHostLogPath
+        oss << "File size " << endOffset << " bytes > " << window
+            << " bytes when discovered (TailSizeKB=" << options.mTailSizeKB << "), skipped " << mLastFilePos
+            << " bytes from the beginning of file: " << mHostLogPath
             << ", potential data loss may occur. Consider increasing TailSizeKB if complete file reading is required.";
         std::string warningMsg = oss.str();
 
