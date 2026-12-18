@@ -33,7 +33,7 @@ const (
 	template        = `
 services:
   loongcollectorC:
-    image: aliyun/loongcollector:3.4.1
+    image: aliyun/loongcollector:3.4.4
     hostname: loongcollector
     privileged: true
     pid: host

@@ -40,8 +40,10 @@ your changes, such as:
 
 See [changes/v3.4.1.md](changes/v3.4.1.md) for details.
 
+
+## [3.4.4] - 2026-12-18
+
+See [changes/v3.4.4.md](changes/v3.4.4.md) for details.
+
 ## [Unreleased]
-- [public] [both] [updated] Improve Go pipeline throughput and unify plugin event interfaces
-- [public] [both] [updated] Upgrade the Go toolchain to 1.26.12
-- [public] [both] [updated] Expand the initial read window for recently created files
-- [public] [both] [fixed] Handle pipeline load failures safely during rollback
+

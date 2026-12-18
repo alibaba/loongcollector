@@ -16,7 +16,7 @@
 
 MOD=${1:-mod}
 OUT_DIR=${3:-output}
-VERSION=${4:-3.4.1}
+VERSION=${4:-3.4.4}
 PLUGINS_CONFIG_FILE=${5:-${PLUGINS_CONFIG_FILE:-plugins.yml,external_plugins.yml}}
 GO_MOD_FILE=${6:-${GO_MOD_FILE:-go.mod}}
 LDFLAGS="${GO_LDFLAGS:-}"' -X "github.com/alibaba/ilogtail/pkg/config.BaseVersion='$VERSION'"'

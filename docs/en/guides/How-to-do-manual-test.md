@@ -11,5 +11,5 @@ replace its `libGoPluginBase.so` with the copy in `output/`, then restart the in
 
 ## Test in a container
 
-Run `make dist` and `make docker` to build an `aliyun/loongcollector:0.0.1` image from the
+Run `make dist` and `make docker` to build an `aliyun/loongcollector:3.4.4` image from the
 current sources. Run it with your test pipeline configuration or deploy it to your test environment.
