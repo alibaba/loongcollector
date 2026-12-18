@@ -35,7 +35,7 @@ func newTestDockerClientAdapter(t *testing.T, handler http.Handler) *dockerClien
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	client, err := docker.NewClientWithOpts(
+	client, err := docker.New(
 		docker.WithHost(server.URL),
 		docker.WithAPIVersion("1.54"),
 	)

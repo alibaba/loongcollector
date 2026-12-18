@@ -36,11 +36,16 @@
 #include "models/PipelineEventGroup.h"
 #include "plugin/flusher/sls/SLSClientManager.h"
 #include "protobuf/sls/sls_logs.pb.h"
+
 #ifdef __ENTERPRISE__
 #include "plugin/flusher/sls/EnterpriseSLSClientManager.h"
 #endif
 
 namespace logtail {
+
+namespace models {
+class PipelineEventGroup;
+}
 
 class FlusherSLS : public HttpFlusher {
 public:
@@ -77,8 +82,20 @@ public:
 
     CompressType GetCompressType() const { return mCompressor ? mCompressor->GetCompressType() : CompressType::NONE; }
 
-    // for use of Go pipeline and shennong
-    bool Send(std::string&& data, const std::string& shardHashKey, const std::string& logstore = "");
+    // Initialize the fixed container reporting endpoint without a native batcher.
+    bool InitForProfile(CollectionPipelineContext& context);
+
+    // Go batches are already formed. Preserve each call's routing overrides.
+    bool Send(const models::PipelineEventGroup& group,
+              const std::string& shardHashKey,
+              const std::string& logstore = "",
+              bool* exceedsSizeLimit = nullptr);
+
+    bool SendPBLogWire(const models::PipelineEventGroup& header,
+                       const SLSLogGroupWireView& wire,
+                       const std::string& shardHashKey,
+                       const std::string& logstore,
+                       bool* exceedsSizeLimit);
 
     const std::string& GetSubpath() const { return mSubpath; }
 
@@ -125,8 +142,17 @@ private:
     bool SerializeAndPush(BatchedEventsList&& groupList);
     bool SerializeAndPush(PipelineEventGroup&& g); // for exactly once only
     bool PushToQueue(QueueKey key, std::unique_ptr<SenderQueueItem>&& item, uint32_t retryTimes = 500);
-    std::string GetShardHashKey(const BatchedEvents& g) const;
-    void AddPackId(BatchedEvents& g) const;
+    bool compressEventGroup(std::string& data, std::string& compressedData);
+    // Send one serialized group through the same queue for native and Go inputs.
+    bool sendSerializedGroup(std::string&& data, const std::string& shardHashKey, const std::string& logstore);
+    bool sendPBLogs(const models::PipelineEventGroup& group,
+                    const std::string& shardHashKey,
+                    const std::string& logstore,
+                    const SLSLogGroupWireView* wire,
+                    bool* exceedsSizeLimit);
+    std::string GetShardHashKey(const GroupTags& tags) const;
+    SLSLogGroupOptions makeLogGroupOptions(StringView sourceId, const std::string& logstore, bool canSplit) const;
+    bool reportSerializationFailure(const std::string& errorMsg) const;
 
     std::unique_ptr<HttpSinkRequest> CreatePostLogStoreLogsRequest(const std::string& accessKeyId,
                                                                    const std::string& accessKeySecret,
@@ -155,7 +181,7 @@ private:
     std::string mWorkspace;
 
     Batcher<SLSEventBatchStatus> mBatcher;
-    std::unique_ptr<EventGroupSerializer> mGroupSerializer;
+    std::unique_ptr<SLSEventGroupSerializer> mGroupSerializer;
     std::unique_ptr<Serializer<std::vector<CompressedLogGroup>>> mGroupListSerializer;
 #ifdef __ENTERPRISE__
     // This may not be cached. However, this provides a simple way to control the lifetime of a CandidateDomainsInfo.

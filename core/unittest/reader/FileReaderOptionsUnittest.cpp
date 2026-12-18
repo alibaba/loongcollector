@@ -54,6 +54,7 @@ void FileReaderOptionsUnittest::OnSuccessfulInit() const {
     config.reset(new FileReaderOptions());
     APSARA_TEST_EQUAL(FileReaderOptions::Encoding::UTF8, config->mFileEncoding);
     APSARA_TEST_FALSE(config->mTailingAllMatchedFiles);
+    APSARA_TEST_FALSE(config->mUseAutoFixedTailSize);
     APSARA_TEST_EQUAL(static_cast<uint32_t>(INT32_FLAG(default_tail_limit_kb)), config->mTailSizeKB);
     APSARA_TEST_EQUAL(static_cast<uint32_t>(INT32_FLAG(default_reader_flush_timeout)), config->mFlushTimeoutSecs);
     APSARA_TEST_EQUAL(0U, config->mReadDelaySkipThresholdBytes);
@@ -67,6 +68,7 @@ void FileReaderOptionsUnittest::OnSuccessfulInit() const {
         {
             "FileEncoding": "utf8",
             "TailingAllMatchedFiles": true,
+            "UseAutoFixedTailSize": true,
             "TailSizeKB": 2048,
             "FlushTimeoutSecs": 2,
             "ReadDelaySkipThresholdBytes": 1000,
@@ -80,6 +82,7 @@ void FileReaderOptionsUnittest::OnSuccessfulInit() const {
     APSARA_TEST_TRUE(config->Init(configJson, ctx, pluginType));
     APSARA_TEST_EQUAL(FileReaderOptions::Encoding::UTF8, config->mFileEncoding);
     APSARA_TEST_TRUE(config->mTailingAllMatchedFiles);
+    APSARA_TEST_TRUE(config->mUseAutoFixedTailSize);
     APSARA_TEST_EQUAL(2048U, config->mTailSizeKB);
     APSARA_TEST_EQUAL(2U, config->mFlushTimeoutSecs);
     APSARA_TEST_EQUAL(1000U, config->mReadDelaySkipThresholdBytes);
@@ -87,11 +90,22 @@ void FileReaderOptionsUnittest::OnSuccessfulInit() const {
     APSARA_TEST_EQUAL(10U, config->mCloseUnusedReaderIntervalSec);
     APSARA_TEST_EQUAL(15U, config->mRotatorQueueSize);
 
+    // A zero window is still an explicit setting in either mode.
+    for (bool fixed : {false, true}) {
+        configJson["TailSizeKB"] = 0U;
+        configJson["UseAutoFixedTailSize"] = fixed;
+        config.reset(new FileReaderOptions());
+        APSARA_TEST_TRUE(config->Init(configJson, ctx, pluginType));
+        APSARA_TEST_EQUAL(0U, config->mTailSizeKB);
+        APSARA_TEST_EQUAL(fixed, config->mUseAutoFixedTailSize);
+    }
+
     // invalid optional param (except for FileEcoding)
     configStr = R"(
         {
             "FileEncoding": "gbk",
             "TailingAllMatchedFiles": "true",
+            "UseAutoFixedTailSize": "true",
             "TailSizeKB": "2048",
             "FlushTimeoutSecs": "2",
             "ReadDelaySkipThresholdBytes": "1000",
@@ -105,6 +119,7 @@ void FileReaderOptionsUnittest::OnSuccessfulInit() const {
     APSARA_TEST_TRUE(config->Init(configJson, ctx, pluginType));
     APSARA_TEST_EQUAL(FileReaderOptions::Encoding::GBK, config->mFileEncoding);
     APSARA_TEST_FALSE(config->mTailingAllMatchedFiles);
+    APSARA_TEST_FALSE(config->mUseAutoFixedTailSize);
     APSARA_TEST_EQUAL(static_cast<uint32_t>(INT32_FLAG(default_tail_limit_kb)), config->mTailSizeKB);
     APSARA_TEST_EQUAL(static_cast<uint32_t>(INT32_FLAG(default_reader_flush_timeout)), config->mFlushTimeoutSecs);
     APSARA_TEST_EQUAL(0U, config->mReadDelaySkipThresholdBytes);

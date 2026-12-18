@@ -21,8 +21,8 @@ import (
 	"os"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 )
 
 const pluginType = "processor_dict_map"
@@ -85,13 +85,6 @@ func (*ProcessorDictMap) Description() string {
 	return "dict map processor for logtail"
 }
 
-func (p *ProcessorDictMap) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		p.processLog(log)
-	}
-	return logArray
-}
-
 // read Csv File for map dict
 func (p *ProcessorDictMap) readCsvFile() error {
 	fs, err := os.Open(p.DictFilePath)
@@ -134,55 +127,32 @@ func (p *ProcessorDictMap) readCsvFile() error {
 	return nil
 }
 
-func (p *ProcessorDictMap) handleMode(log *protocol.Log, destKeyIdx int, fillIn string) {
-	switch p.Mode {
-	case "fill":
-		return
-	case "overwrite":
-		log.Contents[destKeyIdx].Value = fillIn
-		return
-	}
+// Process maps SourceKey through MapDict into DestKey on each log. Other events pass through.
+func (p *ProcessorDictMap) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
 }
 
-// map log contents into target value
-func (p *ProcessorDictMap) processLog(log *protocol.Log) {
-	hasSourceKey, hasDestKey := false, false
-	sourceKeyIdx, destKeyIdx := 0, 0
-	fillIn := ""
-	for idx := range log.Contents {
-		if !hasSourceKey && p.SourceKey == log.Contents[idx].Key {
-			hasSourceKey = true
-			sourceKeyIdx = idx
-			if value, exist := p.MapDict[log.Contents[sourceKeyIdx].Value]; exist {
-				fillIn = value
-				if !p.scanDestKey {
-					log.Contents[sourceKeyIdx].Value = fillIn
-					return
-				}
-			} else {
-				return
-			}
-		}
-		if p.scanDestKey && !hasDestKey && p.DestKey == log.Contents[idx].Key {
-			hasDestKey = true
-			destKeyIdx = idx
-		}
-		if hasSourceKey && hasDestKey {
-			p.handleMode(log, destKeyIdx, fillIn)
+func (p *ProcessorDictMap) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
+	if contents.Contains(p.SourceKey) {
+		value, exist := p.MapDict[pipeline.GetStringValue(contents.Get(p.SourceKey))]
+		if !exist {
 			return
 		}
-	}
-	if !hasSourceKey && p.HandleMissing {
-		if hasDestKey {
-			p.handleMode(log, destKeyIdx, p.Missing)
-		} else {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.DestKey, Value: p.Missing})
+		if !p.scanDestKey {
+			contents.Add(p.SourceKey, value)
+			return
+		}
+		// "fill" keeps an existing DestKey untouched; "overwrite" (and absent) writes.
+		if !contents.Contains(p.DestKey) || p.Mode == "overwrite" {
+			contents.Add(p.DestKey, value)
 		}
 		return
 	}
-	if p.scanDestKey && !hasDestKey {
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.DestKey, Value: fillIn})
-		return
+	if p.HandleMissing {
+		if !contents.Contains(p.DestKey) || p.Mode == "overwrite" {
+			contents.Add(p.DestKey, p.Missing)
+		}
 	}
 }
 

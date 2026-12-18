@@ -20,6 +20,14 @@ REM 2. Build iLogtail.
 REM 3. Build iLogtail plugin.
 REM 4. Make package.
 
+setlocal
+REM Use the preinstalled toolchain and fail early if the runner is out of date.
+set "GOTOOLCHAIN=local"
+for /f "delims=" %%s in ('go env GOSUMDB') do if /i "%%s"=="off" set "GOSUMDB=sum.golang.org"
+set "GO_BUILD_VERSION=go1.26.12"
+if not defined GOPROXY set "GOPROXY=https://goproxy.cn,direct"
+go version | findstr /L /C:"go version %GO_BUILD_VERSION% windows/amd64" || exit /b 1
+
 set LOONCOLLECTOR_VERSION=3.0.0
 if not "%1" == "" set LOONCOLLECTOR_VERSION=%1
 set CurrentPath=%~dp0
@@ -63,7 +71,6 @@ set DEVENV_BIN="C:\Program Files (x86)\Microsoft Visual Studio\2017\Community\Co
 set OUTPUT_DIR=%LOONGCOLLECTOR_SRC_PATH%\output
 set LOONCOLLECTOR_CORE_BUILD_PATH=%LOONGCOLLECTOR_SRC_PATH%\core\build
 
-go env -w GOPROXY="https://goproxy.cn,direct"
 set GOARCH=amd64
 set GOFLAGS=-buildvcs=false
 set CGO_ENABLED=1
@@ -115,6 +122,7 @@ del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_debug.go
 del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_windows.go
 del /f/s/q %LOONGCOLLECTOR_SRC_PATH%\plugins\all\all_linux.go
 go run -mod=mod %LOONGCOLLECTOR_SRC_UNIX_PATH%\tools\builder -root-dir=%LOONGCOLLECTOR_SRC_UNIX_PATH% -modfile="go.mod"
+if errorlevel 1 exit /b 1
 echo generating plugins finished successfully
 
 REM Build plugins (GoPluginBase.dll, GoPluginBase.h)
@@ -123,12 +131,23 @@ cd %LOONGCOLLECTOR_SRC_PATH%
 IF exist output ( rd /s /q output )
 mkdir output
 xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\go_pipeline\Release\GoPluginAdapter.dll %LOONGCOLLECTOR_SRC_PATH%\pkg\logtail\
-set LDFLAGS="-X "github.com/alibaba/ilogtail/pluginmanager.BaseVersion=%LOONCOLLECTOR_VERSION%""
-go build -mod=mod -buildmode=c-shared -ldflags=%LDFLAGS% -o output\GoPluginBase.dll %LOONGCOLLECTOR_SRC_UNIX_PATH%\plugin_main
+if errorlevel 1 exit /b 1
+REM Older MinGW linkers emit invalid PE sections for DWARF 5 (loader error 193).
+set "LDFLAGS=-w -X github.com/alibaba/ilogtail/pkg/config.BaseVersion=%LOONCOLLECTOR_VERSION%"
+go build -mod=mod -buildmode=c-shared -ldflags="%LDFLAGS%" -o output\GoPluginBase.dll %LOONGCOLLECTOR_SRC_UNIX_PATH%\plugin_main
 if not %ERRORLEVEL% == 0 (
     echo Build iLogtail plugin source failed.
     exit /b 1
 )
+set "PLUGIN_GO_VERSION="
+for /f "tokens=2" %%v in ('go version output\GoPluginBase.dll') do set "PLUGIN_GO_VERSION=%%v"
+echo GoPluginBase.dll toolchain: %PLUGIN_GO_VERSION%
+if not "%PLUGIN_GO_VERSION%"=="%GO_BUILD_VERSION%" (
+    echo Expected %GO_BUILD_VERSION%
+    exit /b 1
+)
+copy /Y "pkg\logtail\GoPluginAdapter.dll" "output\GoPluginAdapter.dll" || exit /b 1
+go run -mod=readonly ./tools/checkplugin output\GoPluginBase.dll || exit /b 1
 echo Build plugins success
 
 REM Record git hash
@@ -145,7 +164,6 @@ if "%BOOL_OPENSOURCE%"=="true" (
 
 :pkgOpenSource
 xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\Release\loongcollector.exe %OUTPUT_DIR%
-xcopy /Y %LOONCOLLECTOR_CORE_BUILD_PATH%\go_pipeline\Release\GoPluginAdapter.dll %OUTPUT_DIR%
 echo { >  %LOONGCOLLECTOR_SRC_PATH%\output\ilogtail_config.json & echo } >> %OUTPUT_DIR%\ilogtail_config.json
 
 :pkgEnterprise

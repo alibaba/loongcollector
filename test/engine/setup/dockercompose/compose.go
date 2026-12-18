@@ -41,13 +41,13 @@ services:
       - %s:/usr/local/loongcollector/conf/default_flusher.json
       - %s:/usr/local/loongcollector/conf/continuous_pipeline_config/local
       - %s:/usr/local/loongcollector/conf/onetime_pipeline_config/local
+      - %s:/usr/local/loongcollector/self_monitor
       - /:/logtail_host
       - /var/run/docker.sock:/var/run/docker.sock
       - /sys/:/sys/
     ports:
       - 18689:18689
     environment:
-      - LOGTAIL_FORCE_COLLECT_SELF_TELEMETRY=true
       - LOGTAIL_DEBUG_FLAG=true
       - LOGTAIL_AUTO_PROF=false
       - LOGTAIL_HTTP_LOAD_CONFIG=true
@@ -257,7 +257,11 @@ func (c *ComposeBooter) createComposeFile(ctx context.Context) error {
 // getLogtailpluginConfig find the docker compose configuration of the loongcollector.
 func (c *ComposeBooter) getLogtailpluginConfig() map[string]interface{} {
 	cfg := make(map[string]interface{})
-	str := fmt.Sprintf(template, config.FlusherFile, config.ConfigDir, config.OnetimeConfigDir)
+	selfMonitorDir := config.SelfMonitorDir
+	if selfMonitorDir == "" {
+		selfMonitorDir = config.LogDir + "_self_monitor"
+	}
+	str := fmt.Sprintf(template, config.FlusherFile, config.ConfigDir, config.OnetimeConfigDir, selfMonitorDir)
 	if err := yaml.Unmarshal([]byte(str), &cfg); err != nil {
 		panic(err)
 	}

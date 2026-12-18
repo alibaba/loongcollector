@@ -19,8 +19,8 @@ import (
 	"fmt"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 )
 
@@ -55,21 +55,23 @@ func (*ProcessorPackjson) Description() string {
 	return "packjson processor for logtail"
 }
 
-func (p *ProcessorPackjson) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		p.processLog(log)
-	}
-	return logArray
+// Process implements the Processor interface: it packs the SourceKeys of
+// each Log event into a single JSON DestKey field; Metric/Span events pass
+// through unchanged.
+func (p *ProcessorPackjson) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
 }
 
-func (p *ProcessorPackjson) processLog(log *protocol.Log) {
+func (p *ProcessorPackjson) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
 	packMap := make(map[string]string)
-	for idx := len(log.Contents) - 1; idx >= 0; idx-- {
-		if _, exists := p.keyDictionary[log.Contents[idx].Key]; exists {
-			packMap[log.Contents[idx].Key] = log.Contents[idx].Value
-			if !p.KeepSource {
-				log.Contents = append(log.Contents[:idx], log.Contents[idx+1:]...)
-			}
+	for _, key := range p.SourceKeys {
+		if !contents.Contains(key) {
+			continue
+		}
+		packMap[key] = pipeline.GetStringValue(contents.Get(key))
+		if !p.KeepSource {
+			contents.Delete(key)
 		}
 	}
 	if p.AlarmIfIncomplete && len(p.SourceKeys) != len(packMap) {
@@ -86,11 +88,7 @@ func (p *ProcessorPackjson) processLog(log *protocol.Log) {
 		logger.Warningf(p.context.GetRuntimeContext(), selfmonitor.PackJSONAlarm, "package json error %v packMap: %v", err, packMap)
 		return
 	}
-	newContent := &protocol.Log_Content{
-		Key:   p.DestKey,
-		Value: string(newValue),
-	}
-	log.Contents = append(log.Contents, newContent)
+	contents.Add(p.DestKey, string(newValue))
 }
 
 func init() {

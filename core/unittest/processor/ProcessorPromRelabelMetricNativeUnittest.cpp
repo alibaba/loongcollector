@@ -33,6 +33,8 @@ public:
     void TestProcess();
     void TestAddAutoMetrics();
     void TestHonorLabels();
+    void TestRenameMetricName();
+    void TestLabelDropPreservesMetricName();
 
     CollectionPipelineContext mContext;
 };
@@ -297,10 +299,150 @@ test_metric8{k1="v1", k3="v2", } 9.9410452992e+10 1715829785083
     APSARA_TEST_EQUAL("v2", eventGroup.GetEvents().at(7).Cast<MetricEvent>().GetTag(string("exported_k3")).to_string());
 }
 
+void ProcessorPromRelabelMetricNativeUnittest::TestRenameMetricName() {
+    Json::Value config;
+    ProcessorPromRelabelMetricNative processor;
+    processor.SetContext(mContext);
+
+    string configStr = R"JSON(
+        {
+            "job_name": "test_job",
+            "metric_relabel_configs": [
+                {
+                    "source_labels": ["tenant"],
+                    "target_label": "tenant_id",
+                    "regex": ".(.*)",
+                    "replacement": "$1",
+                    "action": "replace"
+                },
+                {
+                    "source_labels": ["__name__"],
+                    "regex": "koordlet_lrn_(.*)",
+                    "target_label": "__name__",
+                    "replacement": "${1}",
+                    "action": "replace"
+                },
+                {
+                    "source_labels": ["__name__"],
+                    "regex": "to_be_removed",
+                    "target_label": "__name__",
+                    "replacement": "",
+                    "action": "replace"
+                },
+                {
+                    "action": "labelkeep",
+                    "regex": "tenant_id"
+                },
+                {
+                    "action": "replace",
+                    "source_labels": ["__name__"],
+                    "target_label": "metric_name"
+                }
+            ]
+        }
+    )JSON";
+    string errorMsg;
+    APSARA_TEST_TRUE(ParseJsonTable(configStr, config, errorMsg));
+    APSARA_TEST_TRUE(processor.Init(config));
+
+    auto parser = TextParser();
+    string rawData = R"""(
+koordlet_lrn_cpu_usage{tenant="x123"} 1.0
+other_metric{tenant="x123"} 2.0
+to_be_removed{tenant="x123"} 3.0
+)""";
+    auto eventGroup = parser.Parse(rawData, 0, 0);
+    APSARA_TEST_EQUAL((size_t)3, eventGroup.GetEvents().size());
+    // the whole scrape arrives as one final group, so auto metrics are appended
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_TIMESTAMP_MILLISEC, ToString(1715829785083));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_SAMPLES_SCRAPED, ToString(3));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_DURATION, ToString(1.5));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_RESPONSE_SIZE, ToString(100));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_UP_STATE, ToString(true));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_STATE, string("OK"));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_ID, string("123"));
+    eventGroup.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_TOTAL, ToString(1));
+    processor.Process(eventGroup);
+
+    // Intentional difference from Prometheus: a sample whose __name__ is relabeled to empty is dropped alone.
+    // Prometheus fails the whole scrape (up=0), but streamed batches cannot be rolled back here.
+    const auto& events = eventGroup.GetEvents();
+    APSARA_TEST_TRUE(events.size() > 4);
+    const auto& renamed = events.at(0).Cast<MetricEvent>();
+    APSARA_TEST_EQUAL("cpu_usage", renamed.GetName().to_string());
+    APSARA_TEST_EQUAL("123", renamed.GetTag(string("tenant_id")).to_string());
+    APSARA_TEST_FALSE(renamed.HasTag("tenant"));
+    APSARA_TEST_EQUAL("cpu_usage", renamed.GetTag("metric_name").to_string());
+    APSARA_TEST_FALSE(renamed.HasTag(string(prometheus::NAME)));
+    const auto& untouched = events.at(1).Cast<MetricEvent>();
+    APSARA_TEST_EQUAL("other_metric", untouched.GetName().to_string());
+    APSARA_TEST_EQUAL("other_metric", untouched.GetTag("metric_name").to_string());
+    APSARA_TEST_FALSE(untouched.HasTag(string(prometheus::NAME)));
+    for (size_t i = 2; i < events.size(); ++i) {
+        APSARA_TEST_NOT_EQUAL("to_be_removed", events.at(i).Cast<MetricEvent>().GetName().to_string());
+        APSARA_TEST_TRUE(events.at(i).Cast<MetricEvent>().GetName().starts_with("scrape_")
+                         || events.at(i).Cast<MetricEvent>().GetName() == prometheus::UP);
+    }
+    const auto& scrapeState = events.at(events.size() - 2).Cast<MetricEvent>();
+    APSARA_TEST_EQUAL(prometheus::SCRAPE_STATE, scrapeState.GetName().to_string());
+    APSARA_TEST_EQUAL("OK", scrapeState.GetTag("status").to_string());
+    const auto& up = events.back().Cast<MetricEvent>();
+    APSARA_TEST_EQUAL(prometheus::UP, up.GetName().to_string());
+    APSARA_TEST_EQUAL(1, up.GetValue<UntypedSingleValue>()->mValue);
+}
+
+void ProcessorPromRelabelMetricNativeUnittest::TestLabelDropPreservesMetricName() {
+    Json::Value config;
+    string errorMsg;
+    const string configStr = R"JSON({
+        "job_name": "test_job",
+        "metric_relabel_configs": [
+            {"action": "replace", "source_labels": ["__name__"], "regex": "old_(.+)", "target_label": "__name__"},
+            {"action": "labeldrop", "regex": "__.*"},
+            {"action": "drop", "source_labels": ["__tmp_marker"], "regex": ".+"},
+            {"action": "replace", "source_labels": ["__name__"], "target_label": "metric_name"}
+        ]
+    })JSON";
+    ASSERT_TRUE(ParseJsonTable(configStr, config, errorMsg)) << errorMsg;
+    ProcessorPromRelabelMetricNative processor;
+    processor.SetContext(mContext);
+    ASSERT_TRUE(processor.Init(config));
+
+    TextParser parser;
+    const string rawData = R"(
+old_requests_total{job="api",__tmp_marker="remove"} 1
+queue_depth{job="api",__tmp_marker="remove"} 2
+)";
+    auto group = parser.Parse(rawData, 0, 0);
+    ASSERT_EQ(2U, group.GetEvents().size());
+    ASSERT_EQ("remove", group.GetEvents().front().Cast<MetricEvent>().GetTag("__tmp_marker").to_string());
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_SCRAPE_TIMESTAMP_MILLISEC, string("1715829785083"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_ID, string("123"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_STREAM_TOTAL, string("1"));
+    group.SetMetadata(EventGroupMetaKey::PROMETHEUS_UP_STATE, ToString(true));
+    processor.Process(group);
+
+    const auto& events = group.GetEvents();
+    ASSERT_GE(events.size(), 3U);
+    const auto& up = events.back().Cast<MetricEvent>();
+    ASSERT_EQ(prometheus::UP, up.GetName().to_string());
+    EXPECT_EQ(1, up.GetValue<UntypedSingleValue>()->mValue);
+    const vector<string> expectedNames{"requests_total", "queue_depth"};
+    for (size_t i = 0; i < expectedNames.size(); ++i) {
+        const auto& metric = events[i].Cast<MetricEvent>();
+        EXPECT_EQ(expectedNames[i], metric.GetName().to_string());
+        EXPECT_EQ(expectedNames[i], metric.GetTag("metric_name").to_string());
+        EXPECT_EQ("api", metric.GetTag("job").to_string());
+        EXPECT_FALSE(metric.HasTag(prometheus::NAME));
+    }
+}
+
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestInit)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestProcess)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestAddAutoMetrics)
 UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestHonorLabels)
+UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestRenameMetricName)
+UNIT_TEST_CASE(ProcessorPromRelabelMetricNativeUnittest, TestLabelDropPreservesMetricName)
 
 
 } // namespace logtail

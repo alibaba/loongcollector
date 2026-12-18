@@ -214,22 +214,16 @@ bool RelabelConfig::Process(Labels& l) const {
             });
             break;
         }
-        case Action::LABELDROP: {
-            vector<string> toDel;
-            l.Range([&](const string& key, const string& value) {
-                if (boost::regex_match(key, mRegex)) {
-                    toDel.push_back(key);
-                }
-            });
-            for (const auto& item : toDel) {
-                l.Del(item);
-            }
-            break;
-        }
+        case Action::LABELDROP:
         case Action::LABELKEEP: {
+            const bool dropMatching = mAction == Action::LABELDROP;
             vector<string> toDel;
-            l.Range([&](const string& key, const string& value) {
-                if (!boost::regex_match(key, mRegex)) {
+            l.Range([&](const string& key, const string&) {
+                // Keep the current metric name available to later rules and the outgoing sample.
+                if (key == prometheus::NAME && l.HasMetricEvent()) {
+                    return;
+                }
+                if (boost::regex_match(key, mRegex) == dropMatching) {
                     toDel.push_back(key);
                 }
             });
@@ -279,7 +273,19 @@ bool RelabelConfigList::Process(Labels& l) const {
 bool RelabelConfigList::Process(MetricEvent& event) const {
     Labels labels;
     labels.Reset(&event);
-    return Process(labels);
+    if (!Process(labels)) {
+        return false;
+    }
+    // relabel only mutates the __name__ tag, which is stripped later, so sync it back to the event name
+    auto name = event.GetTag(prometheus::NAME);
+    if (name.empty()) {
+        // Prometheus fails the whole scrape here; streamed batches cannot be rolled back, so drop only this sample
+        return false;
+    }
+    if (name != event.GetName()) {
+        event.SetName(name.to_string());
+    }
+    return true;
 }
 
 bool RelabelConfigList::Empty() const {

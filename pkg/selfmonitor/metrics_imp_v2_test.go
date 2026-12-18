@@ -18,15 +18,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/alibaba/ilogtail/pkg/protocol"
 )
 
 func TestStrMetricV2_Name(t *testing.T) {
 	type fields struct {
 		name   string
 		value  string
-		labels []*protocol.Log_Content
+		labels []LabelPair
 	}
 	tests := []struct {
 		name   string
@@ -46,7 +44,7 @@ func TestStrMetricV2_Name(t *testing.T) {
 			fields: fields{
 				name:  "field",
 				value: "v",
-				labels: []*protocol.Log_Content{
+				labels: []LabelPair{
 					{
 						Key:   "key",
 						Value: "value",
@@ -106,6 +104,16 @@ func TestStrMetricV2_Set(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMetricTypeReturnsActualKind(t *testing.T) {
+	assert.Equal(t, CumulativeCounterType, NewCumulativeCounterMetric("c").Type())
+	assert.Equal(t, CounterType, NewCounterMetric("c").Type())
+	assert.Equal(t, GaugeType, NewGaugeMetric("g").Type())
+	assert.Equal(t, AverageType, NewAverageMetric("a").Type())
+	assert.Equal(t, MaxType, NewMaxMetricVector("m", nil, nil).WithLabels().Type())
+	assert.Equal(t, LatencyType, NewLatencyMetric("l").Type())
+	assert.Equal(t, StringType, NewStringMetric("s").Type())
 }
 
 func TestDelta(t *testing.T) {

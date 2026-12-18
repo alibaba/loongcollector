@@ -32,19 +32,20 @@ import (
 	"github.com/alibaba/ilogtail/pkg/util"
 )
 
-func SendPb(configName string, logstore string, pbBuffer []byte, lines int) int {
-	rstVal := C.LogtailSendPb((*C.char)(util.StringPointer(configName)), C.int(len(configName)),
-		(*C.char)(util.StringPointer(logstore)), C.int(len(logstore)),
-		(*C.char)(unsafe.Pointer(&pbBuffer[0])), C.int(len(pbBuffer)),
-		C.int(lines))
-	return int(rstVal)
-}
+// SendPipelineEventGroupTooLarge means the native SLS serializer exceeded its
+// size limit and did not enqueue the batch. Callers may split it and retry.
+const SendPipelineEventGroupTooLarge = -3
 
-func SendPbV2(configName string, logstore string, pbBuffer []byte, lines int, hash string) int {
-	rstVal := C.LogtailSendPbV2((*C.char)(util.StringPointer(configName)), C.int(len(configName)),
+// SendPipelineEventGroup pushes a serialized PipelineEventGroup protobuf into
+// the C++ SLS flusher. Reject an empty buffer before crossing the cgo boundary.
+func SendPipelineEventGroup(configName string, logstore string, pbBuffer []byte, eventCount int, hash string) int {
+	if len(pbBuffer) == 0 {
+		return -1
+	}
+	rstVal := C.LogtailSendPipelineEventGroup((*C.char)(util.StringPointer(configName)), C.int(len(configName)),
 		(*C.char)(util.StringPointer(logstore)), C.int(len(logstore)),
 		(*C.char)(unsafe.Pointer(&pbBuffer[0])), C.int(len(pbBuffer)),
-		C.int(lines),
+		C.int(eventCount),
 		(*C.char)(util.StringPointer(hash)), C.int(len(hash)))
 	return int(rstVal)
 }

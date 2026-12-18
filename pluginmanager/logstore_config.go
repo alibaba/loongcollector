@@ -15,10 +15,10 @@
 package pluginmanager
 
 import (
-	"bytes"
 	"context"
 	"crypto/md5" //nolint:gosec
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -29,7 +29,6 @@ import (
 	"github.com/alibaba/ilogtail/pkg/logger"
 	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 	"github.com/alibaba/ilogtail/plugins/input"
 )
@@ -68,13 +67,6 @@ func checkMixProcessMode(pluginCfg map[string]interface{}) mixProcessMode {
 	}
 }
 
-type ConfigVersion string
-
-var (
-	v1 ConfigVersion = "v1"
-	v2 ConfigVersion = "v2"
-)
-
 type LogstoreConfig struct {
 	// common fields
 	ProjectName          string
@@ -87,7 +79,6 @@ type LogstoreConfig struct {
 	//   is offered in configuration.
 	GlobalConfig *config.GlobalConfig
 
-	Version      ConfigVersion
 	Context      pipeline.Context
 	PluginRunner PluginRunner
 	// private fields
@@ -102,10 +93,10 @@ type LogstoreConfig struct {
 
 // Start initializes plugin instances in config and starts them.
 // Procedures:
-//  1. Start flusher goroutine and push FlushOutLogGroups inherited from last config
-//     instance to LogGroupsChan, so that they can be flushed to flushers.
+//  1. Start flusher goroutine and push the unsent event store inherited from last config
+//     instance to the output queue, so that they can be flushed to flushers.
 //  2. Start aggregators, allocate new goroutine for each one.
-//  3. Start processor goroutine to process logs from LogsChan.
+//  3. Start processor goroutine to process logs from the input queue.
 //  4. Start inputs (including metrics and services), just like aggregator, each input
 //     has its own goroutine.
 func (lc *LogstoreConfig) Start() {
@@ -123,7 +114,7 @@ func (lc *LogstoreConfig) Start() {
 // 1. SetUrgent to all flushers to indicate them current state.
 // 2. Stop all input plugins, stop generating logs.
 // 3. Stop processor goroutine, pass all existing logs to aggregator.
-// 4. Stop all aggregator plugins, make all logs to LogGroups.
+// 4. Stop the aggregators and emit their pending event groups.
 // 5. Set stopping flag, stop flusher goroutine.
 // 6. If config will be removed and there are remaining data, try to flush once.
 // 7. Stop flusher plugins.
@@ -137,137 +128,18 @@ func (lc *LogstoreConfig) Stop(removedFlag bool) error {
 	return nil
 }
 
-const (
-	rawStringKey     = "content"
-	defaultTagPrefix = "__tag__:__prefix__"
-)
-
-var (
-	tagDelimiter = []byte("^^^")
-	tagSeparator = []byte("~=~")
-)
-
-// extractTags extracts tags from rawTags and append them into log.
-// Rule: k1~=~v1^^^k2~=~v2
-// rawTags
-func extractTags(rawTags []byte, log *protocol.Log) {
-	defaultPrefixIndex := 0
-	for len(rawTags) != 0 {
-		idx := bytes.Index(rawTags, tagDelimiter)
-		var part []byte
-		if idx < 0 {
-			part = rawTags
-			rawTags = rawTags[len(rawTags):]
-		} else {
-			part = rawTags[:idx]
-			rawTags = rawTags[idx+len(tagDelimiter):]
-		}
-		if len(part) > 0 {
-			pos := bytes.Index(part, tagSeparator)
-			if pos > 0 {
-				log.Contents = append(log.Contents, &protocol.Log_Content{
-					Key:   string(part[:pos]),
-					Value: string(part[pos+len(tagSeparator):]),
-				})
-			} else {
-				log.Contents = append(log.Contents, &protocol.Log_Content{
-					Key:   defaultTagPrefix + strconv.Itoa(defaultPrefixIndex),
-					Value: string(part),
-				})
-			}
-			defaultPrefixIndex++
-		}
-	}
-}
-
-// extractTagsToLogTags extracts tags from rawTags and append them into []*protocol.LogTag.
-// Rule: k1~=~v1^^^k2~=~v2
-// rawTags
-func extractTagsToLogTags(rawTags []byte) []*protocol.LogTag {
-	logTags := []*protocol.LogTag{}
-	defaultPrefixIndex := 0
-	for len(rawTags) != 0 {
-		idx := bytes.Index(rawTags, tagDelimiter)
-		var part []byte
-		if idx < 0 {
-			part = rawTags
-			rawTags = rawTags[len(rawTags):]
-		} else {
-			part = rawTags[:idx]
-			rawTags = rawTags[idx+len(tagDelimiter):]
-		}
-		if len(part) > 0 {
-			pos := bytes.Index(part, tagSeparator)
-			if pos > 0 {
-				logTags = append(logTags, &protocol.LogTag{
-					Key:   string(part[:pos]),
-					Value: string(part[pos+len(tagSeparator):]),
-				})
-			} else {
-				logTags = append(logTags, &protocol.LogTag{
-					Key:   defaultTagPrefix + strconv.Itoa(defaultPrefixIndex),
-					Value: string(part),
-				})
-			}
-			defaultPrefixIndex++
-		}
-	}
-	return logTags
-}
-
-// ProcessRawLogV2 ...
-// V1 -> V2: enable topic field, and use tags field to pass more tags.
-// unsafe parameter: rawLog,packID and tags
-// safe parameter:  topic
-func (lc *LogstoreConfig) ProcessRawLogV2(rawLog []byte, packID string, topic string, tags []byte) int {
-	log := &protocol.Log{
-		Contents: make([]*protocol.Log_Content, 0, 16),
-	}
-	log.Contents = append(log.Contents, &protocol.Log_Content{Key: rawStringKey, Value: string(rawLog)})
-	if len(topic) > 0 {
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: "__log_topic__", Value: topic})
-	}
-	// When UsingOldContentTag is set to false, the tag is now put into the context during cgo.
-	if !lc.GlobalConfig.UsingOldContentTag {
-		logTags := extractTagsToLogTags(tags)
-		lc.PluginRunner.ReceiveRawLog(&pipeline.LogWithContext{Log: log, Context: map[string]interface{}{"source": packID, "topic": topic, "tags": logTags}})
-	} else {
-		extractTags(tags, log)
-		lc.PluginRunner.ReceiveRawLog(&pipeline.LogWithContext{Log: log, Context: map[string]interface{}{"source": packID, "topic": topic}})
-	}
-	return 0
-}
+const ctxKeySource = "source"
 
 func (lc *LogstoreConfig) ProcessPipelineEventGroup(pbBytes []byte, packID string) int {
-	pbGroup := &protocol.PipelineEventGroup{}
-	if err := pbGroup.Unmarshal(pbBytes); err != nil {
-		logger.Error(lc.Context.GetRuntimeContext(), selfmonitor.WrongProtobufAlarm, "cannot process pipeline event group passed by core, err", err)
-		return -1
-	}
-	if runner, ok := lc.PluginRunner.(*pluginv2Runner); ok {
-		runner.ReceivePipelineEventGroup(pbGroup, map[string]interface{}{ctxKeySource: packID})
-		return 0
-	}
-	logGroup, discarded, err := helper.TransferPBToLogGroupForV1(pbGroup)
+	err := lc.PluginRunner.receivePipelineEventGroup(pbBytes, packID)
 	if err != nil {
-		logger.Error(lc.Context.GetRuntimeContext(), selfmonitor.WrongProtobufAlarm,
-			"cannot convert pipeline event group for v1 runner", err, "config", lc.ConfigName)
-		return -1
-	}
-	if discarded {
+		if errors.Is(err, helper.ErrInvalidPipelineEventGroupWire) {
+			logger.Error(lc.Context.GetRuntimeContext(), selfmonitor.WrongProtobufAlarm, "cannot process pipeline event group passed by core, err", err)
+			return -1
+		}
+		logger.Warningf(lc.Context.GetRuntimeContext(), selfmonitor.ReceiveLogGroupAlarm, "transfer pipeline event group failed, err: %s", err.Error())
 		return 0
 	}
-	if logGroup == nil || len(logGroup.Logs) == 0 {
-		return 0
-	}
-	ctx := map[string]interface{}{ctxKeySource: packID}
-	for k, v := range pbGroup.Metadata {
-		ctx[k] = string(v)
-	}
-	lc.PluginRunner.ReceiveLogGroup(pipeline.LogGroupWithContext{
-		LogGroup: logGroup,
-		Context:  ctx,
-	})
 	return 0
 }
 
@@ -321,12 +193,13 @@ func createLogstoreConfig(project string, logstore string, configName string, lo
 		return nil, err
 	}
 
-	logstoreC.Version = fetchPluginVersion(plugins)
-	if logstoreC.PluginRunner, err = initPluginRunner(logstoreC); err != nil {
+	if err = validateStructureType(plugins); err != nil {
 		return nil, err
 	}
+	runner := initPluginRunner(logstoreC)
+	logstoreC.PluginRunner = runner
 	if lastConfigRunner, hasLastConfig := LastUnsendBuffer[configName]; hasLastConfig {
-		// Move unsent LogGroups from last config to new config.
+		// Move unsent event groups from last config to new config.
 		logstoreC.PluginRunner.Merge(lastConfigRunner)
 	}
 
@@ -435,15 +308,20 @@ func createLogstoreConfig(project string, logstore string, configName string, lo
 
 	logQueueSize := logstoreC.GlobalConfig.DefaultLogQueueSize
 	// Because the transferred data of the file MixProcessMode is quite large, we have to limit queue size to control memory usage here.
-	if checkMixProcessMode(plugins) == file {
+	fileInput := checkMixProcessMode(plugins) == file
+	if fileInput {
 		logger.Infof(contextImp.GetRuntimeContext(), "no inputs in config %v, maybe file input, limit queue size", configName)
 		logQueueSize = 10
 	}
 
-	logGroupSize := logstoreC.GlobalConfig.DefaultLogGroupQueueSize
+	flushQueueSize := logstoreC.GlobalConfig.DefaultLogGroupQueueSize
 
-	if err = logstoreC.PluginRunner.Init(logQueueSize, logGroupSize); err != nil {
+	if err = logstoreC.PluginRunner.Init(logQueueSize, flushQueueSize); err != nil {
 		return nil, err
+	}
+
+	if fileInput {
+		runner.InputPipeContext = newReservedInputQueue(runner.InputPipeContext, logQueueSize)
 	}
 
 	// extensions should be initialized first
@@ -491,6 +369,8 @@ func createLogstoreConfig(project string, logstore string, configName string, lo
 							} else if _, isServiceInput := pipeline.ServiceInputs[pluginType]; isServiceInput {
 								// Load ServiceInput plugin defined in pipeline.ServiceInputs
 								err = loadService(logstoreC.genPluginMeta(pluginTypeWithIDStr), logstoreC, input["detail"])
+							} else {
+								return nil, fmt.Errorf("can't find input plugin %s", pluginType)
 							}
 							if err != nil {
 								return nil, err
@@ -559,7 +439,8 @@ func createLogstoreConfig(project string, logstore string, configName string, lo
 			return nil, fmt.Errorf("invalid aggregator type : %s, not json array", "aggregators")
 		}
 	}
-	if err = logstoreC.PluginRunner.AddDefaultAggregatorIfEmpty(); err != nil {
+
+	if err = runner.addDefaultAggregatorIfEmpty(); err != nil {
 		return nil, err
 	}
 
@@ -592,36 +473,39 @@ func createLogstoreConfig(project string, logstore string, configName string, lo
 	if err = logstoreC.PluginRunner.AddDefaultFlusherIfEmpty(); err != nil {
 		return nil, err
 	}
+	// C++-managed pipelines use /1 or /2. Built-in Go pipelines have unsuffixed names.
+	if logstoreC.ConfigName != configName {
+		runner.initPipelineInputMetrics()
+	}
 	return logstoreC, nil
 }
 
-func fetchPluginVersion(config map[string]interface{}) ConfigVersion {
-	if v, ok := config["global"]; ok {
-		if global, ok := v.(map[string]interface{}); ok {
-			if version, ok := global["StructureType"]; ok {
-				if str, ok := version.(string); ok {
-					return ConfigVersion(strings.ToLower(str))
-				}
-			}
-		}
+// StructureType is retained as a configuration compatibility field. The runtime
+// has one event pipeline; omitted settings select it without a legacy fallback.
+func validateStructureType(plugins map[string]interface{}) error {
+	global, exists := plugins["global"]
+	if !exists {
+		return nil
 	}
-	return v1
+	options, ok := global.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("global must be an object")
+	}
+	value, exists := options["StructureType"]
+	if !exists {
+		return nil
+	}
+	valueString, ok := value.(string)
+	if !ok || !strings.EqualFold(valueString, "v2") {
+		return fmt.Errorf("unsupported StructureType %v: only v2 is supported", value)
+	}
+	return nil
 }
 
-func initPluginRunner(lc *LogstoreConfig) (PluginRunner, error) {
-	switch lc.Version {
-	case v1:
-		return &pluginv1Runner{
-			LogstoreConfig: lc,
-			FlushOutStore:  NewFlushOutStore[protocol.LogGroup](),
-		}, nil
-	case v2:
-		return &pluginv2Runner{
-			LogstoreConfig: lc,
-			FlushOutStore:  NewFlushOutStore[models.PipelineGroupEvents](),
-		}, nil
-	default:
-		return nil, fmt.Errorf("undefined config version %s", lc.Version)
+func initPluginRunner(lc *LogstoreConfig) *pluginRunner {
+	return &pluginRunner{
+		LogstoreConfig: lc,
+		FlushOutStore:  NewFlushOutStore[models.PipelineGroupEvents](),
 	}
 }
 
@@ -646,11 +530,11 @@ func LoadLogstoreConfig(project string, logstore string, configName string, logs
 
 func UnloadPartiallyLoadedConfig(configName string) error {
 	logger.Info(context.Background(), "unload config", configName)
-	if ToStartPipelineConfigWithInput.ConfigNameWithSuffix == configName {
+	if ToStartPipelineConfigWithInput != nil && ToStartPipelineConfigWithInput.ConfigNameWithSuffix == configName {
 		ToStartPipelineConfigWithInput = nil
 		return nil
 	}
-	if ToStartPipelineConfigWithoutInput.ConfigNameWithSuffix == configName {
+	if ToStartPipelineConfigWithoutInput != nil && ToStartPipelineConfigWithoutInput.ConfigNameWithSuffix == configName {
 		ToStartPipelineConfigWithoutInput = nil
 		return nil
 	}

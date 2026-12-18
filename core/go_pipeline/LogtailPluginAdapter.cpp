@@ -14,64 +14,42 @@
 
 #include "LogtailPluginAdapter.h"
 
-#include <stdio.h>
+namespace {
+IsValidToSendFun gIsValidToSend = nullptr;
+SendPipelineEventGroupFun gSendPipelineEventGroup = nullptr;
+} // namespace
 
-IsValidToSendFun gAdapterIsValidToSendFun = NULL;
-SendPbFun gAdapterSendPbFun = NULL;
-SendPbV2Fun gAdapterSendPbV2Fun = NULL;
-
-void RegisterLogtailCallBack(IsValidToSendFun checkFun, SendPbFun sendFun) {
-    fprintf(stderr, "[GoPluginAdapter] register fun %p %p\n", checkFun, sendFun);
-    gAdapterIsValidToSendFun = checkFun;
-    gAdapterSendPbFun = sendFun;
+void RegisterIsValidToSend(IsValidToSendFun checkFun) {
+    gIsValidToSend = checkFun;
 }
 
-void RegisterLogtailCallBackV2(IsValidToSendFun checkFun, SendPbFun sendV1Fun, SendPbV2Fun sendV2Fun) {
-    fprintf(stderr, "register fun v2 %p %p %p \n", checkFun, sendV1Fun, sendV2Fun);
-    gAdapterIsValidToSendFun = checkFun;
-    gAdapterSendPbFun = sendV1Fun;
-    gAdapterSendPbV2Fun = sendV2Fun;
+void RegisterSendPipelineEventGroup(SendPipelineEventGroupFun sendFun) {
+    gSendPipelineEventGroup = sendFun;
 }
 
 int LogtailIsValidToSend(long long logstoreKey) {
-    if (gAdapterIsValidToSendFun == NULL) {
+    if (gIsValidToSend == nullptr) {
         return -1;
     }
-    return gAdapterIsValidToSendFun(logstoreKey);
+    return gIsValidToSend(logstoreKey);
 }
 
-int LogtailSendPb(const char* configName,
-                  int configNameSize,
-                  const char* logstore,
-                  int logstoreSize,
-                  char* pbBuffer,
-                  int pbSize,
-                  int lines) {
-    if (gAdapterSendPbFun == NULL) {
+int LogtailSendPipelineEventGroup(const char* configName,
+                                  int configNameSize,
+                                  const char* logstore,
+                                  int logstoreSize,
+                                  char* pbBuffer,
+                                  int pbSize,
+                                  int eventCount,
+                                  const char* shardHash,
+                                  int shardHashSize) {
+    if (gSendPipelineEventGroup == nullptr) {
         return -1;
     }
-    return gAdapterSendPbFun(configName, configNameSize, logstore, logstoreSize, pbBuffer, pbSize, lines);
+    return gSendPipelineEventGroup(
+        configName, configNameSize, logstore, logstoreSize, pbBuffer, pbSize, eventCount, shardHash, shardHashSize);
 }
 
-int LogtailSendPbV2(const char* configName,
-                    int configNameSize,
-                    const char* logstore,
-                    int logstoreSize,
-                    char* pbBuffer,
-                    int pbSize,
-                    int lines,
-                    const char* shardHash,
-                    int shardHashSize) {
-    if (NULL == gAdapterSendPbV2Fun) {
-        return -1;
-    }
-    return gAdapterSendPbV2Fun(
-        configName, configNameSize, logstore, logstoreSize, pbBuffer, pbSize, lines, shardHash, shardHashSize);
-}
-
-// # 300
-//   - Add LogtailSendPbV2.
-//   - Update RegisterLogtailCallBack to register LogtailSendPBV2.
 int PluginAdapterVersion() {
-    return 300;
+    return 500;
 }

@@ -17,9 +17,9 @@ package pluginmanager
 import (
 	"github.com/alibaba/ilogtail/pkg/helper"
 	"github.com/alibaba/ilogtail/pkg/models"
-	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 )
+
+const reservedTopicTagKey = "__topic__"
 
 type TagKey int
 
@@ -35,34 +35,35 @@ type ProcessorTag struct {
 	pipelineMetaTagKey     map[TagKey]string
 	appendingAllEnvMetaTag bool
 	agentEnvMetaTagKey     map[string]string
+	defaultLogTopic        string
 }
 
-func NewProcessorTag(pipelineMetaTagKey map[string]string, appendingAllEnvMetaTag bool, agentEnvMetaTagKey map[string]string) *ProcessorTag {
+func NewProcessorTag(pipelineMetaTagKey map[string]string, appendingAllEnvMetaTag bool, agentEnvMetaTagKey map[string]string, defaultLogTopic string) *ProcessorTag {
 	processorTag := &ProcessorTag{
 		pipelineMetaTagKey:     make(map[TagKey]string),
 		appendingAllEnvMetaTag: appendingAllEnvMetaTag,
 		agentEnvMetaTagKey:     agentEnvMetaTagKey,
+		defaultLogTopic:        defaultLogTopic,
 	}
 	processorTag.parseAllConfigurableTags(pipelineMetaTagKey)
 	return processorTag
 }
 
-func (p *ProcessorTag) ProcessV1(logCtx *pipeline.LogWithContext) {
+func (p *ProcessorTag) Process(in *models.PipelineGroupEvents) {
+	if in == nil || in.Group == nil {
+		return
+	}
+	// An input may emit a group whose Tags is a nil interface or the shared
+	// Nil sentinel (e.g. a bare &models.GroupInfo{}). Add would panic on the
+	// former and silently drop on the latter, so ensure a writable Tags first.
+	// The `== nil` check must come first to short-circuit before IsNil() is
+	// called on a nil interface.
+	if in.Group.Tags == nil || in.Group.Tags.IsNil() {
+		in.Group.Tags = models.NewTags()
+	}
 	tagsMap := make(map[string]string)
-	if logCtx.Context == nil {
-		logCtx.Context = make(map[string]interface{})
-	}
-	if tags, ok := logCtx.Context["tags"]; ok {
-		tagsArray, ok := tags.([]*protocol.LogTag)
-		if !ok {
-			return
-		}
-		for _, tag := range tagsArray {
-			tagsMap[tag.Key] = tag.Value
-		}
-	}
 	p.addAllConfigurableTags(tagsMap)
-	// env tags
+	// Environment tags follow the configured host tags and take precedence.
 	for i := 0; i < len(helper.EnvTags); i += 2 {
 		if len(p.agentEnvMetaTagKey) == 0 && p.appendingAllEnvMetaTag {
 			tagsMap[helper.EnvTags[i]] = helper.EnvTags[i+1]
@@ -74,30 +75,16 @@ func (p *ProcessorTag) ProcessV1(logCtx *pipeline.LogWithContext) {
 			}
 		}
 	}
-	newTags := make([]*protocol.LogTag, len(tagsMap))
-	i := 0
-	for key, value := range tagsMap {
-		newTags[i] = &protocol.LogTag{Key: key, Value: value}
-		i++
+	if !models.TryApplyGroupTagDefaults(in.Group.Tags, tagsMap) {
+		for key, value := range tagsMap {
+			in.Group.Tags.Add(key, value)
+		}
 	}
-	logCtx.Context["tags"] = newTags
-}
-
-func (p *ProcessorTag) ProcessV2(in *models.PipelineGroupEvents) {
-	tagsMap := make(map[string]string)
-	p.addAllConfigurableTags(tagsMap)
-	for k, v := range tagsMap {
-		in.Group.Tags.Add(k, v)
-	}
-	// env tags
-	for i := 0; i < len(helper.EnvTags); i += 2 {
-		if len(p.agentEnvMetaTagKey) == 0 && p.appendingAllEnvMetaTag {
-			in.Group.Tags.Add(helper.EnvTags[i], helper.EnvTags[i+1])
-		} else {
-			if customKey, ok := p.agentEnvMetaTagKey[helper.EnvTags[i]]; ok {
-				if customKey != "" {
-					in.Group.Tags.Add(customKey, helper.EnvTags[i+1])
-				}
+	if p.defaultLogTopic != "" && !in.Group.Tags.Contains(reservedTopicTagKey) {
+		for _, event := range in.Events {
+			if event != nil && event.GetType() == models.EventTypeLogging {
+				in.Group.Tags.Add(reservedTopicTagKey, p.defaultLogTopic)
+				break
 			}
 		}
 	}

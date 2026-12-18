@@ -19,8 +19,8 @@ import (
 	"strings"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 	"github.com/alibaba/ilogtail/pkg/util"
 )
@@ -67,10 +67,10 @@ func (*ProcessorSplitChar) Description() string {
 	return "single char splitor for logtail"
 }
 
-func (p *ProcessorSplitChar) splitValue(log *protocol.Log, value string) bool {
+func (p *ProcessorSplitChar) splitValue(value string, add func(key, value string)) bool {
 	if len(p.SplitKeys) == 0 {
 		if p.PreserveOthers {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: "_split_preserve_", Value: value})
+			add("_split_preserve_", value)
 		}
 		return true
 	}
@@ -84,7 +84,7 @@ func (p *ProcessorSplitChar) splitValue(log *protocol.Log, value string) bool {
 			// quota flag
 			switch value[i] {
 			case p.splitSepChar:
-				log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SplitKeys[keyIndex], Value: ""})
+				add(p.SplitKeys[keyIndex], "")
 				lastValueIndex = i + 1
 				i++
 			case p.quoteChar:
@@ -97,7 +97,7 @@ func (p *ProcessorSplitChar) splitValue(log *protocol.Log, value string) bool {
 					if value[i] == p.quoteChar {
 						if i == len(value)-1 || value[i+1] == p.splitSepChar { // Case 1 and 2.
 							i++
-							log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SplitKeys[keyIndex], Value: string(newValue)})
+							add(p.SplitKeys[keyIndex], string(newValue))
 							lastValueIndex = i + 1
 							i++
 							break
@@ -115,7 +115,7 @@ func (p *ProcessorSplitChar) splitValue(log *protocol.Log, value string) bool {
 				}
 			default:
 				if nextIndex := strings.IndexByte(value[i:], p.splitSepChar); nextIndex >= 0 {
-					log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SplitKeys[keyIndex], Value: value[i : i+nextIndex]})
+					add(p.SplitKeys[keyIndex], value[i:i+nextIndex])
 					lastValueIndex = i + nextIndex + 1
 					i = lastValueIndex
 					continue
@@ -126,55 +126,32 @@ func (p *ProcessorSplitChar) splitValue(log *protocol.Log, value string) bool {
 		}
 		if keyIndex >= len(p.SplitKeys) && lastValueIndex < len(value) {
 			if p.PreserveOthers {
-				log.Contents = append(log.Contents, &protocol.Log_Content{Key: "_split_preserve_", Value: value[lastValueIndex:]})
+				add("_split_preserve_", value[lastValueIndex:])
 				lastValueIndex = len(value)
 			}
 		}
 	} else {
-		for i = 0; i < len(value); i++ {
-			if value[i] == p.splitSepChar {
-				log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SplitKeys[keyIndex], Value: value[lastValueIndex:i]})
-				keyIndex++
-				lastValueIndex = i + 1
-
-				if keyIndex >= len(p.SplitKeys) && i != len(value)-1 {
-					if p.PreserveOthers {
-						log.Contents = append(log.Contents, &protocol.Log_Content{Key: "_split_preserve_", Value: value[i+1:]})
-					}
-					break
-				}
+		for keyIndex < len(p.SplitKeys) {
+			index := strings.IndexByte(value[lastValueIndex:], p.splitSepChar)
+			if index < 0 {
+				break
 			}
+			add(p.SplitKeys[keyIndex], value[lastValueIndex:lastValueIndex+index])
+			keyIndex++
+			lastValueIndex += index + 1
+		}
+		if p.PreserveOthers && keyIndex >= len(p.SplitKeys) && lastValueIndex < len(value) {
+			add("_split_preserve_", value[lastValueIndex:])
 		}
 	}
 	if keyIndex < len(p.SplitKeys) && lastValueIndex < len(value) {
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SplitKeys[keyIndex], Value: value[lastValueIndex:]})
+		add(p.SplitKeys[keyIndex], value[lastValueIndex:])
 		keyIndex++
 	}
 	if keyIndex < len(p.SplitKeys) && p.NoMatchError {
 		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitLogAlarm, "split keys not match, split len", keyIndex, "log", util.CutString(value, 1024))
 	}
 	return true
-}
-
-func (p *ProcessorSplitChar) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		findKey := false
-		for i, cont := range log.Contents {
-			if len(p.SourceKey) == 0 || p.SourceKey == cont.Key {
-				findKey = true
-				splitResult := p.splitValue(log, cont.Value)
-				if !p.shouldKeepSource(splitResult) {
-					log.Contents = append(log.Contents[:i], log.Contents[i+1:]...)
-				}
-				break
-			}
-		}
-		if !findKey && p.NoKeyError {
-			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitFindAlarm, "cannot find key", p.SourceKey)
-		}
-	}
-
-	return logArray
 }
 
 func (p *ProcessorSplitChar) shouldKeepSource(splitResult bool) bool {
@@ -188,5 +165,68 @@ func init() {
 			PreserveOthers:         true,
 			KeepSourceIfParseError: true,
 		}
+	}
+}
+
+// Process implements the Processor interface: it splits the SourceKey value
+// of each Log event into SplitKeys on the same log. Metric/Span events pass
+// through unchanged.
+func (p *ProcessorSplitChar) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
+}
+
+func (p *ProcessorSplitChar) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
+	sourceKey := p.SourceKey
+	useFirstKey := sourceKey == ""
+	if useFirstKey {
+		firstKey, ordered := models.FirstLogContentKey(contents)
+		if ordered {
+			sourceKey = firstKey
+		} else {
+			for key := range contents.Iterator() {
+				sourceKey = key
+				break
+			}
+		}
+	}
+	raw, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+	if !ordered {
+		if useFirstKey {
+			found = contents.Len() != 0
+		} else {
+			found = contents.Contains(sourceKey)
+		}
+		if found {
+			raw = contents.Get(sourceKey)
+		}
+	}
+	if !found {
+		if p.NoKeyError {
+			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.SplitFindAlarm, "cannot find key", p.SourceKey)
+		}
+		return
+	}
+
+	var value string
+	// A split alarm can expose the source before it is removed.
+	if body, ok := raw.([]byte); ok && owned && !p.KeepSource && !p.QuoteFlag && !p.NoMatchError {
+		value = util.ZeroCopyBytesToString(body)
+	} else {
+		value = pipeline.GetStringValue(raw)
+	}
+	count := len(p.SplitKeys)
+	if p.PreserveOthers {
+		count++
+	}
+	models.ReserveLogContentKeys(contents, count)
+	wroteSourceKey := false
+	splitResult := p.splitValue(value, func(key, value string) {
+		contents.Add(key, value)
+		wroteSourceKey = wroteSourceKey || key == sourceKey
+	})
+	// A same-key output replaced the original field in the unique-key model.
+	if !wroteSourceKey && !p.shouldKeepSource(splitResult) {
+		contents.Delete(sourceKey)
 	}
 }

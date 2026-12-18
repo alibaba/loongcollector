@@ -20,8 +20,8 @@ import (
 	"strings"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 )
 
@@ -210,15 +210,51 @@ func (*ProcessorFieldsWithCondition) Description() string {
 	return "Processor to match multiple conditions, and if one of the conditions is met, the corresponding action is performed."
 }
 
-// Match single case
-func (p *ProcessorFieldsWithCondition) isCaseMatch(log *protocol.Log, conditionCase ConditionCase) bool {
+func init() {
+	pipeline.Processors[PluginName] = func() pipeline.Processor {
+		return &ProcessorFieldsWithCondition{}
+	}
+}
+
+// Process applies the first matching case's add and drop actions to each log.
+// When DropIfNotMatchCondition is set, logs without a match are dropped.
+func (p *ProcessorFieldsWithCondition) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	if in == nil {
+		return
+	}
+	events := make([]models.PipelineEvent, 0, len(in.Events))
+	for _, event := range in.Events {
+		if event.GetType() != models.EventTypeLogging {
+			// Metric/Span events pass through unchanged.
+			events = append(events, event)
+			continue
+		}
+		// Keep unmatched logs only when configured.
+		if p.processLogEvent(event.(*models.Log)) || !p.DropIfNotMatchCondition {
+			events = append(events, event)
+		} else {
+			p.filterMetric.Add(1)
+		}
+	}
+	context.Collector().Collect(in.Group, events...)
+}
+
+// processLogEvent applies the first matching case's actions and reports whether a case matched.
+func (p *ProcessorFieldsWithCondition) processLogEvent(log *models.Log) bool {
+	return p.matchAndProcessEvent(log.GetIndices())
+}
+
+// Match single case against log fields.
+func (p *ProcessorFieldsWithCondition) isCaseMatchEvent(contents models.LogContents, conditionCase ConditionCase) bool {
 	if conditionCase.fieldConditionFields != nil {
 		matchedCount := 0
-		for _, cont := range log.Contents {
-			if field, ok := conditionCase.fieldConditionFields[cont.Key]; ok {
-				if field.apply(field.reg, field.conditionContent, cont.Value) {
-					matchedCount++
-				}
+		for key, field := range conditionCase.fieldConditionFields {
+			if !contents.Contains(key) {
+				continue
+			}
+			logContent := pipeline.GetStringValue(contents.Get(key))
+			if field.apply(field.reg, field.conditionContent, logContent) {
+				matchedCount++
 			}
 		}
 		if conditionCase.LogicalOperator == LogicalOperatorAnd && matchedCount == len(conditionCase.fieldConditionFields) {
@@ -231,69 +267,33 @@ func (p *ProcessorFieldsWithCondition) isCaseMatch(log *protocol.Log, conditionC
 	return false
 }
 
-// Process single action
-func (p *ProcessorFieldsWithCondition) processAction(log *protocol.Log, conditionAction ConditionAction) {
+// Process single action against log fields.
+func (p *ProcessorFieldsWithCondition) processActionEvent(contents models.LogContents, conditionAction ConditionAction) {
 	if conditionAction.Type == ActionAddFieldsType {
-		dict := make(map[string]bool)
-		for idx := range log.Contents {
-			dict[log.Contents[idx].Key] = true
-		}
 		for k, v := range conditionAction.Fields {
-			if _, exists := dict[k]; conditionAction.IgnoreIfExist && exists {
+			if conditionAction.IgnoreIfExist && contents.Contains(k) {
 				continue
 			}
-			newContent := &protocol.Log_Content{
-				Key:   k,
-				Value: v.(string),
-			}
-			log.Contents = append(log.Contents, newContent)
+			contents.Add(k, v.(string))
 		}
 	} else if conditionAction.Type == ActionDropType {
-		for idx := len(log.Contents) - 1; idx >= 0; idx-- {
-			if _, exists := conditionAction.dropkeyDictionary[log.Contents[idx].Key]; exists {
-				log.Contents = append(log.Contents[:idx], log.Contents[idx+1:]...)
-			}
+		for key := range conditionAction.dropkeyDictionary {
+			contents.Delete(key)
 		}
 	}
 }
 
-// Match different cases
-func (p *ProcessorFieldsWithCondition) MatchAndProcess(log *protocol.Log) bool {
+// Match different cases against log fields.
+func (p *ProcessorFieldsWithCondition) matchAndProcessEvent(contents models.LogContents) bool {
 	if p.Switch != nil {
 		for _, condition := range p.Switch {
-			if p.isCaseMatch(log, condition.Case) {
-				if condition.actions != nil {
-					for i := range condition.actions {
-						action := condition.actions[i]
-						p.processAction(log, action)
-					}
+			if p.isCaseMatchEvent(contents, condition.Case) {
+				for i := range condition.actions {
+					p.processActionEvent(contents, condition.actions[i])
 				}
 				return true
 			}
 		}
 	}
 	return false
-}
-
-func (p *ProcessorFieldsWithCondition) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	totalLen := len(logArray)
-	nextIdx := 0
-	for idx := 0; idx < totalLen; idx++ {
-		if p.MatchAndProcess(logArray[idx]) || !p.DropIfNotMatchCondition {
-			if idx != nextIdx {
-				logArray[nextIdx] = logArray[idx]
-			}
-			nextIdx++
-		} else {
-			p.filterMetric.Add(1)
-		}
-	}
-	logArray = logArray[:nextIdx]
-	return logArray
-}
-
-func init() {
-	pipeline.Processors[PluginName] = func() pipeline.Processor {
-		return &ProcessorFieldsWithCondition{}
-	}
 }

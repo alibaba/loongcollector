@@ -15,7 +15,6 @@
 package helper
 
 import (
-	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -23,24 +22,51 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/alibaba/ilogtail/pkg/config"
+	"github.com/alibaba/ilogtail/pkg/helper/telemetrytest"
 	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
-	"github.com/alibaba/ilogtail/pkg/util"
 )
 
-// TestAlarmContractFieldNames verifies the field key constants match the C++
-// AlarmManager::FlushAllRegionAlarm log event content keys exactly.
-// C++ reference: core/monitor/AlarmManager.cpp lines 126-140.
+// Batch storage must preserve the wire contract without sharing mutable event
+// or pointer slices between alarms or between independently produced batches.
+func TestAlarmBatchStorageIsolation(t *testing.T) {
+	alarms := []selfmonitor.AlarmExportMessage{
+		{AlarmType: "FIRST", AlarmLevel: "2", AlarmMessage: "消息", Count: 1001, ProjectName: "project"},
+		{AlarmType: "SECOND", AlarmLevel: "3", AlarmMessage: "second", Count: -3, Category: "store", Config: "config/2"},
+		{AlarmType: "THIRD", AlarmLevel: "1", AlarmMessage: "third", Count: 0},
+	}
+	now := time.Unix(1700000000, 123)
+	group, err := TransferAlarmsToPipelineEventGroup(alarms, now)
+	require.NoError(t, err)
+	data, err := group.Marshal()
+	require.NoError(t, err)
+	var decoded protocol.PipelineEventGroup
+	require.NoError(t, decoded.Unmarshal(data))
+	assert.Equal(t, alarms, telemetrytest.TransferPipelineEventGroupToAlarms(&decoded))
+	for _, event := range decoded.GetLogs().Events {
+		assert.Equal(t, uint64(now.UnixNano()), event.Timestamp)
+	}
+
+	// Appending to one event must not overwrite the next event's pointer slice.
+	first := group.GetLogs().Events[0]
+	first.Contents = append(first.Contents, &protocol.LogEvent_Content{
+		Key: []byte("extra"), Value: []byte("only-first"),
+	})
+	assert.Equal(t, alarms[1], telemetrytest.TransferPipelineEventGroupToAlarms(group)[1])
+	other, err := TransferAlarmsToPipelineEventGroup(alarms, now)
+	require.NoError(t, err)
+	first.Contents[0].Value = []byte("changed")
+	assert.Equal(t, "FIRST", telemetrytest.TransferPipelineEventGroupToAlarms(other)[0].AlarmType)
+}
+
+// Bridge fields match what C++ ReceiveGoAlarmsPB consumes. Output metadata is
+// intentionally absent: FlushAllRegionAlarm fills it at the final sender.
 func TestAlarmContractFieldNames(t *testing.T) {
 	cppFields := map[string]bool{
 		"alarm_type":    true,
 		"alarm_level":   true,
 		"alarm_message": true,
 		"alarm_count":   true,
-		"ip":            true,
-		"os":            true,
-		"ver":           true,
 		"project_name":  true,
 		"category":      true,
 		"config":        true,
@@ -94,9 +120,9 @@ func TestTransferAlarmsToPipelineEventGroup_AllFields(t *testing.T) {
 	assert.Equal(t, "3", contentMap[AlarmFieldLevel])
 	assert.Equal(t, "plugin crashed", contentMap[AlarmFieldMessage])
 	assert.Equal(t, "10", contentMap[AlarmFieldCount])
-	assert.Equal(t, util.GetIPAddress(), contentMap[AlarmFieldIP])
-	assert.Equal(t, runtime.GOOS, contentMap[AlarmFieldOS])
-	assert.Equal(t, config.BaseVersion, contentMap[AlarmFieldVersion])
+	assert.NotContains(t, contentMap, "ip")
+	assert.NotContains(t, contentMap, "os")
+	assert.NotContains(t, contentMap, "ver")
 	assert.Equal(t, "my-project", contentMap[AlarmFieldProject])
 	assert.Equal(t, "my-logstore", contentMap[AlarmFieldCategory])
 	assert.Equal(t, "my-config", contentMap[AlarmFieldConfig])
@@ -158,7 +184,7 @@ func TestTransferPipelineEventGroupToAlarms_RoundTrip(t *testing.T) {
 	group, err := TransferAlarmsToPipelineEventGroup(original, ts)
 	require.NoError(t, err)
 
-	restored := TransferPipelineEventGroupToAlarms(group)
+	restored := telemetrytest.TransferPipelineEventGroupToAlarms(group)
 	require.Len(t, restored, 2)
 
 	assert.Equal(t, original[0].AlarmType, restored[0].AlarmType)
@@ -233,7 +259,7 @@ func TestAlarmCountSerialization(t *testing.T) {
 	contentMap := logEventToMap(group.GetLogs().Events[0])
 	assert.Equal(t, "42", contentMap[AlarmFieldCount])
 
-	restored := TransferPipelineEventGroupToAlarms(group)
+	restored := telemetrytest.TransferPipelineEventGroupToAlarms(group)
 	assert.Equal(t, 42, restored[0].Count)
 }
 
@@ -277,7 +303,7 @@ func TestCppAlarmTypeStringAlignment(t *testing.T) {
 // TestTransferPipelineEventGroupToAlarms_NilLogs verifies nil logs returns nil.
 func TestTransferPipelineEventGroupToAlarms_NilLogs(t *testing.T) {
 	group := &protocol.PipelineEventGroup{}
-	result := TransferPipelineEventGroupToAlarms(group)
+	result := telemetrytest.TransferPipelineEventGroupToAlarms(group)
 	assert.Nil(t, result)
 }
 
@@ -298,4 +324,25 @@ func logEventToMap(logEvent *protocol.LogEvent) map[string]string {
 		m[string(c.Key)] = string(c.Value)
 	}
 	return m
+}
+
+// AlarmContractFields returns the ordered list of required field keys in the
+// Go-to-C++ bridge contract. Final output metadata (ip/os/ver) is added by C++;
+// optional project_name, category and config are sent only when non-empty.
+func AlarmContractFields() []string {
+	return []string{
+		AlarmFieldType,
+		AlarmFieldLevel,
+		AlarmFieldMessage,
+		AlarmFieldCount,
+	}
+}
+
+// AlarmContractOptionalFields returns field keys that are conditionally included.
+func AlarmContractOptionalFields() []string {
+	return []string{
+		AlarmFieldProject,
+		AlarmFieldCategory,
+		AlarmFieldConfig,
+	}
 }

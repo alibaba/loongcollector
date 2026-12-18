@@ -15,11 +15,12 @@
 package anchor
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 	"github.com/alibaba/ilogtail/pkg/util"
 
@@ -58,7 +59,6 @@ type Anchor struct {
 
 // ProcessorAnchor is a processor plugin to process field with anchors.
 // Field specified by SourceKey will be processed by all Anchors.
-// If no SourceKey is specified, the first field in log contents will be processed.
 type ProcessorAnchor struct {
 	Anchors       []Anchor
 	NoKeyError    bool
@@ -72,6 +72,9 @@ type ProcessorAnchor struct {
 
 // Init called for init some system resources, like socket, mutex...
 func (p *ProcessorAnchor) Init(context pipeline.Context) error {
+	if p.SourceKey == "" {
+		return errors.New("parameter SourceKey should not be empty")
+	}
 	p.context = context
 	for i := range p.Anchors {
 		switch p.Anchors[i].FieldType {
@@ -102,34 +105,8 @@ func (*ProcessorAnchor) Description() string {
 	return "anchor processor for logtail"
 }
 
-func (p *ProcessorAnchor) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		p.ProcessLog(log)
-	}
-	return logArray
-}
-
-func (p *ProcessorAnchor) ProcessLog(log *protocol.Log) {
-	beginLen := len(log.Contents)
-	findKey := false
-	for i, cont := range log.Contents {
-		if len(p.SourceKey) == 0 || p.SourceKey == cont.Key {
-			findKey = true
-			if !p.KeepSource {
-				log.Contents = append(log.Contents[:i], log.Contents[i+1:]...)
-			}
-			p.ProcessAnchor(log, &cont.Value)
-			break
-		}
-	}
-	if !findKey && p.NoKeyError {
-		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor cannot find key", p.SourceKey)
-	}
-	p.logPairMetric.Add(int64(len(log.Contents) - beginLen + 1))
-}
-
 type ExpondParam struct {
-	log       *protocol.Log
+	add       func(key, value string)
 	preKey    string
 	nowDepth  int
 	maxDepth  int
@@ -142,22 +119,13 @@ func (p *ExpondParam) ExpondJSONCallBack(key []byte, value []byte, dataType json
 		if dataType == jsonparser.String {
 			// unescape string
 			if strValue, err := jsonparser.ParseString(value); err == nil {
-				p.log.Contents = append(p.log.Contents, &protocol.Log_Content{
-					Key:   p.preKey + p.connector + (string)(key),
-					Value: strValue,
-				})
+				p.add(p.preKey+p.connector+(string)(key), strValue)
 			} else {
-				p.log.Contents = append(p.log.Contents, &protocol.Log_Content{
-					Key:   p.preKey + p.connector + (string)(key),
-					Value: (string)(value),
-				})
+				p.add(p.preKey+p.connector+(string)(key), (string)(value))
 			}
 
 		} else {
-			p.log.Contents = append(p.log.Contents, &protocol.Log_Content{
-				Key:   p.preKey + p.connector + (string)(key),
-				Value: (string)(value),
-			})
+			p.add(p.preKey+p.connector+(string)(key), (string)(value))
 		}
 	} else {
 		backKey := p.preKey
@@ -169,56 +137,60 @@ func (p *ExpondParam) ExpondJSONCallBack(key []byte, value []byte, dataType json
 	return nil
 }
 
-func (p *ProcessorAnchor) ProcessAnchor(log *protocol.Log, val *string) {
+// applyAnchors extracts fields from anchored content.
+func (p *ProcessorAnchor) applyAnchors(val string, ordered bool, add func(key, value string)) {
 	for _, anchor := range p.Anchors {
 		// Start is "", startIndex is 0
-		startIndex := strings.Index(*val, anchor.Start)
+		startIndex := strings.Index(val, anchor.Start)
 		if startIndex < 0 {
 			if p.NoAnchorError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no start", anchor.Start, "content", util.CutString(*val, 1024))
+				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no start", anchor.Start, "content", util.CutString(val, 1024))
 			}
 			continue
 		}
 		startIndex += len(anchor.Start)
-		stopIndex := strings.Index((*val)[startIndex:], anchor.Stop)
-		if stopIndex < 0 {
-			if p.NoAnchorError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no stop", anchor.Stop, "content", util.CutString(*val, 1024))
+		stopIndex := len(val)
+		if anchor.Stop != "" {
+			stop := strings.Index(val[startIndex:], anchor.Stop)
+			if stop < 0 {
+				if p.NoAnchorError {
+					logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor no stop", anchor.Stop, "content", util.CutString(val, 1024))
+				}
+				continue
 			}
-			continue
-		} else {
-			if len(anchor.Stop) == 0 {
-				stopIndex = len(*val)
-			} else {
-				stopIndex += startIndex
-			}
+			stopIndex = startIndex + stop
 		}
 
 		switch anchor.innerType {
 		case StringType:
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: anchor.FieldName, Value: (*val)[startIndex:stopIndex]})
+			add(anchor.FieldName, val[startIndex:stopIndex])
 		case JSONType:
+			payload := val[startIndex:stopIndex]
+			var data []byte
+			if ordered {
+				data = util.ZeroCopyStringToBytes(payload)
+			} else {
+				// A custom Add can mutate the source through GetBody.
+				data = []byte(payload)
+			}
 			var err error
 			if anchor.ExpondJSON {
 				param := ExpondParam{
-					log:       log,
+					add:       add,
 					preKey:    anchor.FieldName,
 					nowDepth:  0,
 					maxDepth:  anchor.MaxExpondDepth,
 					connector: anchor.ExpondConnecter,
 				}
-				err = jsonparser.ObjectEach(([]byte)((*val)[startIndex:stopIndex]), param.ExpondJSONCallBack)
+				err = jsonparser.ObjectEach(data, param.ExpondJSONCallBack)
 			} else {
-				err = jsonparser.ObjectEach(([]byte)((*val)[startIndex:stopIndex]), func(key []byte, value []byte, dataType jsonparser.ValueType, offset int) error {
-					log.Contents = append(log.Contents, &protocol.Log_Content{
-						Key:   anchor.FieldName + anchor.ExpondConnecter + (string)(key),
-						Value: (string)(value),
-					})
+				err = jsonparser.ObjectEach(data, func(key []byte, value []byte, dataType jsonparser.ValueType, offset int) error {
+					add(anchor.FieldName+anchor.ExpondConnecter+(string)(key), (string)(value))
 					return nil
 				})
 			}
 			if err != nil && !anchor.IgnoreJSONError {
-				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorJSONAlarm, "process json error", err, "content", (*val)[startIndex:stopIndex])
+				logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorJSONAlarm, "process json error", err, "content", val[startIndex:stopIndex])
 			}
 		}
 	}
@@ -228,4 +200,41 @@ func init() {
 	pipeline.Processors["processor_anchor"] = func() pipeline.Processor {
 		return &ProcessorAnchor{}
 	}
+}
+
+// Process implements the Processor interface: for each Log event it applies
+// every configured anchor to the SourceKey value and writes the extracted
+// fields into the log contents; Metric/Span events pass through unchanged.
+func (p *ProcessorAnchor) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
+}
+
+func (p *ProcessorAnchor) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
+	beginLen := contents.Len()
+	raw, found, owned, ordered := models.LookupOrderedLogContentForReplacement(contents, p.SourceKey)
+	if !ordered {
+		found = contents.Contains(p.SourceKey)
+		if found {
+			raw = contents.Get(p.SourceKey)
+		}
+	}
+	if found {
+		var value string
+		if body, ok := raw.([]byte); ok && owned && !p.KeepSource {
+			value = util.ZeroCopyBytesToString(body)
+		} else {
+			value = pipeline.GetStringValue(raw)
+		}
+		if !p.KeepSource {
+			contents.Delete(p.SourceKey)
+		}
+		models.ReserveLogContentKeys(contents, len(p.Anchors))
+		p.applyAnchors(value, ordered, func(key, val string) {
+			contents.Add(key, val)
+		})
+	} else if p.NoKeyError {
+		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.AnchorFindAlarm, "anchor cannot find key", p.SourceKey)
+	}
+	p.logPairMetric.Add(int64(contents.Len() - beginLen + 1))
 }

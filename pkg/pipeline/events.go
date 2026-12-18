@@ -15,10 +15,12 @@
 package pipeline
 
 import (
+	"fmt"
+
 	"github.com/alibaba/ilogtail/pkg/models"
 )
 
-// Event pass-through contract for v2 Processor/Flusher plugins:
+// Event pass-through contract for Processor/Flusher plugins:
 //
 //   - Plugins that only handle a subset of event kinds MUST NOT silently drop the rest.
 //   - Log-only processors MUST pass Metric and Span events through unchanged.
@@ -125,7 +127,32 @@ func CollectGroupEvents(ctx PipelineContext, in *models.PipelineGroupEvents) {
 	if in == nil || len(in.Events) == 0 {
 		return
 	}
-	ctx.Collector().Collect(in.Group, in.Events...)
+	collector := ctx.Collector()
+	if single, ok := collector.(interface {
+		CollectGroup(*models.PipelineGroupEvents)
+	}); ok {
+		// The grouped processor collector needs only the group pointer.
+		single.CollectGroup(in)
+		return
+	}
+	collector.CollectList(in)
+}
+
+// GetStringValue converts a LogContents value to a string. A log body is
+// stored under the "content" key as []byte (see models.Log.SetBody), so callers that
+// treat a field as text MUST handle []byte: fmt.Sprintf("%v", []byte(...))
+// renders the byte numbers (e.g. "[108 101 ...]") instead of the string, which
+// silently breaks text-parsing processors (csv/grok/regex/split_*). Non-string,
+// non-[]byte values fall back to fmt.Sprint to preserve prior behavior.
+func GetStringValue(v interface{}) string {
+	switch tv := v.(type) {
+	case string:
+		return tv
+	case []byte:
+		return string(tv)
+	default:
+		return fmt.Sprint(tv)
+	}
 }
 
 // ProcessLogEventsOnly runs processLog on Log events and collects all events (Metric/Span pass through).

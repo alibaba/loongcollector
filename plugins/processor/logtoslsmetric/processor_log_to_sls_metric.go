@@ -16,15 +16,15 @@ package logtoslsmetric
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	converter "github.com/alibaba/ilogtail/pkg/protocol/converter"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 )
@@ -169,172 +169,6 @@ func (p *ProcessorLogToSlsMetric) Description() string {
 	return "Parse fields from logs into metrics."
 }
 
-func (p *ProcessorLogToSlsMetric) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	var metricLogs []*protocol.Log
-TraverseLogArray:
-	for _, log := range logArray {
-		names := map[string]string{}
-		values := map[string]string{}
-		// __time_nano__ field
-		var timeNano string
-		// __labels__ field
-		metricLabels := converter.MetricLabels{}
-		labelExisted := map[string]bool{}
-		for i, cont := range log.Contents {
-			if log.Contents[i] == nil {
-				continue
-			}
-
-			// __labels__
-			if cont.Key == metricLabelsKey {
-				labels := strings.Split(cont.Value, converter.LabelSeparator)
-				for _, label := range labels {
-					keyValues := strings.Split(label, converter.KeyValueSeparator)
-					if len(keyValues) != 2 {
-						p.logError(errInvalidMetricLabelValue)
-						continue TraverseLogArray
-					}
-					key := keyValues[0]
-					if p.metricLabelKeysMap[key] {
-						p.logError(errFieldRepeated)
-						continue TraverseLogArray
-					}
-					// The Key of Label must follow the regular expression: ^[a-zA-Z_][a-zA-Z0-9_]*$
-					if !metricLabelKeyRegex.MatchString(key) {
-						p.logError(errInvalidMetricLabelKey)
-						continue TraverseLogArray
-					}
-					value := keyValues[1]
-					// The value of Label cannot contain "|" or "#$#".
-					if strings.Contains(value, converter.LabelSeparator) || strings.Contains(value, converter.KeyValueSeparator) {
-						p.logError(errInvalidMetricLabelValue)
-						continue TraverseLogArray
-					}
-					metricLabels = append(metricLabels, converter.MetricLabel{Key: key, Value: value})
-				}
-				continue
-			}
-
-			// Match to the label field
-			if p.metricLabelKeysMap[cont.Key] {
-				if labelExisted[cont.Key] {
-					p.logError(errFieldRepeated)
-					continue TraverseLogArray
-				}
-				// The value of Label cannot contain "|" or "#$#".
-				if strings.Contains(cont.Value, converter.LabelSeparator) || strings.Contains(cont.Value, converter.KeyValueSeparator) {
-					p.logError(errInvalidMetricLabelValue)
-					continue TraverseLogArray
-				}
-				labelExisted[cont.Key] = true
-				metricLabels = append(metricLabels, converter.MetricLabel{Key: cont.Key, Value: cont.Value})
-				continue
-			}
-
-			// Match to the name field
-			if p.metricNamesMap[cont.Key] {
-				// Metric name needs to follow the regular expression: ^[a-zA-Z_:][a-zA-Z0-9_:]*$
-				if !metricNameRegex.MatchString(cont.Value) {
-					p.logError(errInvalidMetricName)
-					continue TraverseLogArray
-				}
-				names[cont.Key] = cont.Value
-				continue
-			}
-
-			// Match to the value field
-			if p.metricValuesMap[cont.Key] {
-				// Metric value needs to be a float type string.
-				if !canParseToFloat64(cont.Value) {
-					p.logError(errInvalidMetricValue)
-					continue TraverseLogArray
-				}
-				values[cont.Key] = cont.Value
-				continue
-			}
-
-			if p.MetricTimeKey != "" && cont.Key == p.MetricTimeKey {
-				if !isTimeNano(cont.Value) {
-					p.logError(errInvalidMetricTime)
-					continue TraverseLogArray
-				}
-				switch len(cont.Value) {
-				case 19:
-					// nanosecond
-					timeNano = cont.Value
-				case 16:
-					// microsecond
-					timeNano = cont.Value + "000"
-				case 13:
-					// millisecond
-					timeNano = cont.Value + "000000"
-				case 10:
-					// second
-					timeNano = cont.Value + "000000000"
-				}
-				continue
-			}
-		}
-
-		if timeNano == "" {
-			if p.MetricTimeKey != "" {
-				p.logError(errInvalidMetricTime)
-				continue TraverseLogArray
-			}
-			timeNano = GetLogTimeNano(log)
-		}
-
-		// The number of labels must be equal to the number of label fields.
-		if len(labelExisted) != len(p.MetricLabelKeys) {
-			p.logError(errInvalidMetricLabelKeyCount)
-			continue TraverseLogArray
-		}
-
-		// The number of names must be equal to the number of name fields.
-		if len(names) != len(p.metricNamesMap) {
-			p.logError(errInvalidMetricNameCount)
-			continue TraverseLogArray
-		}
-
-		// The number of values must be equal to the number of value fields.
-		if len(values) != len(p.metricValuesMap) {
-			p.logError(errInvalidMetricValueCount)
-			continue TraverseLogArray
-		}
-
-		for key, value := range p.CustomMetricLabels {
-			metricLabels = append(metricLabels, converter.MetricLabel{Key: key, Value: value})
-		}
-
-		metricLabel := metricLabels.GetLabel()
-
-		for name, value := range p.MetricValues {
-			metricLog := &protocol.Log{
-				Time:     log.Time,
-				Contents: nil,
-			}
-			metricLog.Contents = append(metricLog.Contents, &protocol.Log_Content{
-				Key:   metricLabelsKey,
-				Value: metricLabel,
-			})
-			metricLog.Contents = append(metricLog.Contents, &protocol.Log_Content{
-				Key:   metricNameKey,
-				Value: names[name],
-			})
-			metricLog.Contents = append(metricLog.Contents, &protocol.Log_Content{
-				Key:   metricValueKey,
-				Value: values[value],
-			})
-			metricLog.Contents = append(metricLog.Contents, &protocol.Log_Content{
-				Key:   metricTimeNanoKey,
-				Value: timeNano,
-			})
-			metricLogs = append(metricLogs, metricLog)
-		}
-	}
-	return metricLogs
-}
-
 func (p *ProcessorLogToSlsMetric) logError(err error) {
 	if !p.IgnoreError {
 		logger.Warning(p.context.GetRuntimeContext(), processorLogErrorAlarmType, "process log error", err)
@@ -343,15 +177,6 @@ func (p *ProcessorLogToSlsMetric) logError(err error) {
 
 func (p *ProcessorLogToSlsMetric) logInitError(err error) {
 	logger.Warning(p.context.GetRuntimeContext(), processorInitErrorLogAlarmType, "init processor_log_to_sls_metric error", err)
-}
-
-func GetLogTimeNano(log *protocol.Log) string {
-	nanoTime := int64(log.Time) * int64(time.Second)
-	if log.TimeNs != nil {
-		nanoTime += int64(*log.TimeNs)
-	}
-	nanosecondsStr := strconv.FormatInt(nanoTime, 10)
-	return nanosecondsStr
 }
 
 func canParseToFloat64(s string) bool {
@@ -378,4 +203,207 @@ func init() {
 			IgnoreError: false,
 		}
 	}
+}
+
+// Process replaces each valid log with metric events and drops logs that fail validation.
+// Other event types pass through unchanged.
+func (p *ProcessorLogToSlsMetric) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	if in == nil || len(in.Events) == 0 {
+		return
+	}
+	outEvents := make([]models.PipelineEvent, 0, len(in.Events))
+	for _, event := range in.Events {
+		if event.GetType() == models.EventTypeLogging {
+			log, ok := event.(*models.Log)
+			if !ok {
+				continue
+			}
+			for _, metric := range p.logToMetrics(log) {
+				outEvents = append(outEvents, metric)
+			}
+			// The derived metrics replace the source log.
+			continue
+		}
+		// Non-Log events (Metric/Span/...) pass through unchanged.
+		outEvents = append(outEvents, event)
+	}
+	if len(outEvents) == 0 {
+		return
+	}
+	context.Collector().Collect(in.Group, outEvents...)
+}
+
+// logToMetrics validates the configured fields and produces one metric per value.
+func (p *ProcessorLogToSlsMetric) logToMetrics(log *models.Log) []*models.Metric {
+	contents := log.GetIndices()
+
+	names := map[string]string{}
+	values := map[string]string{}
+	// __time_nano__ (nanoseconds, as a decimal string) parsed from MetricTimeKey.
+	var timeNano string
+	// Collected labels shared by every produced metric.
+	labels := map[string]string{}
+	labelExisted := map[string]bool{}
+
+	for key, rawValue := range contents.Iterator() {
+		value := contentToString(rawValue)
+
+		// __labels__
+		if key == metricLabelsKey {
+			splitLabels := strings.Split(value, converter.LabelSeparator)
+			for _, label := range splitLabels {
+				keyValues := strings.Split(label, converter.KeyValueSeparator)
+				if len(keyValues) != 2 {
+					p.logError(errInvalidMetricLabelValue)
+					return nil
+				}
+				labelKey := keyValues[0]
+				if p.metricLabelKeysMap[labelKey] {
+					p.logError(errFieldRepeated)
+					return nil
+				}
+				// The Key of Label must follow the regular expression: ^[a-zA-Z_][a-zA-Z0-9_]*$
+				if !metricLabelKeyRegex.MatchString(labelKey) {
+					p.logError(errInvalidMetricLabelKey)
+					return nil
+				}
+				labelValue := keyValues[1]
+				// The value of Label cannot contain "|" or "#$#".
+				if strings.Contains(labelValue, converter.LabelSeparator) || strings.Contains(labelValue, converter.KeyValueSeparator) {
+					p.logError(errInvalidMetricLabelValue)
+					return nil
+				}
+				labels[labelKey] = labelValue
+			}
+			continue
+		}
+
+		// Match to the label field
+		if p.metricLabelKeysMap[key] {
+			// The value of Label cannot contain "|" or "#$#".
+			if strings.Contains(value, converter.LabelSeparator) || strings.Contains(value, converter.KeyValueSeparator) {
+				p.logError(errInvalidMetricLabelValue)
+				return nil
+			}
+			labelExisted[key] = true
+			labels[key] = value
+			continue
+		}
+
+		// Match to the name field
+		if p.metricNamesMap[key] {
+			// Metric name needs to follow the regular expression: ^[a-zA-Z_:][a-zA-Z0-9_:]*$
+			if !metricNameRegex.MatchString(value) {
+				p.logError(errInvalidMetricName)
+				return nil
+			}
+			names[key] = value
+			continue
+		}
+
+		// Match to the value field
+		if p.metricValuesMap[key] {
+			// Metric value needs to be a float type string.
+			if !canParseToFloat64(value) {
+				p.logError(errInvalidMetricValue)
+				return nil
+			}
+			values[key] = value
+			continue
+		}
+
+		if p.MetricTimeKey != "" && key == p.MetricTimeKey {
+			if !isTimeNano(value) {
+				p.logError(errInvalidMetricTime)
+				return nil
+			}
+			switch len(value) {
+			case 19:
+				// nanosecond
+				timeNano = value
+			case 16:
+				// microsecond
+				timeNano = value + "000"
+			case 13:
+				// millisecond
+				timeNano = value + "000000"
+			case 10:
+				// second
+				timeNano = value + "000000000"
+			}
+			continue
+		}
+	}
+
+	if timeNano == "" {
+		if p.MetricTimeKey != "" {
+			p.logError(errInvalidMetricTime)
+			return nil
+		}
+		timeNano = strconv.FormatUint(log.GetTimestamp(), 10)
+	}
+
+	// The number of labels must be equal to the number of label fields.
+	if len(labelExisted) != len(p.MetricLabelKeys) {
+		p.logError(errInvalidMetricLabelKeyCount)
+		return nil
+	}
+
+	// The number of names must be equal to the number of name fields.
+	if len(names) != len(p.metricNamesMap) {
+		p.logError(errInvalidMetricNameCount)
+		return nil
+	}
+
+	// The number of values must be equal to the number of value fields.
+	if len(values) != len(p.metricValuesMap) {
+		p.logError(errInvalidMetricValueCount)
+		return nil
+	}
+
+	for key, value := range p.CustomMetricLabels {
+		labels[key] = value
+	}
+
+	timestamp, err := strconv.ParseInt(timeNano, 10, 64)
+	if err != nil {
+		p.logError(errInvalidMetricTime)
+		return nil
+	}
+
+	metrics := make([]*models.Metric, 0, len(p.MetricValues))
+	for name, value := range p.MetricValues {
+		// Already validated by canParseToFloat64 above.
+		metricValue, _ := strconv.ParseFloat(values[value], 64)
+		metrics = append(metrics, models.NewSingleValueMetric(
+			names[name],
+			models.MetricTypeGauge,
+			newTagsFromMap(labels),
+			timestamp,
+			metricValue,
+		))
+	}
+	return metrics
+}
+
+// contentToString normalizes a log field to a string for metric validation.
+func contentToString(value interface{}) string {
+	switch v := value.(type) {
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+// newTagsFromMap builds a fresh models.Tags so each produced metric owns an
+// independent copy of the shared labels.
+func newTagsFromMap(labels map[string]string) models.Tags {
+	tags := models.NewTags()
+	for key, value := range labels {
+		tags.Add(key, value)
+	}
+	return tags
 }

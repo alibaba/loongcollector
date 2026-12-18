@@ -55,9 +55,13 @@ type GlobalConfig struct {
 	DelayStopSec int
 
 	EnableTimestampNanosecond bool
-	UsingOldContentTag        bool
 	EnableSlsMetricsFormat    bool
 	EnableProcessorTag        bool
+	// DefaultLogTopic is the fixed topic resolved by core for Go tag processing.
+	DefaultLogTopic string
+
+	// UsingOldContentTag keeps container fields in log contents when Go stdout opts into this setting.
+	UsingOldContentTag bool
 
 	PipelineMetaTagKey     map[string]string
 	AppendingAllEnvMetaTag bool

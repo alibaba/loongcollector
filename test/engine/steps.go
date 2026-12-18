@@ -108,6 +108,10 @@ func ScenarioInitializer(ctx *godog.ScenarioContext) {
 	ctx.Then(`^the log fields have exact kv`, verify.LogFieldExactKV)
 	ctx.Then(`^collected log field \{(.*)\} has no duplicates$`, verify.LogFieldNoDuplicates)
 	ctx.Then(`^the log tags match kv`, verify.TagKV)
+	ctx.Then(`^the log fields match exactly$`, verify.LogContentsExactly)
+	ctx.Then(`^the log group tags match exactly$`, verify.LogGroupTagsExactly)
+	ctx.Then(`^the log event tags match exactly$`, verify.LogEventTagsExactly)
+	ctx.Then(`^the log fields do not contain keys$`, verify.LogContentsExcludeKeys)
 	ctx.Then(`^the kafka partitions at least \{(\d+)\}$`, verify.KafkaPartitionsAtLeast)
 	ctx.Then(`^the kafka partitions equal \{(\d+)\}$`, verify.KafkaPartitionsEqual)
 	ctx.Then(`^the kafka partitions consistent by field \{(\S+)\}$`, verify.KafkaPartitionsConsistentByField)
@@ -120,6 +124,8 @@ func ScenarioInitializer(ctx *godog.ScenarioContext) {
 
 	// metric
 	ctx.Then(`^there is more than \{(\d+)\} metrics in \{(\d+)\} seconds$`, verify.MetricCount)
+	ctx.Then(`^the self-monitor plugin_source labels match kv`, verify.SelfMonitorPluginSourceLabelsMatchKV)
+	ctx.Then(`^the self-monitor plugin_source labels do not have container keys$`, verify.SelfMonitorPluginSourceLabelsOmitContainerKeys)
 
 	// other
 	ctx.Then(`wait \{(\d+)\} seconds`, func(ctx context.Context, t int) context.Context {

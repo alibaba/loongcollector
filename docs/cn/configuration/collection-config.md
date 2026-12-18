@@ -25,11 +25,11 @@
 |----------------------------------|------------|----------|---------|---------------------------------|
 | enable                           | bool       | 否        | true    | 是否启用当前采集配置。                       |
 | global                           | object     | 否        | 空       | 采集配置级全局参数，C++ 与 Go 侧都会读取；未列出的键可能作为扩展字段传给 Go 插件（见 `GlobalConfig::Init` 与 `extendedParams`）。                           |
-| global.StructureType             | string     | 否        | v1      | 插件系统配置结构版本：`v1` 或 `v2`（影响 Go 侧 `PluginRunner` 类型；未设置时按 v1）。               |
+| global.TopicType | string | 否 | `none` | 日志主题类型。使用 `custom` 设置固定主题；`machine_group_topic` 使用下发的机器组主题。文件采集还支持 `filepath` 和 `default`。 |
+| global.TopicFormat | string | 取决于 TopicType | 空 | `custom` 和 `machine_group_topic` 使用非空字符串作为主题。经过原生或 Go 标签处理器的日志组缺少 `__topic__` 时会补上此值，已有主题（包括空字符串）保持不变。对于 `filepath`，填写用于提取文件路径中主题的正则表达式。 |
 | global.InputIntervalMs           | int        | 否        | 1000    | **扩展（Go）Input** 侧默认调度间隔，单位毫秒（不限于 MetricInput；与 `pkg/config.GlobalConfig.InputIntervalMs` 默认一致）。               |
 | global.InputMaxFirstCollectDelayMs| int       | 否        | 10000   | 扩展 Input 首次采集前随机等待上限（毫秒）；若大于 `InputIntervalMs` 则实际按间隔封顶（见 Go `GlobalConfig` 注释）。               |
 | global.EnableTimestampNanosecond | bool       | 否        | false   | 是否在序列化等路径中启用纳秒时间戳（C++ `GlobalConfig` 与传给 Go 的全局字段一致）。               |
-| global.UsingOldContentTag        | bool       | 否        | false   | 是否使用旧版 `content` Tag 行为（C++ `GlobalConfig`）。 |
 | global.PipelineMetaTagKey        | object     | 否        | 空       | 重命名或删除采集配置级 Tag。map 中 key 为原 tag 逻辑名（如 `HOST_NAME`），value 为新物理 tag 名；空串表示删除，`__default__` 表示默认值。可配置项见下文表 1。 |
 | global.AgentEnvMetaTagKey        | object     | 否        | 空       | 环境变量元数据 Tag 映射（`ProcessorTagNative` 等读取此键名）。C++ `GlobalConfig::sNativeParam` 中还包含 **`AgentMetaTagKey`**，用于与 Go 管线 JSON 交互；若与文档/示例不一致，以当前版本源码及单测为准。 |
 | global.ExcutionTimeout           | uint       | 条件      | —       | **仅一次性采集配置**：运行超时（秒），键名为源码中的 `ExcutionTimeout`（拼写与实现对齐）；范围在代码中裁剪为约 600～604800。 |
@@ -84,3 +84,17 @@ flushers:
 | HOST_ID | 是（企业版） | **host_id** |
 | CLOUD_PROVIDER | 是（企业版） | **cloud_provider** |
 | AGENT_TAG | 是（企业版） | **agent_tag** |
+
+### Go 标准输出标签兼容
+
+`global.UsingOldContentTag` 适用于显式配置 `UsePipelineEventTags: true` 的 `service_docker_stdout` 和 `service_docker_stdout_raw`。此时默认 `false`，容器字段与原生 `input_container_stdio` 一样写入事件组标签。设置为 `true` 时写入日志正文。输入省略 `UsePipelineEventTags` 或设为 `false` 时，始终保留原有正文格式。
+
+### Go 事件 Pipeline
+
+Go 插件管理器使用 `PipelineGroupEvents`，C++ 输入通过 `PipelineEventGroup` protobuf 进入处理链。旧配置中的 `global.StructureType: v2` 仍可读取。请从新配置省略该字段，并从原来显式填写 `v1` 的配置中移除。
+
+未配置 aggregator 时，Go Pipeline 使用默认的上下文聚合器，按来源、元数据和组标签攒批，并在达到容量或刷新周期时输出。显式配置的 aggregator 优先。
+
+发往 SLS 时，C++ 按最终日志组大小检查 `max_send_log_group_size`。超过上限的 Go 批次按原顺序拆分后重试。单个事件连同组标签仍超过上限时，该事件会被丢弃并告警，其他事件继续发送。
+
+采集、处理、聚合和发送统一使用事件接口。SLS protobuf 留在协议编码和解码边界。

@@ -20,12 +20,12 @@
 #include <stddef.h>
 #endif
 
+#include <cstddef>
 #include <cstdint>
 
-#include <numeric>
-#include <sstream>
-#include <unordered_map>
-#include <utility>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #include "json/json.h"
 
@@ -63,132 +63,52 @@ typedef struct {
 } GoSlice;
 #endif
 
-struct innerContainerMeta {
-    char* podName;
-    char* k8sNamespace;
-    char* containerName;
-    char* image;
-    int k8sLabelsSize;
-    int containerLabelsSize;
-    int envSize;
-    char** k8sLabelsKey;
-    char** k8sLabelsVal;
-    char** containerLabelsKey;
-    char** containerLabelsVal;
-    char** envsKey;
-    char** envsVal;
-};
-
+// Matches PBBuffer in libGoPluginBase. Release data only through the allocating
+// module's FreeSelfMonitorPB callback, including when Windows uses a static CRT.
 typedef struct {
-    char* key;
-    char* value;
-} InnerKeyValue;
-
-typedef struct {
-    InnerKeyValue** keyValues;
-    int count;
-} InnerPluginMetric;
-
-typedef struct {
-    InnerPluginMetric** metrics;
-    int count;
-} InnerPluginMetrics;
-
-typedef struct {
-    char* alarmType;
-    char* alarmLevel;
-    char* alarmMessage;
-    char* projectName;
-    char* category;
-    char* config;
-    int count;
-} InnerGoAlarm;
-
-typedef struct {
-    InnerGoAlarm** alarms;
-    int count;
-} InnerGoAlarms;
-
-struct K8sContainerMeta {
-    std::string PodName;
-    std::string K8sNamespace;
-    std::string ContainerName;
-    std::string Image;
-    std::unordered_map<std::string, std::string> containerLabels;
-    std::unordered_map<std::string, std::string> k8sLabels;
-    std::unordered_map<std::string, std::string> envs;
-    std::string ToString() {
-        std::stringstream ss;
-        ss << "PodName: " << PodName << " K8sNamespace: " << K8sNamespace << " ContainerName: " << ContainerName
-           << " Image: " << Image;
-        ss << " containerLabels: "
-           << std::accumulate(containerLabels.begin(),
-                              containerLabels.end(),
-                              std::string(),
-                              [](const std::string& s, const std::pair<const std::string, std::string>& p) {
-                                  return s + p.first + "=" + p.second + ",";
-                              });
-        ss << " k8sLabels: "
-           << std::accumulate(k8sLabels.begin(),
-                              k8sLabels.end(),
-                              std::string(),
-                              [](const std::string& s, const std::pair<const std::string, std::string>& p) {
-                                  return s + p.first + "=" + p.second + ",";
-                              });
-        ss << " envs: "
-           << std::accumulate(envs.begin(),
-                              envs.end(),
-                              std::string(),
-                              [](const std::string& s, const std::pair<const std::string, std::string>& p) {
-                                  return s + p.first + "=" + p.second + ",";
-                              });
-        return ss.str();
-    }
-};
+    char* data;
+    size_t size;
+} SelfMonitorPBBuffer;
 
 // Methods export by plugin.
-typedef GoInt (*LoadGlobalConfigFun)(GoString);
 typedef GoInt (*LoadPipelineFun)(GoString p, GoString l, GoString c, GoInt64 k, GoString p2);
 typedef GoInt (*UnloadPipelineFun)(GoString c);
 typedef void (*StopAllPipelinesFun)(GoInt);
 typedef void (*StopFun)(GoString, GoInt);
 typedef void (*StopBuiltInModulesFun)();
 typedef void (*StartFun)(GoString);
-typedef GoInt (*InitPluginBaseFun)();
 typedef GoInt (*InitPluginBaseV2Fun)(GoString cfg);
 typedef GoInt (*ProcessPipelineEventGroupFun)(GoString c, GoSlice l, GoString p);
-typedef struct innerContainerMeta* (*GetContainerMetaFun)(GoString containerID);
 typedef char* (*GetAllContainerMetaFun)();
 typedef char* (*GetDiffContainerMetaFun)();
-typedef InnerPluginMetrics* (*GetGoMetricsFun)(GoString metricType);
-typedef InnerGoAlarms* (*GetGoAlarmsFun)();
+typedef SelfMonitorPBBuffer (*GetGoSelfMonitorMetricsPBFun)(GoString metricType);
+typedef SelfMonitorPBBuffer (*GetGoSelfMonitorAlarmsPBFun)();
+typedef void (*FreeSelfMonitorPBFun)(char* data);
 
 // Methods export by adapter.
 typedef int (*IsValidToSendFun)(long long logstoreKey);
 
-typedef int (*SendPbFun)(const char* configName,
-                         int configNameSize,
-                         const char* logstore,
-                         int logstoreSize,
-                         char* pbBuffer,
-                         int pbSize,
-                         int lines);
-typedef int (*SendPbV2Fun)(const char* configName,
-                           int configNameSize,
-                           const char* logstore,
-                           int logstoreSize,
-                           char* pbBuffer,
-                           int pbSize,
-                           int lines,
-                           const char* shardHash,
-                           int shardHashSize);
+typedef int (*SendPipelineEventGroupFun)(const char* configName,
+                                         int configNameSize,
+                                         const char* logstore,
+                                         int logstoreSize,
+                                         char* pbBuffer,
+                                         int pbSize,
+                                         int eventCount,
+                                         const char* shardHash,
+                                         int shardHashSize);
 
 
-typedef void (*RegisterLogtailCallBack)(IsValidToSendFun checkFun, SendPbFun sendFun);
-typedef void (*RegisterLogtailCallBackV2)(IsValidToSendFun checkFun, SendPbFun sendFun, SendPbV2Fun sendV2Fun);
+typedef void (*RegisterIsValidToSendFun)(IsValidToSendFun checkFun);
+typedef void (*RegisterSendPipelineEventGroupFun)(SendPipelineEventGroupFun sendFun);
 
 typedef int (*PluginAdapterVersion)();
 }
+
+namespace logtail {
+class GoPipelineBridgeUnittest;
+class SelfMonitorMetricEvent;
+} // namespace logtail
 
 // Create by david zhang. 2017/09/02 22:22:12
 class LogtailPlugin {
@@ -231,40 +151,31 @@ public:
 
     static int IsValidToSend(long long logstoreKey);
 
-    static int SendPb(const char* configName,
-                      int32_t configNameSize,
-                      const char* logstore,
-                      int logstoreSize,
-                      char* pbBuffer,
-                      int32_t pbSize,
-                      int32_t lines);
-
-    // because go pipeline supports route, but only use one flusher, so the actual logstore is given by go, not by the
-    // logstore param in FlusherSLS
-    static int SendPbV2(const char* configName,
-                        int32_t configNameSize,
-                        const char* logstore,
-                        int logstoreSize,
-                        char* pbBuffer,
-                        int32_t pbSize,
-                        int32_t lines,
-                        const char* shardHash,
-                        int shardHashSize);
-
-    K8sContainerMeta GetContainerMeta(logtail::StringView containerID);
-    K8sContainerMeta GetContainerMeta(const std::string& containerID);
+    // SendPipelineEventGroup forwards events and per-call routing overrides
+    // to the native SLS flusher. It returns 0 when accepted (including disabled
+    // profile reporting), -1 on parse or send failure, and -2 if the pipeline
+    // or its SLS flusher is missing.
+    static int SendPipelineEventGroup(const char* configName,
+                                      int32_t configNameSize,
+                                      const char* logstore,
+                                      int logstoreSize,
+                                      char* pbBuffer,
+                                      int32_t pbSize,
+                                      int32_t eventCount,
+                                      const char* shardHash,
+                                      int shardHashSize);
 
     std::string GetAllContainersMeta();
     std::string GetDiffContainersMeta();
 
-    void GetGoMetrics(std::vector<std::map<std::string, std::string>>& metircsList, const std::string& metricType);
-    void GetGoAlarms();
+    bool GetGoSelfMonitorMetrics(std::vector<logtail::SelfMonitorMetricEvent>& metricsList,
+                                 const std::string& metricType);
+    void SyncGoSelfMonitorAlarms();
 
 private:
     void* mPluginBasePtr;
     void* mPluginAdapterPtr;
 
-    LoadGlobalConfigFun mLoadGlobalConfigFun;
     LoadPipelineFun mLoadPipelineFun;
     UnloadPipelineFun mUnloadPipelineFun;
     StopAllPipelinesFun mStopAllPipelinesFun;
@@ -272,13 +183,20 @@ private:
     StopBuiltInModulesFun mStopBuiltInModulesFun;
     StartFun mStartFun;
     volatile bool mPluginValid;
+    // The fixed container reporting path owns its context for the flusher lifetime.
+    logtail::CollectionPipelineContext mPluginContainerContext;
     logtail::FlusherSLS mPluginContainerConfig;
+    std::mutex mPluginContainerMutex;
     ProcessPipelineEventGroupFun mProcessPipelineEventGroupFun;
-    GetContainerMetaFun mGetContainerMetaFun;
     GetAllContainerMetaFun mGetAllContainerMetaFun;
     GetDiffContainerMetaFun mGetDiffContainerMetaFun;
-    GetGoMetricsFun mGetGoMetricsFun;
-    GetGoAlarmsFun mGetGoAlarmsFun;
+    GetGoSelfMonitorMetricsPBFun mGetGoSelfMonitorMetricsPBFun = nullptr;
+    GetGoSelfMonitorAlarmsPBFun mGetGoSelfMonitorAlarmsPBFun = nullptr;
+    FreeSelfMonitorPBFun mFreeSelfMonitorPBFun = nullptr;
+
+#ifdef APSARA_UNIT_TEST_MAIN
+    friend class logtail::GoPipelineBridgeUnittest;
+#endif
 
     // Configuration for plugin system in JSON format.
     Json::Value mPluginCfg;
