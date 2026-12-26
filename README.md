@@ -7,14 +7,14 @@
 **Fast, Lightweight, and Battle-Tested Observability Agent**
 
 [![GitHub contributors](https://img.shields.io/github/contributors/alibaba/loongcollector)](https://github.com/alibaba/loongcollector/contributors)
-[![GitHub stars](https://img.shields.io/github/stars/alibaba/loongcollector)](https://github.com/alibaba/loongcollector/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/alibaba/loongcollector)](https://github.com/alibaba/loongcollector)
 [![GitHub issues](https://img.shields.io/github/issues/alibaba/loongcollector)](https://github.com/alibaba/loongcollector/issues)
 [![GitHub license](https://img.shields.io/github/license/alibaba/loongcollector)](https://github.com/alibaba/loongcollector/blob/main/LICENSE)
 [![Coverity Scan Build Status](https://img.shields.io/coverity/scan/28764.svg)](https://scan.coverity.com/projects/alibaba-ilogtail)
 [![Coverage Status](https://codecov.io/gh/alibaba/loongcollector/branch/main/graph/badge.svg)](https://codecov.io/gh/alibaba/loongcollector)
 [![Go Report Card](https://goreportcard.com/badge/github.com/alibaba/loongcollector)](https://goreportcard.com/report/github.com/alibaba/loongcollector)
 
-[Quick Start](#-quick-start) • [Documentation](#-documentation) • [Performance Benchmarks](#-performance-benchmarks) • [Contributing](#-contributing)
+[English manual](docs/en/README.md) • [中文手册](docs/cn/README.md) • [Quick Start](#-quick-start) • [Documentation](#-documentation) • [Performance Benchmarks](#-performance-benchmarks) • [Contributing](#-contributing)
 
 </div>
 
@@ -22,173 +22,191 @@
 
 ## Why LoongCollector?
 
-LoongCollector is a high-performance, lightweight observability data collector designed for modern cloud-native environments. Born from Alibaba's 15-year journey handling exponential traffic growth and powering tens of millions of deployments, LoongCollector delivers **10x higher throughput** with **80% lower resource usage** compared to open-source alternatives.
+LoongCollector collects logs, metrics, traces, and profiles from hosts, containers, and applications. It parses and filters events before forwarding them to one or more destinations. To try it without a backend, [collect a single line from a local file](docs/en/installation/quick-start.md).
 
-LoongCollector is a key component of LoongSuite(Alibaba's unified observability data collection suite). LoongSuite includes the following key components:
+LoongCollector is the node agent in LoongSuite, Alibaba's observability suite. Choose the components that match your data sources.
 
-* [LoongCollector](https://github.com/alibaba/loongcollector): universal node agent, which prodivdes log collection, prometheus metric collection, and network and security collection capabilities based on eBPF.
-* [LoongSuite Python Agent](https://github.com/alibaba/loongsuite-python-agent): a process agent providing instrumentaion for python applications.
-* [LoongSuite Go Agent](https://github.com/alibaba/loongsuite-go-agent): a process agent for golang with compile time instrumentation.
-* [LoongSuite Java Agent](https://github.com/alibaba/loongsuite-java-agent): a process agent for Java applications.
-* Other upcoming language agent.
+* [LoongCollector](https://github.com/alibaba/loongcollector) collects node and container data, scrapes Prometheus metrics, and supports eBPF network and security monitoring on compatible hosts.
+* [LoongSuite Python Agent](https://github.com/alibaba/loongsuite-python-agent) instruments Python applications.
+* [LoongSuite Go Agent](https://github.com/alibaba/loongsuite-go-agent) instruments Go applications at compile time.
+* [LoongSuite Java Agent](https://github.com/alibaba/loongsuite-java-agent) instruments Java applications.
 
-The LoongSuite open-source community hosts monthly online sharing meetings. The meeting access link for each meeting will be posted to GitHub Discussions and shared in the DingTalk and WeChat groups within one week prior to the event. Recordings of past meetings are available on [Bilibili](https://space.bilibili.com/630680534/lists/1530630). 
+Check [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions) for community meetings and [Bilibili](https://space.bilibili.com/630680534/lists/1530630) for past recordings.
 
 ### 🚀 Core Advantages
 
-- **⚡ High Performance**
-  - 10x higher throughput with 80% less resource usage compared to competitors
-  - Linear scaling with predictable performance growth
-
-- **🛡️ Production-Ready**
-  - Battle-tested in Alibaba's production environment for 15+ years
-  - Powers tens of millions of deployments, collecting hundreds of petabytes daily
-
-- **🔧 All-in-One Collection**
-  - Unified agent for logs, metrics, traces, events, and profiles
-  - Native Kubernetes support
-  - eBPF-powered network monitoring and security event collection
-
-- **🎯 Pluggable Architecture**
-  - 100+ built-in plugins with multi-language development (C++, Go)
-  - Powerful SPL engine for flexible data processing
-
-- **⚙️ Advanced Management**
-  - Remote configuration management via SLS console, SDK, K8s Operator
-  - Self-monitoring, flow control, resource control, alarms, and statistics collection.
+- **⚡ Performance**. Native inputs and processors handle file reading, parsing, and batching in C++. Measure throughput with your own data using the [performance test guide](docs/en/developer-guide/test/benchmark.md).
+- **🛡️ Recovery**. File checkpoints track read positions. Persist the [data directory](docs/en/installation/loongcollector-dir.md) across restarts and test your log rotation policy.
+- **🔧 Data sources**. Collect multiple types of telemetry with one agent. Use [Kubernetes discovery](docs/en/installation/start-with-k8s.md) to select workloads by namespace and labels.
+- **🎯 Plugins**. Combine [native and Go plugins](docs/en/plugins/overview.md), or use [SPL](docs/en/plugins/processor/spl/processor-spl-native.md) on supported Linux builds.
+- **⚙️ Management**. Manage configurations locally or through [ConfigServer](docs/en/config-server/usage-instructions.md). Collect internal metrics and alarms to monitor the agent itself.
 
 ### 📊 Performance Benchmarks
 
+The following tables summarize a [benchmark on a 32-vCPU instance with 64 GB of RAM](test/benchmark/e2e/README.md). Results depend on the tested versions, record sizes, parsing rules, and destinations. A dash means the report lists no result for that scenario.
+
 **Maximum Throughput Comparison**
 
-| Log Type | LoongCollector | FluentBit | Vector | Filebeat |
+| Log Type | LoongCollector | Fluent Bit | Vector | Filebeat |
 |----------|----------------|-----------|--------|----------|
 | Single Line | **546 MB/s** | 36 MB/s | 38 MB/s | 9 MB/s |
 | Multi-line | **238 MB/s** | 24 MB/s | 22 MB/s | 6 MB/s |
-| Regex Parsing | **68 MB/s** | 19 MB/s | 12 MB/s | Not Supported |
-
-*📈 **Breaking Point Analysis**: While competitors hit CPU saturation at ~40 MB/s, LoongCollector maintains linear scaling up to **546 MB/s** on a single processing thread.*
-
+| Regex Parsing | **68 MB/s** | 19 MB/s | 12 MB/s | — |
 
 **Resource Efficiency at 10 MB/s Processing Load**
 
-| Scenario | LoongCollector | FluentBit | Vector | Filebeat |
+| Scenario | LoongCollector | Fluent Bit | Vector | Filebeat |
 |----------|----------------|-----------|--------|----------|
-| Simple Line (512B) | 3.40% CPU<br>29.01 MB RAM | 12.29% CPU (+261%)<br>46.84 MB RAM (+61%) | 35.80% CPU (+952%)<br>83.24 MB RAM (+186%) | **Performance Insufficient** |
-| Multi-line (512B) | 5.82% CPU<br>29.39 MB RAM | 28.35% CPU (+387%)<br>46.39 MB RAM (+57%) | 55.99% CPU (+862%)<br>85.17 MB RAM (+189%) | **Performance Insufficient** |
-| Regex (512B) | 14.20% CPU<br>34.02 MB RAM | 37.32% CPU (+162%)<br>46.44 MB RAM (+36%) | 43.90% CPU (+209%)<br>90.51 MB RAM (+166%) | **Not Supported** |
+| Single line (512 B) | 3.40% CPU<br>29.01 MB RAM | 12.29% CPU<br>46.84 MB RAM | 35.80% CPU<br>83.24 MB RAM | Below target rate |
+| Multi-line (512 B) | 5.82% CPU<br>29.39 MB RAM | 28.35% CPU<br>46.39 MB RAM | 55.99% CPU<br>85.17 MB RAM | Below target rate |
+| Regex (512 B) | 14.20% CPU<br>34.02 MB RAM | 37.32% CPU<br>46.44 MB RAM | 43.90% CPU<br>90.51 MB RAM | — |
 
-## 🏗️ Performance And Reliability Architecture Highlights
+## 🏗️ Performance and Reliability Architecture Highlights
 
-**1. Memory Arena: Zero-Copy Design**
-- Shared memory pool (SourceBuffer) stores all string data once per event group
-- String_view references point to original data segments instead of copying
+**1. Memory management**
 
-**2. Lock-Free Event Pool**
-- Thread-aware allocation strategies eliminate lock contention
-- Same-thread pools for direct reuse, double-buffer pools for cross-thread scenarios
+A [source buffer](core/common/memory/SourceBuffer.h) stores data shared by an event group. String views can refer to parts of the buffer without copying the bytes.
 
-**3. Zero-Copy Serialization: Direct Network Output**
-- Bypasses intermediate Protobuf objects, serializes directly to network format
+**2. Event reuse**
 
-**4. Multi-Tenant Pipeline Isolation**
-- High-low watermark feedback queues prevent pipeline interference
-- Independent resource allocation per pipeline with automatic back-pressure control
-- Ensures one pipeline failure doesn't affect others
+The [event pool](core/models/EventPool.h) reuses objects. Thread-local pools can avoid locking, while shared pools use locks to coordinate access.
 
-**5. Fair Resource Allocation**
-- Priority-aware round-robin scheduling ensures fairness while respecting business priorities
-- Higher priority pipelines always processed first, fair distribution within same priority level
-- Automatic resource yielding when constraints occur
+**3. Serialization**
 
-**6. Self-Healing Network Resilience**
-- Adaptive concurrency limiting per destination using AIMD (Additive Increase, Multiplicative Decrease)
-- Fast failure detection and gradual recovery to prevent network jitter
-- Zero data loss guarantee with intelligent back-pressure control
+The [SLS serializer](core/collection_pipeline/serializer/SLSSerializer.cpp) can encode log groups in the Protobuf wire format for delivery.
 
-## 🏭 Production Validation: Battle-Tested at Scale
+**4. Pipeline backpressure**
 
-LoongCollector has been battle-tested in some of the world's most demanding production environments:
+[Bounded queues](core/collection_pipeline/queue/BoundedQueueInterface.h) stop accepting work at the high watermark and resume at the low watermark. Pipelines still share process and host resources.
 
-- **Alibaba Group**: Powers the entire Alibaba ecosystem including Double 11 shopping festival
-- **Alibaba Cloud**: Serves tens of thousands of enterprise customers
-- **Ant Group**: Handles financial transaction observability at massive scale
-- **Daily Data Volume**: Hundreds of petabytes of observability data
-- **Deployment Scale**: Tens of millions of active deployments
+**5. Scheduling**
+
+The processing queue manager uses pipeline priorities to select work. Test competing workloads together when setting priorities.
+
+**6. Network recovery**
+
+The [concurrency limiter](core/collection_pipeline/limiter/ConcurrencyLimiter.cpp) adjusts concurrent sends based on successes and failures. Delivery during outages depends on the flusher, available buffer space, retry limits, and source retention.
+
+## 🏭 Production Validation at Scale
+
+LoongCollector grew out of the log collector used in Alibaba's Apsara clusters. The [project history](docs/en/about/brief-history.md) describes how the team handled file rotation, network interruptions, bursts of traffic, and the move to containerized workloads. For deployment planning, compare [benchmark results](https://alibaba.github.io/loongcollector/dev/bench/record.html) with measurements under your own workload.
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Docker (for building from source)
-- Go 1.26.12+ (for building from source)
+
+For a prebuilt Linux package, follow the [host quick start](docs/en/installation/quick-start.md). To use a published image, skip to [Docker Quick Start](#docker-quick-start).
+
+For a Linux source build, use Git, GNU Make, Docker Engine, and a host Go toolchain that meets the version in [go.mod](go.mod). Use a fresh checkout. The build cleans `output/` and `core/build/`. See [Build from source](docs/en/installation/sources/build.md) for dependencies and build options.
 
 ### Build and Run
 
 ```bash
-# Clone the repository
-git clone https://github.com/alibaba/loongcollector.git
+git clone --recurse-submodules https://github.com/alibaba/loongcollector.git
 cd loongcollector
-git submodule update --init
-
-# Build LoongCollector
-make all
-cd output
-
-# Start LoongCollector
-nohup ./loongcollector > stdout.log 2> stderr.log &
+go version
+docker version
+make all DOCKER_BUILD_EXPORT_GO_ENVS=false DOCKER_BUILD_COPY_GIT_CONFIGS=false DOCKER_BUILD_USE_BUILDKIT=false
 ```
 
-LoongCollector is now running.
+After a successful build, check [runtime dependencies](docs/en/installation/os.md) and run the following commands from the repository root. The example reads one file and prints matching events to standard output.
+
+```bash
+cd output
+mkdir -p conf/continuous_pipeline_config/local
+cat >conf/continuous_pipeline_config/local/quickstart.yaml <<'YAML'
+enable: true
+inputs:
+  - Type: input_file
+    FilePaths: ["./simple.log"]
+processors:
+  - Type: processor_parse_regex_native
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys: [message]
+flushers:
+  - Type: flusher_stdout
+    OnlyStdout: true
+YAML
+touch simple.log
+./loongcollector >stdout.log 2>stderr.log &
+collector_pid=$!
+printf '%s\n' 'Hello, LoongCollector!' >>simple.log
+```
+
+Allow a few seconds for collection and batching, then run `grep -F 'Hello, LoongCollector!' stdout.log`. If the message is missing, check `stderr.log` and `log/loongcollector.LOG`. To stop the test, run `kill "$collector_pid"` followed by `wait "$collector_pid"` in the same terminal.
 
 ### Docker Quick Start
 
-```bash
-# Build the Docker image alibaba/loongcollector:0.0.1
-make dist
-make docker
+This independent example runs on Linux with a local Docker daemon. It mounts only a temporary configuration directory and reads a file inside the container.
 
-# Run with default configuration
-docker run -d --name loongcollector \
-  -v /:/logtail_host:ro \
-  -v /var/run:/var/run \
-  alibaba/loongcollector:0.0.1
+```bash
+IMAGE=ghcr.io/alibaba/loongcollector:3.4.4
+CONFIG_DIR=$(mktemp -d)
+cat >"${CONFIG_DIR:?Create a temporary directory first}/quickstart.yaml" <<'YAML'
+enable: true
+inputs:
+  - Type: input_file
+    FilePaths: ["/usr/local/loongcollector/simple.log"]
+processors:
+  - Type: processor_parse_regex_native
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys: [message]
+flushers:
+  - Type: flusher_stdout
+    OnlyStdout: true
+YAML
+container_id=$(docker run -d -e LOONG_SEND_RUNNING_STATUS=false \
+  --mount "type=bind,src=${CONFIG_DIR:?Create a temporary directory first},dst=/usr/local/loongcollector/conf/continuous_pipeline_config/local,readonly" \
+  "$IMAGE") &&
+  docker exec "$container_id" sh -c 'echo hello-from-file >>simple.log'
 ```
+
+In the same terminal, wait a few seconds, check the output and remove the test container and its configuration.
+
+```bash
+docker logs "$container_id" 2>&1 | grep -F hello-from-file
+docker stop "$container_id" && docker rm "$container_id"
+rm "${CONFIG_DIR:?Use the original terminal}/quickstart.yaml" && rmdir "$CONFIG_DIR"
+```
+
+To collect logs from another container, follow [Running with Docker](docs/en/installation/start-with-container.md).
 
 ## 📚 Documentation
 
-- **[User Manual](https://cnops.com.cn/projects/loongcollector/docs/lc--readme)** - Comprehensive documentation
-- **[Installation Guide](https://cnops.com.cn/projects/loongcollector/docs/lc--quick-start)** - Step-by-step setup
-- **[Configuration Reference](https://cnops.com.cn/projects/loongcollector/docs/lc--collection-config)** - Detailed configuration options
-- **[Plugin Directory](https://cnops.com.cn/projects/loongcollector/docs/lc--overview)** - Complete plugin documentation
-- **[Developer Guide](https://cnops.com.cn/projects/loongcollector/docs/lc--development-environment)** - Contributing and development
+- Browse the [English manual](docs/en/SUMMARY.md) or [中文手册](docs/cn/SUMMARY.md).
+- [Installation guide](docs/en/installation/quick-start.md) covers a first run on Linux.
+- [Configuration reference](docs/en/configuration/collection-config.md) explains pipeline structure and hot reloads.
+- [Plugin directory](docs/en/plugins/overview.md) lists inputs, processors, aggregators, and flushers.
+- [Developer guide](docs/en/developer-guide/development-environment.md) covers the build environment and incremental builds.
 
 ## 🤝 Contributing
 
-We welcome contributions from the community! Here are some ways you can help:
+Read the [contribution guide](docs/en/contributing/CONTRIBUTING.md) to get started.
 
-- **[Report Bugs](https://github.com/alibaba/loongcollector/issues)** - Help us identify and fix issues
-- **[Improve Documentation](https://github.com/alibaba/loongcollector/labels/documentation)** - Enhance our docs
-- **[Review Code](https://github.com/alibaba/loongcollector/pulls)** - Review feature proposals and PRs
-- **[Contribute Plugins](https://github.com/alibaba/loongcollector/issues)** - Develop new input, processor, or flusher plugins
+- [Report a bug](https://github.com/alibaba/loongcollector/issues) with the version, sanitized configuration, sample input, and expected output.
+- [Improve the documentation](https://github.com/alibaba/loongcollector/labels/documentation) and keep both language versions in sync.
+- [Review pull requests](https://github.com/alibaba/loongcollector/pulls) or [develop a plugin](docs/en/developer-guide/plugin-development/plugin-development-guide.md).
 
 ## 📞 Contact Us
 
-- **GitHub Issues**: [Report bugs and feature requests](https://github.com/alibaba/loongcollector/issues)
-- **GitHub Discussions**: [Join community discussions](https://github.com/alibaba/loongcollector/discussions)
+- [Report bugs and feature requests on GitHub](https://github.com/alibaba/loongcollector/issues)
+- [Join GitHub Discussions](https://github.com/alibaba/loongcollector/discussions)
 
 ### Community Channels
 
-- **Bilibili**: [阿里云SLS](https://space.bilibili.com/630680534)
-- **Zhihu**: [LoongCollector社区](https://www.zhihu.com/column/c_1533139823409270785)
-- **WeChat/DingTalk**: LoongCollector社区
+- [阿里云 SLS on Bilibili](https://space.bilibili.com/630680534)
+- [LoongCollector on Zhihu](https://www.zhihu.com/column/c_1533139823409270785)
+- Scan the code for the LoongCollector community on WeChat or DingTalk.
 
 <div align="center">
 <img src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/chatgroup/chatgroup_20260203.png" alt="Community QR Code" width="80%"/>
 </div>
 
-### Other LoongSuite components's Community contact information
+### Other LoongSuite communities
 
-We are looking forward to your feedback and suggestions. You can scan the QR code below to engage with us.
+Scan the QR code for the language community you want to join.
 
 | LoongSuite Python SIG | LoongSuite Go SIG | LoongSuite Java SIG |
 |----|----|----|

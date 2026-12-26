@@ -33,7 +33,7 @@ iLogtail（现名 LoongCollector）是一款可观测数据采集器，可在物
 
 ## 项目导师
 
-玄飏（<yangzehua.yzh@alibaba-inc.com>）
+玄飏。如需讨论当前版本，请前往 [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions)。
 
 ## 项目难度
 

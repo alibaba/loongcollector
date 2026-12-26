@@ -29,7 +29,7 @@ iLogtail 使用 Go 插件对接多种输入和输出系统。iLogtail 2.0 引入
 
 ## 项目导师
 
-阿柄（<bingchang.cbc@alibaba-inc.com>）
+阿柄。如需讨论当前版本，请前往 [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions)。
 
 ## 项目难度
 
