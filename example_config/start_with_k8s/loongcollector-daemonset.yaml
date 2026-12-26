@@ -12,111 +12,66 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# For a trusted Linux/containerd test cluster only. The runtime socket gives access to the node.
+# Checkpoints in emptyDir are lost when the Pod is deleted.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: loongcollector-ds
-  namespace: loongcollector
-  labels:
-    k8s-app: loongcollector-ds
+  namespace: lc-nginx-example
 spec:
   selector:
     matchLabels:
-      k8s-app: loongcollector-ds
+      app: loongcollector-ds
   template:
     metadata:
       labels:
-        k8s-app: loongcollector-ds
+        app: loongcollector-ds
     spec:
-      tolerations:
-        - operator: Exists # deploy on all nodes
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/os: linux
       containers:
-        - name: loongcollector
-          env:
-            - name: ALIYUN_LOG_ENV_TAGS # add log tags from env
-              value: _node_name_|_node_ip_
-            - name: _node_name_
-              valueFrom:
-                fieldRef:
-                  apiVersion: v1
-                  fieldPath: spec.nodeName
-            - name: _node_ip_
-              valueFrom:
-                fieldRef:
-                  apiVersion: v1
-                  fieldPath: status.hostIP
-            - name: cpu_usage_limit # loongcollector's self monitor cpu limit
-              value: "1"
-            - name: mem_usage_limit # loongcollector's self monitor mem limit
-              value: "512"
-            - name: default_access_key_id # accesskey id if you want to flush to SLS
-              valueFrom:
-                secretKeyRef:
-                  name: loongcollector-secret
-                  key: access_key_id
-                  optional: true
-            - name: default_access_key # accesskey secret if you want to flush to SLS
-              valueFrom:
-                secretKeyRef:
-                  name: loongcollector-secret
-                  key: access_key
-                  optional: true
-          # Image tag: align with https://github.com/alibaba/loongcollector/releases (e.g. v3.3.2 -> tag 3.3.2)
-          image: >-
-            sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2
+        - name: collector
+          image: ghcr.io/alibaba/loongcollector:3.4.4
           imagePullPolicy: IfNotPresent
-          resources:
-            limits:
-              cpu: 1000m
-              memory: 1Gi
-            requests:
-              cpu: 400m
-              memory: 384Mi
+          env:
+            - name: CONTAINERD_SOCK_PATH
+              value: /run/containerd/containerd.sock
+            - name: docker_file_cache_path
+              value: /usr/local/loongcollector/data/docker_path_config.json
+            - name: LOONG_SEND_RUNNING_STATUS
+              value: "false"
           volumeMounts:
-            - mountPath: /var/run # for container runtime socket
-              name: run
-            - mountPath: /logtail_host # for log access on the node
-              mountPropagation: HostToContainer
-              name: root
+            - name: config
+              mountPath: /usr/local/loongcollector/conf/continuous_pipeline_config/local
               readOnly: true
-            - mountPath: /usr/local/loongcollector/data # for checkpoint between container restart
-              name: checkpoint
-            - mountPath: /usr/local/loongcollector/conf/continuous_pipeline_config/local # mount config dir
-              name: user-config
+            - name: runtime
+              mountPath: /run/containerd/containerd.sock
               readOnly: true
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /usr/local/loongcollector/loongcollector_control.sh
-                  - stop
-                  - "3"
-          livenessProbe:
-            failureThreshold: 3
-            httpGet:
-              path: /liveness
-              port: 7953
-              scheme: HTTP
-            initialDelaySeconds: 3
-            periodSeconds: 10
-            successThreshold: 1
-            timeoutSeconds: 1
-      dnsPolicy: ClusterFirstWithHostNet
-      hostNetwork: true
+            - name: pod-logs
+              mountPath: /logtail_host/var/log/pods
+              readOnly: true
+            - name: host-proc
+              mountPath: /logtail_host/proc
+              readOnly: true
+            - name: data
+              mountPath: /usr/local/loongcollector/data
       volumes:
-        - hostPath:
-            path: /var/run
-            type: Directory
-          name: run
-        - hostPath:
-            path: /
-            type: Directory
-          name: root
-        - hostPath:
-            path: /etc/loongcollector-loongcollector-ds/checkpoint
-            type: DirectoryOrCreate
-          name: checkpoint
-        - configMap:
-            defaultMode: 420
+        - name: config
+          configMap:
             name: loongcollector-user-cm
-          name: user-config
+        - name: runtime
+          hostPath:
+            path: /run/containerd/containerd.sock
+            type: Socket
+        - name: pod-logs
+          hostPath:
+            path: /var/log/pods
+            type: Directory
+        - name: host-proc
+          hostPath:
+            path: /proc
+            type: Directory
+        - name: data
+          emptyDir: {}

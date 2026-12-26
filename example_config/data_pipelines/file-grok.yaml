@@ -12,27 +12,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# To process data by grok.
-# Before Process: {"content": "10.0.0.0 GET /index.html 15824 0.043"}
-# After Process: {"client":"10.0.0.0","method":"GET","request":"/index.html","bytes":"15824","duration":"0.043"}
-#
-# You may change SourceKey and other parameters.
-# For a full list of parameters, visit https://ilogtail.gitbook.io/ilogtail-docs/plugins/processor/processor-grok.md
+# Create samples/ under the installation directory and load this file before appending data.
+# Parse a single request with a custom Grok pattern.
+# printf '%s\n' '192.0.2.10 GET /index.html 15824 0.043' >> samples/grok.log
+# Expected fields: {"client":"192.0.2.10","method":"GET","request":"/index.html","bytes":"15824","duration":"0.043"}
+# See docs/en/plugins/processor/extended/processor-grok.md.
 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - ./samples/grok.log
 processors:
   - Type: processor_grok
     SourceKey: content
     KeepSource: false
     CustomPatterns:
       HTTP: '%{IP:client} %{WORD:method} %{URIPATHPARAM:request} %{NUMBER:bytes} %{NUMBER:duration}'
-    Match: 
-      - '%{HTTP}'
-    IgnoreParseFailure: false
+    Match:
+      - '^%{HTTP}$'
+    IgnoreParseFailure: true
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true

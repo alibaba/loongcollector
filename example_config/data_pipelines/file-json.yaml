@@ -12,18 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# To collect json format data from file.
-# Before Process: {"content": "{\"key1\":\"value1\",\"key2\":2}"}
-# After Process: {"key1":"value1","key2":"2"}
-#
-# You may change SourceKey and other parameters.
-# For a full list of parameters, visit https://ilogtail.gitbook.io/ilogtail-docs/plugins/processor/json
+# Create samples/ under the installation directory and load this file before appending data.
+# Parse one JSON object per line.
+# printf '%s\n' '{"key1":"value1","key2":2}' >> samples/json.log
+# Expected fields: {"key1":"value1","key2":"2"}
+# See docs/en/plugins/processor/extended/processor-json.md.
 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - ./samples/json.log
 processors:
   - Type: processor_json
     SourceKey: content
@@ -31,9 +30,5 @@ processors:
     ExpandDepth: 1
     ExpandConnector: ""
 flushers:
-  - Type: flusher_sls
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: test_project
-    LogstoreName: test_logstore
   - Type: flusher_stdout
     OnlyStdout: true

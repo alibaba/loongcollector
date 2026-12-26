@@ -12,31 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# To collect multi-line Java stack trace.
-# In File:
-# 2022-08-09 14:47:17  [ main:1 ] - [ ERROR ] com.aliyun.NullPointerTest.main(NullPointerTest.java:13) Param Error
-# java.lang.NullPointerException
-#         at com.aliyun.NullPointerTest.main(NullPointerTest.java:11)
-# After Process:
-# {"content":"2022-08-09 14:47:17  [ main:1 ] - [ ERROR ] com.aliyun.NullPointerTest.main(NullPointerTest.java:13) Param Error\njava.lang.NullPointerException\n\tat com.aliyun.NullPointerTest.main(NullPointerTest.java:11)"}
-#
-# You may change SplitRegex according to multi-line header.
-# For a full list of parameters, visit https://ilogtail.gitbook.io/ilogtail-docs/plugins/processor/split-log-regex
+# Create samples/ under the installation directory and load this file before appending data.
+# Group the lines of an exception into one event at file input.
+# processor_split_log_regex only splits text already in one event.
+# printf '%s\n' '2022-08-09 14:47:17  [main] ERROR invalid value' 'java.lang.IllegalArgumentException' '    at Demo.main(Demo.java:11)' >> samples/java.log
+# Expected fields: {"content":"2022-08-09 14:47:17  [main] ERROR invalid value\njava.lang.IllegalArgumentException\n    at Demo.main(Demo.java:11)"}
+# Allow time for the final event to flush. Stdout may display content as bytes.
+# See docs/en/plugins/input/native/input-file.md.
 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-processors:
-  - Type: processor_split_log_regex
-    SplitRegex: \d+-\d+-\d+\s\d+:\d+:\d+\s\[.*
-    SplitKey: content
-    PreserveOthers: true
+    FilePaths:
+      - ./samples/java.log
+    Multiline:
+      StartPattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} +\[.*'
+    FlushTimeoutSecs: 3
 flushers:
-  - Type: flusher_sls
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: test_project
-    LogstoreName: test_logstore
   - Type: flusher_stdout
     OnlyStdout: true

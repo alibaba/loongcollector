@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Create a new test namespace. Stop if the name is already in use.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: loongcollector
+  name: lc-nginx-example

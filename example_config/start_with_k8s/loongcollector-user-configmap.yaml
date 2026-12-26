@@ -12,24 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Only collect the test workload. Send a local test request as described in example_config/README.en.md.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: loongcollector-user-cm
-  namespace: loongcollector
+  namespace: lc-nginx-example
 data:
   nginx_stdout.yaml: |
     enable: true
     inputs:
-      - Type: service_docker_stdout
-        Stderr: false
-        Stdout: true                # only collect stdout
-        IncludeK8sLabel:
-          app: nginx                # choose containers with this label
+      - Type: input_container_stdio
+        IgnoringStderr: true
+        ContainerFilters:
+          K8sNamespaceRegex: '^lc-nginx-example$'
+          K8sContainerRegex: '^nginx$'
+          IncludeK8sLabel:
+            app: '^lc-example-nginx$'
+        ExternalK8sLabelTag:
+          app: app
     processors:
-      - Type: processor_regex       # structure log
+      - Type: processor_regex
         SourceKey: content
-        Regex: '([\d\.:]+) - (\S+) \[(\S+) \S+\] \"(\S+) (\S+) ([^\\"]+)\" (\d+) (\d+) \"([^\\"]*)\" \"([^\\"]*)\" \"([^\\"]*)\"'
+        Regex: '^(\S+) - (\S+) \[([^\]]+)\] "(\S+) (\S+) ([^"]+)" (\d{3}) (\d+) "([^"]*)" "([^"]*)" "([^"]*)"$'
         Keys:
           - remote_addr
           - remote_user
@@ -42,6 +47,11 @@ data:
           - http_referer
           - http_user_agent
           - http_x_forwarded_for
+        NoMatchError: false
+      - Type: processor_filter_regex
+        Include:
+          status: '^\d{3}$'
     flushers:
       - Type: flusher_stdout
         OnlyStdout: true
+        Tags: true
