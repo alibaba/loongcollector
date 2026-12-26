@@ -22,10 +22,15 @@
 
 - **Log / Metric / Span**：基于 `IsSupportedEvent` 或序列化/路由路径，插件明确支持处理的 `PipelineEvent` 类型。
 
-**扩展 Processor / 扩展 Flusher / Aggregator / Extension**
+**扩展 Processor / Extension**
 
-- **v1 接口 / v2 接口**：是否实现 v1（`ProcessLogs` / `Flush(LogGroup)` / `Aggregator.Add`）或 v2（`Process(PipelineGroupEvents)` / `Export` / `FlushInterceptor.Intercept` 等）处理路径。
-- **Log / Metric / Span**：对该事件类型的支持；`v1`/`v1&v2`/`v2` 表示明确实现，`透传未知` 表示代码中无类型特化信号（可能随 Pipeline 透传）。
+- **v1 接口 / v2 接口**表示插件是否实现对应的兼容接口，例如 `ProcessLogs` / `Process`，或 `FlushInterceptor.Intercept`。
+- **Log / Metric / Span**表示插件支持的事件类型。`v1` / `v1&v2` / `v2` 标明具体接口。`透传` 表示插件明确保留该类型的事件。`透传未知` 表示实现未标明该类型的处理方式。
+
+**扩展 Flusher / Aggregator**
+
+- Aggregator 用 `Record` 接收事件组，经 `Record` 或 `GetResult` 提交结果。扩展 Flusher 用 `Export` 接收一批事件组。
+- **Log / Metric / Span**表示插件对相应事件类型的支持。`日志记录` 表示将事件内容转换为日志格式，`按输出协议` 表示支持范围取决于所选编码，`基本字段` 表示仅输出事件的公共字段。
 
 ## 输入
 
@@ -62,6 +67,7 @@
 | `input_command`<br>[脚本执行数据](input/extended/input-command.md) | 社区<br>[didachuxing](https://github.com/didachuxing) | ✓ | — | — | 采集脚本执行数据。 |
 | `metric_debug_file`<br>[文本日志（debug）](input/extended/metric-debug-file.md) | SLS 官方 | ✓ | — | — | 用于调试的读取文件内容的插件。 |
 | `metric_input_example`<br>[MetricInput 示例插件](input/extended/metric-input-example.md) | SLS 官方 | — | ✓ | — | MetricInput 示例插件。 |
+| `metric_input_netping`<br>[网络连通性监控](input/extended/metric-input-netping.md) | 社区 | — | ✓ | — | 通过 ICMP、TCP 和 HTTP 探测网络连通性并输出指标。 |
 | `metric_meta_host`<br>[主机 Meta 数据](input/extended/metric-meta-host.md) | SLS 官方 | — | ✓ | — | 主机 Meta 数据。 |
 | `metric_mock`<br>[Mock 数据-Metric](input/extended/metric-mock.md) | SLS 官方 | — | ✓ | — | 生成 metric 模拟数据的插件。 |
 | `metric_system_v2`<br>[主机监控数据](input/extended/metric-system.md) | SLS 官方 | — | ✓ | — | 主机监控数据。 |
@@ -111,42 +117,52 @@
 
 | 名称 | 提供方 | v1 接口 | v2 接口 | Log | Metric | Span | 简介 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `processor_add_fields`<br>[添加字段](processor/extended/processor-add-fields.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 添加字段。 |
-| `processor_appender`<br>[追加字段](processor/extended/processor-appender.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 追加字段。 |
-| `processor_cloud_meta`<br>[添加云资产信息](processor/extended/processor-cloudmeta.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 为日志增加云平台元数据信息。 |
-| `processor_default`<br>[原始数据](processor/extended/processor-default.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 不对数据任何操作，只是简单的数据透传。 |
-| `processor_desensitize`<br>[数据脱敏](processor/extended/processor-desensitize.md) | SLS 官方<br>[Takuka0311](https://github.com/Takuka0311) | ✓ | — | v1 | 透传未知 | 透传未知 | 对敏感数据进行脱敏处理。 |
-| `processor_dict_map`<br>[字段值映射处理](processor/extended/processor-dict-map.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 对指定字段的值查表映射. |
-| `processor_drop`<br>[丢弃字段](processor/extended/processor-drop.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 丢弃字段。 |
-| `processor_encrypt`<br>[字段加密](processor/extended/processor-encrypy.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 加密字段 |
-| `processor_fields_with_conditions`<br>[条件字段处理](processor/extended/processor-fields-with-condition.md) | 社区<br>[pj1987111](https://github.com/pj1987111) | ✓ | — | v1 | 透传未知 | 透传未知 | 根据日志部分字段的取值，动态进行字段扩展或删除。 |
-| `processor_filter_regex`<br>[日志过滤](processor/extended/processor-filter-regex.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 通过正则匹配过滤日志。 |
-| `processor_gotime`<br>[时间提取（Go 时间格式）](processor/extended/processor-gotime.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 以 Go 语言时间格式解析原始日志中的时间字段。 |
-| `processor_grok`<br>[Grok](processor/extended/processor-grok.md) | SLS 官方<br>[Takuka0311](https://github.com/Takuka0311) | ✓ | — | v1 | 透传未知 | 透传未知 | 通过 Grok 语法对数据进行处理 |
-| `processor_json`<br>[Json](processor/extended/processor-json.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 实现对 Json 格式日志的解析。 |
-| `processor_log_to_sls_metric`<br>[日志转 sls metric](processor/extended/processor-log-to-sls-metric.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 将日志转 sls metric |
-| `processor_otel_metric`<br>[otel Metric格式转换](processor/extended/processor-otel-metric.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | OpenTelemetry Metric 数据格式转换。 |
-| `processor_otel_trace`<br>[otel Trace格式转换](processor/extended/processor-otel-trace.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | OpenTelemetry Trace 数据格式转换。 |
-| `processor_packjson`<br>[字段打包](processor/extended/processor-packjson.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 可添加指定的字段（支持多个）以 JSON 格式打包成单个字段。 |
-| `processor_rate_limit`<br>[日志限速](processor/extended/processor-rate-limit.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 用于对日志进行限速处理，确保在设定的时间窗口内，具有相同索引值的日志条目的数量不超过预定的速率限制。 |
-| `processor_regex`<br>[正则](processor/extended/processor-regex.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 通过正则匹配的模式实现文本日志的字段提取。 |
-| `processor_rename`<br>[重命名字段](processor/extended/processor-rename.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 重命名字段。 |
-| `processor_split_char`<br>[分隔符](processor/extended/processor-delimiter.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 通过单字符的分隔符提取字段。 |
-| `processor_split_key_value`<br>[键值对](processor/extended/processor-split-key-value.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 通过切分键值对的方式提取字段。 |
-| `processor_split_log_regex`<br>[多行切分](processor/extended/processor-split-log-regex.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 实现多行日志（例如 Java 程序日志）的采集。 |
-| `processor_split_string`<br>[分隔符](processor/extended/processor-delimiter.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 通过多字符的分隔符提取字段。 |
-| `processor_string_replace`<br>[字符串替换](processor/extended/processor-string-replace.md) | SLS 官方<br>[pj1987111](https://github.com/pj1987111) | ✓ | — | v1 | 透传未知 | 透传未知 | 通过全文匹配、正则匹配、去转义字符等方式对文本日志进行内容替换。 |
-| `processor_strptime`<br>[时间提取（strptime 格式）](processor/extended/processor-strptime.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 从指定字段中提取日志时间，时间格式为 [Linux strptime](http://man7.org/linux/man-pages/man3/strptime.3.html)。 |
+| `processor_add_fields`<br>[添加字段](processor/extended/processor-add-fields.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 添加字段。 |
+| `processor_anchor`<br>[锚点](processor/extended/processor-anchor.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过起止锚点提取字段。 |
+| `processor_appender`<br>[追加字段](processor/extended/processor-appender.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 追加字段。 |
+| `processor_base64_decoding`<br>[Base64 解码](processor/extended/processor-base64-decoding.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 对字段值进行 Base64 解码。 |
+| `processor_base64_encoding`<br>[Base64 编码](processor/extended/processor-base64-encoding.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 对字段值进行 Base64 编码。 |
+| `processor_cloud_meta`<br>[添加云资产信息](processor/extended/processor-cloudmeta.md) | SLS 官方 | ✓ | ✓ | v1&v2 | v2 | v2 | 为日志增加云平台元数据信息（v2 写入 PipelineEventGroup Tag，对所有事件类型生效）。 |
+| `processor_csv`<br>[CSV 解析](processor/extended/processor-csv.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 按 CSV 格式解析字段。 |
+| `processor_default`<br>[原始数据](processor/extended/processor-default.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 不对数据任何操作，只是简单的数据透传。 |
+| `processor_desensitize`<br>[数据脱敏](processor/extended/processor-desensitize.md) | SLS 官方<br>[Takuka0311](https://github.com/Takuka0311) | ✓ | ✓ | v1&v2 | 透传 | 透传 | 对敏感数据进行脱敏处理。 |
+| `processor_dict_map`<br>[字段值映射处理](processor/extended/processor-dict-map.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 对指定字段的值查表映射. |
+| `processor_drop`<br>[丢弃字段](processor/extended/processor-drop.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 丢弃字段。 |
+| `processor_drop_last_key`<br>[丢弃最后字段](processor/extended/processor-drop-last-key.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 丢弃匹配到的最后一个字段。 |
+| `processor_encrypt`<br>[字段加密](processor/extended/processor-encrypy.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 加密字段 |
+| `processor_fields_with_conditions`<br>[条件字段处理](processor/extended/processor-fields-with-condition.md) | 社区<br>[pj1987111](https://github.com/pj1987111) | ✓ | ✓ | v1&v2 | 透传 | 透传 | 根据日志部分字段的取值，动态进行字段扩展或删除（v2 未命中且 DropIfNotMatchCondition=true 时丢弃该 Log）。 |
+| `processor_filter_key_regex`<br>[按字段名过滤](processor/extended/processor-filter-key-regex.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 按字段名正则匹配过滤日志（v2 丢弃不匹配的 Log，Metric/Span 透传）。 |
+| `processor_filter_regex`<br>[日志过滤](processor/extended/processor-filter-regex.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过正则匹配过滤日志（v2 丢弃不匹配的 Log，Metric/Span 透传）。 |
+| `processor_geoip`<br>[IP 地理位置](processor/extended/processor-geoip.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 基于 IP 补充地理位置信息。 |
+| `processor_gotime`<br>[时间提取（Go 时间格式）](processor/extended/processor-gotime.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 以 Go 语言时间格式解析原始日志中的时间字段。 |
+| `processor_grok`<br>[Grok](processor/extended/processor-grok.md) | SLS 官方<br>[Takuka0311](https://github.com/Takuka0311) | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过 Grok 语法对数据进行处理。 |
+| `processor_json`<br>[Json](processor/extended/processor-json.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 实现对 Json 格式日志的解析。 |
+| `processor_log_to_sls_metric`<br>[日志转 sls metric](processor/extended/processor-log-to-sls-metric.md) | SLS 官方 | ✓ | ✓ | v1&v2 | v2 | 透传 | 将日志转 sls metric（v2 输入 Log 输出 Metric）。 |
+| `processor_md5`<br>[MD5](processor/extended/processor-md5.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 计算指定字段值的 MD5。 |
+| `processor_otel_metric`<br>[otel Metric格式转换](processor/extended/processor-otel-metric.md) | SLS 官方 | ✓ | ✓ | v1&v2 | v2 | 透传 | OpenTelemetry Metric 数据格式转换（v2 输入 Log 输出 Metric）。 |
+| `processor_otel_trace`<br>[otel Trace格式转换](processor/extended/processor-otel-trace.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | v2 | OpenTelemetry Trace 数据格式转换（v2 输入 Log 输出 Span）。 |
+| `processor_packjson`<br>[字段打包](processor/extended/processor-packjson.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 可添加指定的字段（支持多个）以 JSON 格式打包成单个字段。 |
+| `processor_pick_key`<br>[保留/剔除字段](processor/extended/processor-pick-key.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 保留或剔除指定字段（v2 字段被全部剔除后丢弃该 Log，Metric/Span 透传）。 |
+| `processor_rate_limit`<br>[日志限速](processor/extended/processor-rate-limit.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 用于对日志进行限速处理，确保在设定的时间窗口内，具有相同索引值的日志条目的数量不超过预定的速率限制（v2 丢弃超限的 Log，Metric/Span 透传）。 |
+| `processor_regex`<br>[正则](processor/extended/processor-regex.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过正则匹配的模式实现文本日志的字段提取。 |
+| `processor_rename`<br>[重命名字段](processor/extended/processor-rename.md) | SLS 官方 | ✓ | ✓ | v1&v2 | v2 | v2 | 重命名字段。 |
+| `processor_split_char`<br>[分隔符](processor/extended/processor-delimiter.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过单字符的分隔符提取字段。 |
+| `processor_split_key_value`<br>[键值对](processor/extended/processor-split-key-value.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过切分键值对的方式提取字段。 |
+| `processor_split_log_regex`<br>[多行切分](processor/extended/processor-split-log-regex.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 实现多行日志（例如 Java 程序日志）的采集（v2 单条 Log 可切分为多条 Log）。 |
+| `processor_split_log_string`<br>[日志字符串切分](processor/extended/processor-split-log-string.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 按分隔符将单条日志切分为多条（Log 事件切分，Metric/Span 透传）。 |
+| `processor_split_string`<br>[分隔符](processor/extended/processor-delimiter.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过多字符的分隔符提取字段。 |
+| `processor_string_replace`<br>[字符串替换](processor/extended/processor-string-replace.md) | SLS 官方<br>[pj1987111](https://github.com/pj1987111) | ✓ | ✓ | v1&v2 | 透传 | 透传 | 通过全文匹配、正则匹配、去转义字符等方式对文本日志进行内容替换。 |
+| `processor_strptime`<br>[时间提取（strptime 格式）](processor/extended/processor-strptime.md) | SLS 官方 | ✓ | ✓ | v1&v2 | 透传 | 透传 | 从指定字段中提取日志时间，时间格式为 [Linux strptime](http://man7.org/linux/man-pages/man3/strptime.3.html)。 |
 ## 聚合
 
 > 各列含义见 [事件能力列说明](#事件能力列说明)。
 
-| 名称 | 提供方 | v1 接口 | v2 接口 | Log | Metric | Span | 简介 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `aggregator_base`<br>[基础聚合](aggregator/aggregator-base.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 对单条数据进行聚合 |
-| `aggregator_content_value_group`<br>[按 Key 聚合](aggregator/aggregator-content-value-group.md) | 社区<br>[snakorse](https://github.com/snakorse) | ✓ | — | v1 | 透传未知 | 透传未知 | 按照指定的 Key 对采集到的数据进行分组聚合 |
-| `aggregator_context`<br>[上下文聚合](aggregator/aggregator-context.md) | SLS 官方 | ✓ | — | v1 | 透传未知 | 透传未知 | 根据数据来源对单条数据进行聚合 |
-| `aggregator_metadata_group`<br>[GroupMetadata 聚合](aggregator/aggregator-metadata-group.md) | 社区<br>[urnotsally](https://github.com/urnotsally) | ✓ | — | v1 | 透传未知 | 透传未知 | 按照指定的 Metadata Keys 对采集到的数据进行重新分组聚合 |
+| 名称 | 提供方 | Log | Metric | Span | 简介 |
+| --- | --- | --- | --- | --- | --- |
+| `aggregator_base`<br>[基础聚合](aggregator/aggregator-base.md) | SLS 官方 | ✓ | ✓ | ✓ | 对单条数据进行聚合 |
+| `aggregator_content_value_group`<br>[按 Key 聚合](aggregator/aggregator-content-value-group.md) | 社区<br>[snakorse](https://github.com/snakorse) | ✓ | 指定指标字段 | 透传 | 按照指定的 Key 对采集到的数据进行分组聚合 |
+| `aggregator_context`<br>[上下文聚合](aggregator/aggregator-context.md) | SLS 官方 | ✓ | ✓ | ✓ | 根据数据来源对单条数据进行聚合 |
+| `aggregator_metadata_group`<br>[GroupMetadata 聚合](aggregator/aggregator-metadata-group.md) | 社区<br>[urnotsally](https://github.com/urnotsally) | ✓ | ✓ | ✓ | 按照指定的 Metadata Keys 对采集到的数据进行重新分组聚合 |
 
 ## 输出
 
@@ -166,19 +182,21 @@
 
 > 各列含义见 [事件能力列说明](#事件能力列说明)。
 
-| 名称 | 提供方 | v1 接口 | v2 接口 | Log | Metric | Span | 简介 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `flusher_clickhouse`<br>[ClickHouse](flusher/extended/flusher-clickhouse.md) | 社区<br>[kl7sn](https://github.com/kl7sn) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据输出到 ClickHouse。 |
-| `flusher_doris`<br>[Apache Doris](flusher/extended/flusher-doris.md) | 社区 | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 通过 Stream Load 将数据写入 Apache Doris。 |
-| `flusher_elasticsearch`<br>[ElasticSearch](flusher/extended/flusher-elasticsearch.md) | 社区<br>[joeCarf](https://github.com/joeCarf) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据输出到 ElasticSearch。 |
-| `flusher_http`<br>[HTTP](flusher/extended/flusher-http.md) | 社区<br>[snakorse](https://github.com/snakorse) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据以 http 方式输出到指定的后端。 |
-| `flusher_kafka`<br>[Kafka](flusher/extended/flusher-kafka.md) | 社区 | — | — | — | — | — | Deprecated，代码已移除，请使用下面的 flusher_kafka_v2。 |
-| `flusher_kafka_v2`<br>[Kafka V2](flusher/extended/flusher-kafka-v2.md) | 社区<br>[shalousun](https://github.com/shalousun) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据输出到 Kafka。 |
-| `flusher_loki`<br>[Loki](flusher/extended/flusher-loki.md) | 社区<br>[abingcbc](https://github.com/abingcbc) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据输出到 Loki。 |
-| `flusher_otlp_log`<br>[OTLP 日志](flusher/extended/flusher-otlp.md) | 社区<br>[liuhaoyang](https://github.com/liuhaoyang) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据支持`OpenTelemetry log protocol`的后端。 |
-| `flusher_prometheus`<br>[Prometheus](flusher/extended/flusher-prometheus.md) | 社区<br> | — | ✓ | — | v2 | — | 将采集到的数据，经过处理后，通过 http 格式发送到指定的 Prometheus RemoteWrite 地址。 |
-| `flusher_pulsar`<br>[Pulsar](flusher/extended/flusher-pulsar.md) | 社区<br>[shalousun](https://github.com/shalousun) | ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 | 将采集到的数据输出到 Pulsar。 |
-| `flusher_stdout`<br>[标准输出/文件](flusher/extended/flusher-stdout.md) | SLS 官方 | ✓ | ✓ | v1&v2 | v2 | v2 | 将采集到的数据输出到标准输出或文件。 |
+| 名称 | 提供方 | Log | Metric | Span | 简介 |
+| --- | --- | --- | --- | --- | --- |
+| `flusher_aliyun_datahub`<br>[DataHub](flusher/extended/flusher-aliyun-datahub.md) | 社区<br>[panjx](https://github.com/panjxhhhhh) | ✓ | 日志记录 | 日志记录 | 将采集到的数据，输出到阿里云数据总线 DataHub。 |
+| `flusher_aliyun_odps`<br>[ODPS](flusher/extended/flusher-aliyun-odps.md) | 社区<br>[panjx](https://github.com/panjxhhhhh) | ✓ | 日志记录 | 日志记录 | 将采集到的数据，输出到阿里云大数据计算服务 ODPS。 |
+| `flusher_clickhouse`<br>[ClickHouse](flusher/extended/flusher-clickhouse.md) | 社区<br>[kl7sn](https://github.com/kl7sn) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 ClickHouse。 |
+| `flusher_doris`<br>[Apache Doris](flusher/extended/flusher-doris.md) | 社区 | ✓ | 日志记录 | 日志记录 | 通过 Stream Load 将数据写入 Apache Doris。 |
+| `flusher_elasticsearch`<br>[ElasticSearch](flusher/extended/flusher-elasticsearch.md) | 社区<br>[joeCarf](https://github.com/joeCarf) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 ElasticSearch。 |
+| `flusher_http`<br>[HTTP](flusher/extended/flusher-http.md) | 社区<br>[snakorse](https://github.com/snakorse) | 按输出协议 | 按输出协议 | 按输出协议 | 将采集到的数据以 http 方式输出到指定的后端。 |
+| `flusher_kafka`<br>[Kafka](flusher/extended/flusher-kafka.md) | 社区 | — | — | — | Deprecated，代码已移除，请使用下面的 flusher_kafka_v2。 |
+| `flusher_kafka_v2`<br>[Kafka V2](flusher/extended/flusher-kafka-v2.md) | 社区<br>[shalousun](https://github.com/shalousun) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 Kafka。 |
+| `flusher_loki`<br>[Loki](flusher/extended/flusher-loki.md) | 社区<br>[abingcbc](https://github.com/abingcbc) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 Loki。 |
+| `flusher_otlp`<br>[OTLP](flusher/extended/flusher-otlp.md) | 社区<br>[liuhaoyang](https://github.com/liuhaoyang) | ✓ | ✓ | ✓ | 将日志、指标和链路发送到 OTLP 后端。 |
+| `flusher_prometheus`<br>[Prometheus](flusher/extended/flusher-prometheus.md) | 社区<br> | — | ✓ | — | 将采集到的数据，经过处理后，通过 http 格式发送到指定的 Prometheus RemoteWrite 地址。 |
+| `flusher_pulsar`<br>[Pulsar](flusher/extended/flusher-pulsar.md) | 社区<br>[shalousun](https://github.com/shalousun) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 Pulsar。 |
+| `flusher_stdout`<br>[标准输出/文件](flusher/extended/flusher-stdout.md) | SLS 官方 | ✓ | ✓ | 基本字段 | 将采集到的数据输出到标准输出或文件。 |
 
 ## 扩展
 
@@ -190,6 +208,6 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ext_basicauth`<br>[Basic 认证](extension/ext-basicauth.md) | 社区<br>[snakorse](https://github.com/snakorse) | — | — | 透传未知 | 透传未知 | 透传未知 | ClientAuthenticator：为 HTTP 类 Flusher 提供 Basic 认证。 |
 | `ext_default_decoder`<br>[默认 decoder](extension/ext-default-decoder.md) | 社区<br>[snakorse](https://github.com/snakorse) | — | — | 透传未知 | 透传未知 | 透传未知 | Decoder：将内置支持的 Format 以 Decoder 扩展形式封装。 |
-| `ext_default_encoder`<br>[默认 encoder](extension/ext-default-encoder.md) | 社区<br>[yuanshuai.1900](https://github.com/aiops1900) | — | — | 透传未知 | 透传未知 | 透传未知 | Encoder：将内置支持的 Format 以 Encoder 扩展形式封装。 |
+| `ext_default_encoder`<br>[默认 encoder](extension/ext-default-encoder.md) | 社区<br>[yuanshuai.1900](https://github.com/aiops1900) | — | — | — | ✓ | — | Encoder：可将 Metric 事件组编码成 Prometheus 格式。 |
 | `ext_groupinfo_filter`<br>[GroupInfo 过滤](extension/ext-groupinfo-filter.md) | 社区<br>[snakorse](https://github.com/snakorse) | — | ✓ | 透传未知 | 透传未知 | 透传未知 | FlushInterceptor：按 GroupInfo 筛选提交数据。 |
 | `ext_request_breaker`<br>[请求熔断](extension/ext-request-breaker.md) | 社区<br>[snakorse](https://github.com/snakorse) | — | — | 透传未知 | 透传未知 | 透传未知 | RequestInterceptor：为 HTTP 类 Flusher 提供熔断能力。 |

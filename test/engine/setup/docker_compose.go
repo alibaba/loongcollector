@@ -10,7 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 	"github.com/alibaba/ilogtail/test/config"
 	"github.com/alibaba/ilogtail/test/engine/setup/controller"
@@ -98,6 +97,24 @@ func MountVolume(ctx context.Context, source, target string) (context.Context, e
 	return ctx, nil
 }
 
+// SetContainerEnvironment injects KEY=VALUE into the loongcollectorC service so
+// a case can shorten fd-timeout / config-scan flags without changing production defaults.
+func SetContainerEnvironment(ctx context.Context, key, value string) (context.Context, error) {
+	if _, ok := Env.(*DockerComposeEnv); ok {
+		var existEnv []string
+		var ok bool
+		if existEnv, ok = ctx.Value(config.ContainerEnvKey).([]string); ok {
+			existEnv = append(existEnv, key+"="+value)
+		} else {
+			existEnv = []string{key + "=" + value}
+		}
+		ctx = context.WithValue(ctx, config.ContainerEnvKey, existEnv)
+	} else {
+		return ctx, fmt.Errorf("env is not docker-compose")
+	}
+	return ctx, nil
+}
+
 func ExposePort(ctx context.Context, source, target string) (context.Context, error) {
 	if _, ok := Env.(*DockerComposeEnv); ok {
 		var existPort []string
@@ -125,10 +142,6 @@ func NewDockerComposeEnv() *DockerComposeEnv {
 
 func (d *DockerComposeEnv) GetType() string {
 	return "docker-compose"
-}
-
-func (d *DockerComposeEnv) GetData() (*protocol.LogGroup, error) {
-	return nil, fmt.Errorf("not implemented")
 }
 
 func (d *DockerComposeEnv) Clean() error {

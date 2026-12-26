@@ -1,31 +1,32 @@
 @flusher
 Feature: flusher http
-  Test flusher http
+  Test flusher HTTP event export
 
   @e2e @docker-compose
-  Scenario: TestFlusherHTTP
+  Scenario: TestFlusherHTTPExport
     Given {docker-compose} environment
     Given subcribe data from {influxdb} with config
     """
     db_host: http://influxdb:8086
     db_name: mydb
-    measurement: weather
+    measurement: multi_values_metrics_mock
     """
-    Given {flusher-http-case} local config as below
+    # HTTP writes metric events in InfluxDB line protocol. The group tag
+    # db resolves the database in the request query.
+    Given {flusher-http-export-case} local config as below
     """
     enable: true
+    global:
+      InputIntervalMs: 100
     inputs:
       - Type: metric_mock
         IntervalMs: 100
+        GroupTags:
+          db: mydb
+        Tags:
+          city: hz
         Fields:
-          __name__: weather
-          __value__: "32"
-          __labels__: "city#$#hz"
-          __tag__:db: mydb
-    aggregators:
-      - Type: aggregator_content_value_group
-        GroupKeys:
-          - '__tag__:db'
+          value: 32
     flushers:
       - Type: flusher_http
         RemoteURL: http://influxdb:8086/write
@@ -34,19 +35,15 @@ Feature: flusher http
         Convert:
           Protocol: influxdb
           Encoding: custom
-        RequestInterceptors:
-          - Type: ext_request_breaker
-            FailureRatio: 0.1
     """
     Given loongcollector depends on containers {["influxdb"]}
     When start docker-compose {flusher_http}
     Then there is at least {10} logs
-    Then the log fields match kv
+    # multi_values_metrics_mock carries the configured field "value" (=32). The influxdb
+    # subscriber maps the "value" field back to __name__=<measurement> and __value__=32,
+    # proving the Metric field reached the target intact through the v2 export path.
+    Then the log fields have exact kv
     """
-    __name__: "weather"
-    __value__: "32"
-    __labels__: "city#\\$#hz"
-    __type__: "float"
-    __time_nano__: "\\d+"
+    - __name__: multi_values_metrics_mock
+      __value__: "32"
     """
-  

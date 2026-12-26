@@ -148,6 +148,10 @@ func (cw *CRIRuntimeWrapper) createContainerInfo(containerID string) (detail *Do
 	if err != nil {
 		return nil, "", ContainerStateContainerUnknown, err
 	}
+	if status == nil || status.Status == nil {
+		logger.Warningf(context.Background(), selfmonitor.CreateContainerdInfoAlarm, "ContainerStatus returned nil status, containerId: %s", containerID)
+		return nil, "", ContainerStateContainerUnknown, fmt.Errorf("ContainerStatus returned nil status, containerId: %s", containerID)
+	}
 
 	var ci containerdContainerInfo
 	foundInfo := false
@@ -459,6 +463,10 @@ func (cw *CRIRuntimeWrapper) wrapperK8sInfoByID(sandboxID string, detail *Docker
 		logger.Debug(context.Background(), "fetchone cannot read k8s info from sandbox, sandboxID", sandboxID)
 		return
 	}
+	if status == nil || status.Status == nil {
+		logger.Warningf(context.Background(), selfmonitor.CreateContainerdInfoAlarm, "PodSandboxStatus returned nil status, sandboxId: %s", sandboxID)
+		return
+	}
 	cw.wrapperK8sInfoByLabels(status.Status.Labels, detail)
 }
 
@@ -515,6 +523,9 @@ func (cw *CRIRuntimeWrapper) lookupRootfsCache(containerID string) (string, bool
 func (cw *CRIRuntimeWrapper) lookupContainerRootfsAbsDir(info container.InspectResponse) string {
 	// For cri-runtime
 	containerID := info.ID
+	if containerID == "" || containerID == "." || containerID == ".." || strings.Contains(containerID, "/") {
+		return ""
+	}
 	if dir, ok := cw.lookupRootfsCache(containerID); ok {
 		return dir
 	}
@@ -559,8 +570,8 @@ func (cw *CRIRuntimeWrapper) lookupContainerRootfsAbsDir(info container.InspectR
 		for _, c := range cDirs {
 			for _, d := range dDirs {
 				for _, b := range bDirs {
-					dir := path.Join(a, b, c, info.ID, d)
-					if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+					dir := path.Join(a, b, c, containerID, d)
+					if fi, err := os.Stat(dir); err == nil && fi.IsDir() { // #nosec G703 -- Trusted state roots, validated single-component ID.
 						cw.rootfsLock.Lock()
 						cw.rootfsCache[containerID] = dir
 						cw.rootfsLock.Unlock()

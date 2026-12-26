@@ -56,7 +56,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: 1.25.9
+  GO_VERSION: 1.26.12
 
 jobs:
   create-release-branch:
@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -180,7 +180,7 @@ jobs:
 
       - name: Set up Go
         if: matrix.should_build
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -267,6 +267,7 @@ jobs:
             Write-Host "Starting Windows build..."
             Write-Host "Using version: $VERSION"
             .\scripts\windows64_build.bat $VERSION
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           
           # 检查构建结果

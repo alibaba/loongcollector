@@ -16,6 +16,7 @@ package log
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -68,9 +69,12 @@ func ChangeRotateInterval(ctx context.Context, interval int) (context.Context, e
 }
 
 func generate(ctx context.Context, mode, path string, count, interval int, customKV ...string) (context.Context, error) {
+	if len(customKV)%2 != 0 {
+		return ctx, fmt.Errorf("expected key/value pairs, got %d arguments", len(customKV))
+	}
 	time.Sleep(3 * time.Second)
 	customKVString := make(map[string]string)
-	for i := 0; i < len(customKV); i += 2 {
+	for i := 0; i+1 < len(customKV); i += 2 {
 		customKVString[customKV[i]] = customKV[i+1]
 	}
 	jsonStr, err := json.Marshal(customKVString)

@@ -30,51 +30,34 @@ extern "C" {
 #endif
 
 typedef int (*IsValidToSendFun)(long long logstoreKey);
-typedef int (*SendPbFun)(const char* configName,
-                         int configNameSize,
-                         const char* logstore,
-                         int logstoreSize,
-                         char* pbBuffer,
-                         int pbSize,
-                         int lines);
-typedef int (*SendPbV2Fun)(const char* configName,
-                           int configNameSize,
-                           const char* logstore,
-                           int logstoreSize,
-                           char* pbBuffer,
-                           int pbSize,
-                           int lines,
-                           const char* shardHash,
-                           int shardHashSize);
+typedef int (*SendPipelineEventGroupFun)(const char* configName,
+                                         int configNameSize,
+                                         const char* logstore,
+                                         int logstoreSize,
+                                         char* pbBuffer,
+                                         int pbSize,
+                                         int eventCount,
+                                         const char* shardHash,
+                                         int shardHashSize);
 
-PLUGIN_ADAPTER_API void RegisterLogtailCallBack(IsValidToSendFun checkFun, SendPbFun sendFun);
-
-PLUGIN_ADAPTER_API void
-RegisterLogtailCallBackV2(IsValidToSendFun checkFun, SendPbFun sendV1Fun, SendPbV2Fun sendV2Fun);
+PLUGIN_ADAPTER_API void RegisterIsValidToSend(IsValidToSendFun checkFun);
+PLUGIN_ADAPTER_API void RegisterSendPipelineEventGroup(SendPipelineEventGroupFun sendFun);
 
 PLUGIN_ADAPTER_API int LogtailIsValidToSend(long long logstoreKey);
 
-PLUGIN_ADAPTER_API int LogtailSendPb(const char* configName,
-                                     int configNameSize,
-                                     const char* logstore,
-                                     int logstoreSize,
-                                     char* pbBuffer,
-                                     int pbSize,
-                                     int lines);
-
-PLUGIN_ADAPTER_API int LogtailSendPbV2(const char* configName,
-                                       int configNameSize,
-                                       const char* logstore,
-                                       int logstoreSize,
-                                       char* pbBuffer,
-                                       int pbSize,
-                                       int lines,
-                                       const char* shardHash,
-                                       int shardHashSize);
+PLUGIN_ADAPTER_API int LogtailSendPipelineEventGroup(const char* configName,
+                                                     int configNameSize,
+                                                     const char* logstore,
+                                                     int logstoreSize,
+                                                     char* pbBuffer,
+                                                     int pbSize,
+                                                     int eventCount,
+                                                     const char* shardHash,
+                                                     int shardHashSize);
 
 
-// version for logtail plugin adapter, used for check plugin adapter version
-PLUGIN_ADAPTER_API int PluginAdapterVersion();
+// Major version 5 requires the event-group adapter interfaces.
+PLUGIN_ADAPTER_API int PluginAdapterVersion(void);
 
 #ifdef __cplusplus
 }

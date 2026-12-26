@@ -19,9 +19,10 @@ import (
 	"strings"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
+	"github.com/alibaba/ilogtail/pkg/util"
 )
 
 type KeyValueSplitter struct {
@@ -72,31 +73,8 @@ func (*KeyValueSplitter) Description() string {
 	return "Processor to split key value pairs"
 }
 
-func (s *KeyValueSplitter) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	for _, log := range logArray {
-		s.processLog(log)
-	}
-	return logArray
-}
-
-func (s *KeyValueSplitter) processLog(log *protocol.Log) {
-	hasKey := false
-	for idx, content := range log.Contents {
-		if len(s.SourceKey) == 0 || s.SourceKey == content.Key {
-			hasKey = true
-			if !s.KeepSource {
-				log.Contents = append(log.Contents[:idx], log.Contents[idx+1:]...)
-			}
-			s.splitKeyValue(log, content.Value)
-			break
-		}
-	}
-	if !hasKey && s.ErrIfSourceKeyNotFound {
-		logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find key: %v", s.SourceKey)
-	}
-}
-
-func (s *KeyValueSplitter) splitKeyValue(log *protocol.Log, content string) {
+// splitKeyValueInto parses content and emits each key/value pair.
+func (s *KeyValueSplitter) splitKeyValueInto(content string, emit func(key, value string)) {
 	emptyKeyIndex := 0
 	noSeparatorKeyIndex := 0
 	for {
@@ -115,10 +93,7 @@ func (s *KeyValueSplitter) splitKeyValue(log *protocol.Log, content string) {
 				logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find separator in %v", pair)
 			}
 			if !s.DiscardWhenSeparatorNotFound {
-				log.Contents = append(log.Contents, &protocol.Log_Content{
-					Key:   s.NoSeparatorKeyPrefix + strconv.Itoa(noSeparatorKeyIndex),
-					Value: s.getValue(pair),
-				})
+				emit(s.NoSeparatorKeyPrefix+strconv.Itoa(noSeparatorKeyIndex), s.getValue(pair))
 				noSeparatorKeyIndex++
 			}
 		} else {
@@ -131,7 +106,7 @@ func (s *KeyValueSplitter) splitKeyValue(log *protocol.Log, content string) {
 					logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "the key of pair with value (%v) is empty", value)
 				}
 			}
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: key, Value: value})
+			emit(key, value)
 		}
 
 		if dIdx == -1 || dIdx+len(s.Delimiter) > len(content) {
@@ -208,5 +183,97 @@ func newKeyValueSplitter() *KeyValueSplitter {
 func init() {
 	pipeline.Processors["processor_split_key_value"] = func() pipeline.Processor {
 		return newKeyValueSplitter()
+	}
+}
+
+// Process parses log fields into key/value pairs. Other event types pass through.
+func (s *KeyValueSplitter) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	pipeline.ProcessLogEventsOnly(in, context, s.processLogEvent)
+}
+
+func (s *KeyValueSplitter) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
+	if s.SourceKey == models.BodyKey && !s.KeepSource {
+		if body, taken := models.TakeOwnedPackedLogBody(contents); taken {
+			s.splitContent(contents, util.ZeroCopyBytesToString(body), true)
+			return
+		}
+	}
+	var sourceKey, sourceValue string
+	found := false
+	ordered := false
+	if len(s.SourceKey) == 0 {
+		for key, value := range models.LogContentEntries(contents) {
+			sourceKey = key
+			sourceValue = pipeline.GetStringValue(value)
+			found = true
+			break
+		}
+	} else {
+		sourceKey = s.SourceKey
+		value, hasKey, owned, isOrdered := models.LookupOrderedLogContentForReplacement(contents, sourceKey)
+		ordered = isOrdered
+		if !ordered {
+			hasKey = contents.Contains(sourceKey)
+			if hasKey {
+				sourceKey = s.SourceKey
+				value = contents.Get(sourceKey)
+			}
+		}
+		found = hasKey
+		if found {
+			if body, ok := value.([]byte); ok && owned && !s.KeepSource {
+				sourceValue = util.ZeroCopyBytesToString(body)
+			} else {
+				sourceValue = pipeline.GetStringValue(value)
+			}
+		}
+	}
+	if !found {
+		if s.ErrIfSourceKeyNotFound {
+			logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.KvSplitterAlarm, "can not find key: %v", s.SourceKey)
+		}
+		return
+	}
+
+	// A parser warning can invoke a context callback. Removing the source
+	// first also removes access to its byte buffer through the log.
+	if !s.KeepSource {
+		contents.Delete(sourceKey)
+	}
+	s.splitContent(contents, sourceValue, ordered)
+}
+
+func (s *KeyValueSplitter) splitContent(contents models.LogContents, sourceValue string, ordered bool) {
+	if ordered && s.Quote == "" && len(s.Delimiter) == 1 && len(s.Separator) == 1 {
+		remaining, done := splitPlainPairs(contents, sourceValue, s.Delimiter[0], s.Separator[0])
+		if done {
+			return
+		}
+		sourceValue = remaining
+	}
+	s.splitKeyValueInto(sourceValue, func(key, value string) {
+		contents.Add(key, value)
+	})
+}
+
+// splitPlainPairs emits well-formed, unquoted pairs from the start of content.
+// The caller handles remaining pairs with the general parser, including its alarms.
+func splitPlainPairs(contents models.LogContents, content string, delimiter, separator byte) (remaining string, done bool) {
+	for {
+		end := strings.IndexByte(content, delimiter)
+		pair := content
+		if end >= 0 {
+			pair = content[:end]
+		}
+		separatorIndex := strings.IndexByte(pair, separator)
+		if separatorIndex <= 0 {
+			return content, false
+		}
+		contents.Add(pair[:separatorIndex], pair[separatorIndex+1:])
+		if end < 0 {
+			return "", true
+		}
+		content = content[end+1:]
 	}
 }

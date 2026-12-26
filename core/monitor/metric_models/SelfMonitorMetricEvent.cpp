@@ -16,10 +16,18 @@
 
 #include "SelfMonitorMetricEvent.h"
 
+#include <cmath>
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <vector>
+
 #include "common/HashUtil.h"
 #include "common/JsonUtil.h"
 #include "common/TimeUtil.h"
 #include "logger/Logger.h"
+#include "protobuf/models/metric_event.pb.h"
 
 using namespace std;
 
@@ -118,10 +126,67 @@ SelfMonitorMetricEvent::SelfMonitorMetricEvent(const std::map<std::string, std::
     CreateKey();
 }
 
+SelfMonitorMetricEvent::SelfMonitorMetricEvent(const models::MetricEvent& metricRecord)
+    : mCategory(metricRecord.name()) {
+    for (const auto& tag : metricRecord.tags()) {
+        if (tag.first == "metric_category") {
+            mCategory = tag.second;
+        } else {
+            mLabels.emplace(tag.first, tag.second);
+        }
+    }
+    for (const auto& item : metricRecord.untypedmultidoublevalues().values()) {
+        const double value = item.second.value();
+        if (item.second.metrictype() != models::METRIC_TYPE_GAUGE) {
+            // Avoid undefined float-to-integer conversion for malformed payloads.
+            mCounters.emplace(item.first,
+                              std::isfinite(value) && value >= 0
+                                      && value < static_cast<double>(std::numeric_limits<uint64_t>::max())
+                                  ? static_cast<uint64_t>(value)
+                                  : 0);
+        } else {
+            mGauges.emplace(item.first, value);
+        }
+    }
+    CreateKey();
+}
+
+const std::unordered_map<std::string, double>& SelfMonitorMetricEvent::GetGauges() const {
+    return mGauges;
+}
+
 void SelfMonitorMetricEvent::CreateKey() {
-    string key = "category:" + mCategory;
+    // Native, JSON and protobuf records can insert identical labels in different orders.
+    using Label = decltype(mLabels)::value_type;
+    constexpr size_t kInlineLabels = 8;
+    std::array<const Label*, kInlineLabels> inlineLabels;
+    std::vector<const Label*> overflowLabels;
+    auto* labels = inlineLabels.data();
+    if (mLabels.size() > inlineLabels.size()) {
+        overflowLabels.resize(mLabels.size());
+        labels = overflowLabels.data();
+    }
+
+    size_t keySize = sizeof(uint64_t) + mCategory.size();
+    size_t labelCount = 0;
     for (const auto& label : mLabels) {
-        key += (";" + label.first + ":" + label.second);
+        labels[labelCount++] = &label;
+        keySize += 2 * sizeof(uint64_t) + label.first.size() + label.second.size();
+    }
+    std::sort(labels, labels + labelCount, [](const auto* a, const auto* b) { return a->first < b->first; });
+
+    string key;
+    key.reserve(keySize);
+    const auto appendPart = [&key](const string& part) {
+        // Length prefixes keep separators in label values from changing the identity.
+        const uint64_t length = part.size();
+        key.append(reinterpret_cast<const char*>(&length), sizeof(length));
+        key.append(part);
+    };
+    appendPart(mCategory);
+    for (size_t i = 0; i < labelCount; ++i) {
+        appendPart(labels[i]->first);
+        appendPart(labels[i]->second);
     }
     mKey = HashString(key);
     mUpdatedFlag = true;

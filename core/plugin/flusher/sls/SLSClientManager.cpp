@@ -140,6 +140,19 @@ bool SLSClientManager::PingEndpoint(const string& host, const string& path) {
                            response);
 }
 
+static void SignPostRequest(const string& path,
+                            const map<string, string>& parameters,
+                            const string& body,
+                            const string& accessKeyId,
+                            const string& accessKeySecret,
+                            map<string, string>& header) {
+    auto& contentMd5 = header[CONTENT_MD5];
+    contentMd5 = CalcMD5(body);
+    string signature = GetUrlSignatureWithContentMD5(
+        HTTP_POST, path, header, parameters, body.empty() ? string_view{} : string_view{contentMd5}, accessKeySecret);
+    header[AUTHORIZATION] = LOG_HEADSIGNATURE_PREFIX + accessKeyId + ':' + signature;
+}
+
 void PreparePostLogStoreLogsRequest(const string& accessKeyId,
                                     const string& accessKeySecret,
                                     const std::string& secToken,
@@ -180,7 +193,6 @@ void PreparePostLogStoreLogsRequest(const string& accessKeyId,
     header[DATE] = GetDateString();
     header[CONTENT_TYPE] = TYPE_LOG_PROTOBUF;
     header[CONTENT_LENGTH] = to_string(body.size());
-    header[CONTENT_MD5] = CalcMD5(body);
     header[X_LOG_APIVERSION] = LOG_API_VERSION;
     header[X_LOG_SIGNATUREMETHOD] = HMAC_SHA1;
     if (!compressType.empty()) {
@@ -207,8 +219,7 @@ void PreparePostLogStoreLogsRequest(const string& accessKeyId,
     }
     query = GetQueryString(parameterList);
 
-    string signature = GetUrlSignature(HTTP_POST, path, header, parameterList, body, accessKeySecret);
-    header[AUTHORIZATION] = LOG_HEADSIGNATURE_PREFIX + accessKeyId + ':' + signature;
+    SignPostRequest(path, parameterList, body, accessKeyId, accessKeySecret, header);
 
     LOG_DEBUG(sLogger, ("PreparePostLogStoreLogsRequest", "Prepare Header")("headers", ToString(header)));
 }
@@ -229,7 +240,6 @@ void PreparePostHostMetricsRequest(const string& accessKeyId,
     header[DATE] = GetDateString();
     header[CONTENT_TYPE] = TYPE_LOG_PROTOBUF;
     header[CONTENT_LENGTH] = to_string(body.size());
-    header[CONTENT_MD5] = CalcMD5(body);
     header[X_LOG_APIVERSION] = LOG_API_VERSION;
     header[X_LOG_SIGNATUREMETHOD] = HMAC_SHA1;
     if (!compressType.empty()) {
@@ -248,8 +258,7 @@ void PreparePostHostMetricsRequest(const string& accessKeyId,
     }
 
     map<string, string> parameterList;
-    string signature = GetUrlSignature(HTTP_POST, path, header, parameterList, body, accessKeySecret);
-    header[AUTHORIZATION] = LOG_HEADSIGNATURE_PREFIX + accessKeyId + ':' + signature;
+    SignPostRequest(path, parameterList, body, accessKeyId, accessKeySecret, header);
 }
 
 void PreparePostMetricStoreLogsRequest(const string& accessKeyId,
@@ -273,7 +282,6 @@ void PreparePostMetricStoreLogsRequest(const string& accessKeyId,
     header[DATE] = GetDateString();
     header[CONTENT_TYPE] = TYPE_LOG_PROTOBUF;
     header[CONTENT_LENGTH] = to_string(body.size());
-    header[CONTENT_MD5] = CalcMD5(body);
     header[X_LOG_APIVERSION] = LOG_API_VERSION;
     header[X_LOG_SIGNATUREMETHOD] = HMAC_SHA1;
     if (!compressType.empty()) {
@@ -287,8 +295,7 @@ void PreparePostMetricStoreLogsRequest(const string& accessKeyId,
     }
 
     map<string, string> parameterList;
-    string signature = GetUrlSignature(HTTP_POST, path, header, parameterList, body, accessKeySecret);
-    header[AUTHORIZATION] = LOG_HEADSIGNATURE_PREFIX + accessKeyId + ':' + signature;
+    SignPostRequest(path, parameterList, body, accessKeyId, accessKeySecret, header);
 }
 
 void PreparePostAPMBackendRequest(const string& accessKeyId,
@@ -310,7 +317,6 @@ void PreparePostAPMBackendRequest(const string& accessKeyId,
     header[DATE] = GetDateString();
     header[CONTENT_TYPE] = TYPE_LOG_PROTOBUF;
     header[CONTENT_LENGTH] = to_string(body.size());
-    header[CONTENT_MD5] = CalcMD5(body);
     header[X_LOG_APIVERSION] = LOG_API_VERSION;
     header[X_LOG_SIGNATUREMETHOD] = HMAC_SHA1;
     if (!compressType.empty()) {
@@ -329,8 +335,7 @@ void PreparePostAPMBackendRequest(const string& accessKeyId,
     }
 
     map<string, string> parameterList;
-    string signature = GetUrlSignature(HTTP_POST, path, header, parameterList, body, accessKeySecret);
-    header[AUTHORIZATION] = LOG_HEADSIGNATURE_PREFIX + accessKeyId + ':' + signature;
+    SignPostRequest(path, parameterList, body, accessKeyId, accessKeySecret, header);
 }
 
 SLSResponse PostLogStoreLogs(const string& accessKeyId,

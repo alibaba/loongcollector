@@ -93,6 +93,19 @@ bool FileReaderOptions::Init(const Json::Value& config,
                               ctx.GetRegion());
     }
 
+    // UseAutoFixedTailSize
+    if (!GetOptionalBoolParam(config, "UseAutoFixedTailSize", mUseAutoFixedTailSize, errorMsg)) {
+        PARAM_WARNING_DEFAULT(ctx.GetLogger(),
+                              ctx.GetAlarm(),
+                              errorMsg,
+                              mUseAutoFixedTailSize,
+                              pluginType,
+                              ctx.GetConfigName(),
+                              ctx.GetProjectName(),
+                              ctx.GetLogstoreName(),
+                              ctx.GetRegion());
+    }
+
     // TailSizeKB
     uint32_t tailSize = INT32_FLAG(default_tail_limit_kb);
     if (!GetOptionalUIntParam(config, "TailSizeKB", tailSize, errorMsg)) {

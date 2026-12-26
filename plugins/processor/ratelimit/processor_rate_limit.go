@@ -14,12 +14,11 @@
 package ratelimit
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 )
 
@@ -44,6 +43,11 @@ func (p *ProcessorRateLimit) Init(context pipeline.Context) error {
 	}
 	p.Algorithm = newTokenBucket(limit)
 
+	// Sort the limit-key fields once here rather than on every makeKey call:
+	// Fields is fixed config, and sorting it in the hot path would both waste
+	// work and race when processors run concurrently on the shared slice.
+	sort.Strings(p.Fields)
+
 	metricsRecord := p.context.GetMetricRecord()
 	p.limitMetric = selfmonitor.NewCounterMetricAndRegister(metricsRecord, selfmonitor.MetricPluginDiscardedEventsTotal)
 	return nil
@@ -53,51 +57,51 @@ func (*ProcessorRateLimit) Description() string {
 	return "rate limit processor for logtail"
 }
 
-// V1
-func (p *ProcessorRateLimit) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	totalLen := len(logArray)
-	nextIdx := 0
-	for idx := 0; idx < totalLen; idx++ {
-		key := p.makeKey(logArray[idx])
-		if p.Algorithm.IsAllowed(key) {
-			if idx != nextIdx {
-				logArray[nextIdx] = logArray[idx]
-			}
-			nextIdx++
-		} else {
-			p.limitMetric.Add(1)
-		}
+func init() {
+	pipeline.Processors[pluginType] = func() pipeline.Processor {
+		return &ProcessorRateLimit{}
 	}
-	logArray = logArray[:nextIdx]
-	return logArray
 }
 
-func (p *ProcessorRateLimit) makeKey(log *protocol.Log) string {
+// makeKey joins the configured field values to select a token bucket.
+func (p *ProcessorRateLimit) makeKey(log *models.Log) string {
 	if len(p.Fields) == 0 {
 		return ""
 	}
 
-	sort.Strings(p.Fields)
-	values := make([]string, len(p.Fields))
+	// Fields is already sorted in Init; start from len=0 (see makeKey) so the
+	// key has exactly one segment per field with no empty leading segments.
+	values := make([]string, 0, len(p.Fields))
+	contents := log.GetIndices()
 	for _, field := range p.Fields {
-		exist := false
-		for _, logContent := range log.Contents {
-			if field == logContent.GetKey() {
-				values = append(values, fmt.Sprintf("%v", logContent.GetValue()))
-				exist = true
-				break
-			}
+		value := ""
+		if contents.Contains(field) {
+			value = pipeline.GetStringValue(contents.Get(field))
 		}
-		if !exist {
-			values = append(values, "")
-		}
+		values = append(values, value)
 	}
 
 	return strings.Join(values, "_")
 }
 
-func init() {
-	pipeline.Processors[pluginType] = func() pipeline.Processor {
-		return &ProcessorRateLimit{}
+// Process rate-limits logs and passes other event types through.
+func (p *ProcessorRateLimit) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	if in == nil {
+		return
 	}
+	survivors := make([]models.PipelineEvent, 0, len(in.Events))
+	for _, event := range in.Events {
+		if event.GetType() == models.EventTypeLogging {
+			key := p.makeKey(event.(*models.Log))
+			if p.Algorithm.IsAllowed(key) {
+				survivors = append(survivors, event)
+			} else {
+				p.limitMetric.Add(1)
+			}
+			continue
+		}
+		// Metric/Span/other events are never dropped.
+		survivors = append(survivors, event)
+	}
+	context.Collector().Collect(in.Group, survivors...)
 }

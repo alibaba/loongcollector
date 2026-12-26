@@ -19,12 +19,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alibaba/ilogtail/plugins/processor/internal/processortest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/alibaba/ilogtail/pkg/helper"
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/plugins/test/mock"
 )
 
@@ -42,17 +45,6 @@ func newProcessor() (*ProcessorBase64Decoding, error) {
 	return processor, err
 }
 
-func TestSourceKey(t *testing.T) {
-	processor, err := newProcessor()
-	require.NoError(t, err)
-	log := &protocol.Log{Time: 0}
-	value := "MTIz"
-	log.Contents = append(log.Contents, &protocol.Log_Content{Key: "src", Value: value})
-	processor.ProcessLogs([]*protocol.Log{log})
-	assert.Equal(t, "MTIz", log.Contents[0].Value)
-	assert.Equal(t, "123", log.Contents[1].Value)
-}
-
 func TestDecodeError(t *testing.T) {
 	logger.ClearMemoryLog()
 	ctx := mock.NewEmptyContext("p", "l", "c")
@@ -63,9 +55,9 @@ func TestDecodeError(t *testing.T) {
 	}
 	err := processor.Init(ctx)
 	require.NoError(t, err)
-	log := &protocol.Log{Time: 0}
-	log.Contents = append(log.Contents, &protocol.Log_Content{Key: "src", Value: "test_value"})
-	processor.ProcessLogs([]*protocol.Log{log})
+	log := processortest.Log()
+	log.Contents.Add("src", "test_value")
+	processortest.Apply(processor, log)
 	memoryLog, ok := logger.ReadMemoryLog(1)
 	assert.True(t, ok)
 	assert.Equal(t, 1, logger.GetMemoryLogCount())
@@ -82,9 +74,9 @@ func TestNoKeyError(t *testing.T) {
 	}
 	err := processor.Init(ctx)
 	require.NoError(t, err)
-	log := &protocol.Log{Time: 0}
-	log.Contents = append(log.Contents, &protocol.Log_Content{Key: "test_key", Value: "test_value"})
-	processor.ProcessLogs([]*protocol.Log{log})
+	log := processortest.Log()
+	log.Contents.Add("test_key", "test_value")
+	processortest.Apply(processor, log)
 	memoryLog, ok := logger.ReadMemoryLog(1)
 	assert.True(t, ok)
 	assert.Equal(t, 1, logger.GetMemoryLogCount())
@@ -100,4 +92,45 @@ func TestDescription(t *testing.T) {
 func TestInit(t *testing.T) {
 	p := pipeline.Processors["processor_base64_decoding"]()
 	assert.Equal(t, reflect.TypeOf(p).String(), "*decoding.ProcessorBase64Decoding")
+}
+
+func TestProcessorBase64Decoding_ProcessToNewKey(t *testing.T) {
+	processor := &ProcessorBase64Decoding{SourceKey: "src", NewKey: "dst"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLog("", nil, "", "", "", models.NewTags(), 0)
+	log.GetIndices().Add("src", "MTIz")
+
+	context := helper.NewObservePipelineContext(10)
+	processor.Process(&models.PipelineGroupEvents{Events: []models.PipelineEvent{log}}, context)
+
+	assert.Equal(t, "123", log.GetIndices().Get("dst"))
+}
+
+func TestProcessorBase64Decoding_ProcessInvalidValueKept(t *testing.T) {
+	processor := &ProcessorBase64Decoding{SourceKey: "src", NewKey: "dst"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	log := models.NewLog("", nil, "", "", "", models.NewTags(), 0)
+	log.GetIndices().Add("src", "not-base64!!!")
+
+	context := helper.NewObservePipelineContext(10)
+	processor.Process(&models.PipelineGroupEvents{Events: []models.PipelineEvent{log}}, context)
+
+	assert.False(t, log.GetIndices().Contains("dst"), "decode failure must not create the target key")
+}
+
+func TestProcessorBase64Decoding_ProcessPassesThroughMetric(t *testing.T) {
+	processor := &ProcessorBase64Decoding{SourceKey: "src", NewKey: "dst"}
+	require.NoError(t, processor.Init(mock.NewEmptyContext("p", "l", "c")))
+
+	metric := models.NewSingleValueMetric("m", models.MetricTypeGauge, models.NewTags(), 0, 1.0)
+	context := helper.NewObservePipelineContext(10)
+	processor.Process(&models.PipelineGroupEvents{Events: []models.PipelineEvent{metric}}, context)
+
+	results := context.Collector().ToArray()
+	require.Len(t, results, 1)
+	require.Len(t, results[0].Events, 1)
+	_, ok := results[0].Events[0].(*models.Metric)
+	assert.True(t, ok, "metric event must pass through unchanged")
 }

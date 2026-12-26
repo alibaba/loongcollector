@@ -69,6 +69,7 @@ GO_PATH = $$($(GO) env GOPATH)
 GO_BUILD = $(GO) build
 GO_GET = $(GO) get
 GO_TEST = $(GO) test
+GO_LINT_VERSION := 2.16.0
 GO_LINT = PATH=$(GO_PATH)/bin:$$PATH golangci-lint
 GO_ADDLICENSE = $(GO_PATH)/bin/addlicense
 GO_PACKR = $(GO_PATH)/bin/packr2
@@ -83,7 +84,10 @@ DIST_FILE = $(DIST_DIR)/loongcollector-$(VERSION).linux-$(ARCH).tar.gz
 
 .PHONY: tools
 tools:
-	$(GO_LINT) version 2>/dev/null | grep -q 'version 2.4.0 ' || curl -sfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(GO_PATH)/bin v2.4.0
+	@if ! $(GO_LINT) version 2>/dev/null | grep -Fq 'version $(GO_LINT_VERSION) '; then \
+		curl -fsSL https://raw.githubusercontent.com/golangci/golangci-lint/v$(GO_LINT_VERSION)/install.sh | sh -s -- -b $(GO_PATH)/bin v$(GO_LINT_VERSION) && \
+		$(GO_LINT) version | grep -F 'version $(GO_LINT_VERSION) '; \
+	fi
 	$(GO_ADDLICENSE) version || go install github.com/google/addlicense@latest
 
 .PHONY: clean
@@ -143,12 +147,6 @@ plugin: clean import_plugins
 upgrade_adapter_lib:
 	./scripts/upgrade_adapter_lib.sh ${OUT_DIR}
 
-.PHONY: plugin_main
-plugin_main: clean
-	./scripts/plugin_build.sh mod default $(OUT_DIR) $(VERSION) $(PLUGINS_CONFIG_FILE) $(GO_MOD_FILE)
-	cp pkg/logtail/libGoPluginAdapter.so $(OUT_DIR)/libGoPluginAdapter.so
-	cp pkg/logtail/GoPluginAdapter.dll $(OUT_DIR)/GoPluginAdapter.dll
-
 .PHONY: plugin_local
 plugin_local:
 	./scripts/plugin_build.sh mod c-shared $(OUT_DIR) $(VERSION) $(PLUGINS_CONFIG_FILE) $(GO_MOD_FILE)
@@ -171,10 +169,6 @@ vendor: clean import_plugins
 check-dependency-licenses: clean import_plugins
 	./scripts/dependency_licenses.sh plugin_main LICENSE_OF_ILOGTAIL_DEPENDENCIES.md && ./scripts/dependency_licenses.sh test LICENSE_OF_TESTENGINE_DEPENDENCIES.md
 
-.PHONY: docs
-docs: clean build
-	./bin/ilogtail --doc
-
 # e2e test
 .PHONY: e2e
 e2e: clean e2edocker
@@ -196,6 +190,7 @@ unittest_e2e_engine: clean
 unittest_plugin: clean import_plugins
 	cp pkg/logtail/libGoPluginAdapter.so ./plugin_main
 	cp pkg/logtail/GoPluginAdapter.dll ./plugin_main
+	cp pkg/logtail/libGoPluginAdapter.so ./plugins/flusher/sls
 	@if [ -f ./plugins/input/prometheus/input_prometheus.go ]; then \
 		mv ./plugins/input/prometheus/input_prometheus.go ./plugins/input/prometheus/input_prometheus.go.bak; \
 	fi
@@ -213,6 +208,7 @@ unittest_plugin_clean:
 	rm -rf .testCoverage.txt
 	rm -rf plugin_main/libGoPluginAdapter.so
 	rm -rf plugin_main/GoPluginAdapter.dll
+	rm -rf plugins/flusher/sls/libGoPluginAdapter.so
 	rm -rf plugins/input/jmxfetch/test/
 	@echo "Plugin unittest files cleaned"
 

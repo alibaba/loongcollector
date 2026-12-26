@@ -18,6 +18,7 @@
 #include "AppConfig.h"
 #include "Application.h"
 #include "collection_pipeline/CollectionPipelineManager.h"
+#include "collection_pipeline/plugin/PluginRegistry.h"
 #include "common/FileSystemUtil.h"
 #include "common/version.h"
 #include "config/ConfigDiff.h"
@@ -34,6 +35,7 @@
 #endif
 
 DECLARE_FLAG_BOOL(logtail_mode);
+DECLARE_FLAG_STRING(check_point_filename);
 
 using namespace testing;
 using namespace std;
@@ -48,6 +50,7 @@ public:
 
 class CommonConfigProviderUnittest : public ::testing::Test {
 public:
+    inline static string sOriginalCheckpointFileName;
     std::string mRootDir;
     const std::string& PS = PATH_SEPARATOR;
     string ilogtailConfigPath;
@@ -77,11 +80,23 @@ public:
         return true;
     }
 
-    static void SetUpTestCase() {}
+    static void SetUpTestCase() {
+        // FileServer::Stop() dumps a checkpoint even when there are no active readers.
+        if (BOOL_FLAG(logtail_mode)) {
+            sOriginalCheckpointFileName = STRING_FLAG(check_point_filename);
+            STRING_FLAG(check_point_filename) = GetAgentDataDir() + "common_config_provider_check_point";
+        }
+        PluginRegistry::GetInstance()->LoadPlugins();
+    }
 
     static void TearDownTestCase() {
         Application::GetInstance()->SetSigTermSignalFlag(true);
         FileServer::GetInstance()->Stop();
+        if (BOOL_FLAG(logtail_mode)) {
+            bfs::remove(STRING_FLAG(check_point_filename));
+            STRING_FLAG(check_point_filename) = sOriginalCheckpointFileName;
+        }
+        PluginRegistry::GetInstance()->UnloadPlugins();
     }
 
     // 在每个测试用例开始前的设置
@@ -454,10 +469,10 @@ void CommonConfigProviderUnittest::TestGetConfigUpdateAndConfigWatcher() {
 #ifdef __ENTERPRISE__
         builtinPipelineCnt += EnterpriseConfigProvider::GetInstance()->GetAllBuiltInPipelineConfigs().size();
 #endif
-        CollectionPipelineManager::GetInstance()->UpdatePipelines(pipelineConfigDiff.first);
         APSARA_TEST_TRUE(pipelineConfigDiff.first.HasDiff());
-        APSARA_TEST_EQUAL(1U + builtinPipelineCnt, pipelineConfigDiff.first.mAdded.size());
-        APSARA_TEST_EQUAL(pipelineConfigDiff.first.mAdded[builtinPipelineCnt].mName, "config1");
+        ASSERT_EQ(1U + builtinPipelineCnt, pipelineConfigDiff.first.mAdded.size());
+        EXPECT_THAT(pipelineConfigDiff.first.mAdded, Contains(Field(&CollectionConfig::mName, "config1")));
+        CollectionPipelineManager::GetInstance()->UpdatePipelines(pipelineConfigDiff.first);
         APSARA_TEST_EQUAL(CollectionPipelineManager::GetInstance()->GetAllConfigNames().size(),
                           1U + builtinPipelineCnt);
         APSARA_TEST_TRUE(CollectionPipelineManager::GetInstance()->FindConfigByName("config1").get() != nullptr);

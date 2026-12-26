@@ -52,6 +52,9 @@ public:
     // GetFileSize gets the size of current file.
     int64_t GetFileSize() const;
 
+    // Unix milliseconds, or -1 if the creation time is unavailable.
+    int64_t GetCreationTimeMs() const;
+
     bool IsOpen() const;
 
     // Close always let IsOpen false

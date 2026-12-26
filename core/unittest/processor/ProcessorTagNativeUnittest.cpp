@@ -36,6 +36,8 @@ class ProcessorTagNativeUnittest : public ::testing::Test {
 public:
     void TestInit();
     void TestProcess();
+    void TestDefaultLogTopic();
+    void TestDefaultTopicEventTypesAndEnvTag();
 
 protected:
     void SetUp() override {
@@ -277,8 +279,92 @@ void ProcessorTagNativeUnittest::TestProcess() {
     }
 }
 
+void ProcessorTagNativeUnittest::TestDefaultLogTopic() {
+    struct TopicCase {
+        const char* type;
+        const char* format;
+        const char* inputTopic;
+        const char* expected;
+    };
+    const TopicCase cases[] = {
+        {"custom", "fallback", nullptr, "fallback"},
+        {"machine_group_topic", "resolved-group", nullptr, "resolved-group"},
+        {"custom", "fallback", "from-input", "from-input"},
+        {"custom", "fallback", "", ""},
+        {"custom", "", nullptr, nullptr},
+        {"machine_group_topic", nullptr, nullptr, nullptr},
+        {"filepath", "(.+)", nullptr, nullptr},
+        {"default", nullptr, nullptr, nullptr},
+        {nullptr, nullptr, nullptr, nullptr},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(::testing::Message()
+                     << "type=" << (c.type ? c.type : "(unset)") << " format=" << (c.format ? c.format : "(unset)"));
+        CollectionPipeline pipeline;
+        auto& context = pipeline.GetContext();
+        context.SetPipeline(pipeline);
+        Json::Value config(Json::objectValue), extended;
+        if (c.type) {
+            config["TopicType"] = c.type;
+        }
+        if (c.format) {
+            config["TopicFormat"] = c.format;
+        }
+        APSARA_TEST_TRUE_FATAL(context.InitGlobalConfig(config, extended));
+        ProcessorTagNative processor;
+        processor.SetContext(context);
+        APSARA_TEST_TRUE_FATAL(processor.Init(config));
+        PipelineEventGroup group(std::make_shared<SourceBuffer>());
+        group.AddLogEvent();
+        if (c.inputTopic) {
+            group.SetTag(LOG_RESERVED_KEY_TOPIC, c.inputTopic);
+        }
+        processor.Process(group);
+        APSARA_TEST_EQUAL(c.expected != nullptr, group.HasTag(LOG_RESERVED_KEY_TOPIC));
+        if (c.expected) {
+            APSARA_TEST_EQUAL(StringView(c.expected), group.GetTag(LOG_RESERVED_KEY_TOPIC));
+        }
+    }
+}
+
+void ProcessorTagNativeUnittest::TestDefaultTopicEventTypesAndEnvTag() {
+    CollectionPipeline pipeline;
+    auto& context = pipeline.GetContext();
+    context.SetPipeline(pipeline);
+    Json::Value config, extended;
+    config["TopicType"] = "custom";
+    config["TopicFormat"] = "fallback";
+    APSARA_TEST_TRUE_FATAL(context.InitGlobalConfig(config, extended));
+    ProcessorTagNative processor;
+    processor.SetContext(context);
+    APSARA_TEST_TRUE_FATAL(processor.Init(config));
+
+    auto buffer = std::make_shared<SourceBuffer>();
+    PipelineEventGroup raw(buffer), metric(buffer), span(buffer), empty(buffer);
+    raw.AddRawEvent();
+    metric.AddMetricEvent();
+    span.AddSpanEvent();
+    processor.Process(raw);
+    APSARA_TEST_EQUAL("fallback", raw.GetTag(LOG_RESERVED_KEY_TOPIC));
+    for (auto* group : {&metric, &span, &empty}) {
+        processor.Process(*group);
+        APSARA_TEST_FALSE(group->HasTag(LOG_RESERVED_KEY_TOPIC));
+    }
+
+    config["AgentEnvMetaTagKey"]["test_env_tag_key"] = LOG_RESERVED_KEY_TOPIC;
+    ProcessorTagNative mappedProcessor;
+    mappedProcessor.SetContext(context);
+    APSARA_TEST_TRUE_FATAL(mappedProcessor.Init(config));
+    PipelineEventGroup log(buffer);
+    log.AddLogEvent();
+    mappedProcessor.Process(log);
+    APSARA_TEST_EQUAL("test_env_tag_value", log.GetTag(LOG_RESERVED_KEY_TOPIC));
+}
+
 UNIT_TEST_CASE(ProcessorTagNativeUnittest, TestInit)
 UNIT_TEST_CASE(ProcessorTagNativeUnittest, TestProcess)
+UNIT_TEST_CASE(ProcessorTagNativeUnittest, TestDefaultLogTopic)
+UNIT_TEST_CASE(ProcessorTagNativeUnittest, TestDefaultTopicEventTypesAndEnvTag)
 
 } // namespace logtail
 

@@ -15,14 +15,15 @@
 package geoip
 
 import (
+	"errors"
 	"net"
 	"strconv"
 
 	"github.com/oschwald/geoip2-golang"
 
 	"github.com/alibaba/ilogtail/pkg/logger"
+	"github.com/alibaba/ilogtail/pkg/models"
 	"github.com/alibaba/ilogtail/pkg/pipeline"
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/pkg/selfmonitor"
 	"github.com/alibaba/ilogtail/pkg/util"
 )
@@ -47,14 +48,16 @@ type ProcessorGeoIP struct {
 	SourceKey     string
 	Language      string
 
-	context       pipeline.Context
-	db            *geoip2.Reader
-	sourceIP      bool
-	sourceIPConts []*protocol.Log_Content
+	context  pipeline.Context
+	db       *geoip2.Reader
+	sourceIP bool
 }
 
 // Init called for init some system resources, like socket, mutex...
 func (p *ProcessorGeoIP) Init(context pipeline.Context) error {
+	if p.SourceKey == "" {
+		return errors.New("parameter SourceKey should not be empty")
+	}
 	p.context = context
 	var err error
 	if p.db, err = geoip2.Open(p.DBPath); err != nil {
@@ -70,45 +73,6 @@ func (*ProcessorGeoIP) Description() string {
 	return "geoip processor for logtail"
 }
 
-func (p *ProcessorGeoIP) ProcessLogs(logArray []*protocol.Log) []*protocol.Log {
-	if p.db == nil {
-		return logArray
-	}
-	for _, log := range logArray {
-		p.ProcessLog(log)
-	}
-	return logArray
-}
-
-func (p *ProcessorGeoIP) ProcessLog(log *protocol.Log) {
-	if p.sourceIP {
-		if len(p.sourceIPConts) == 0 {
-			ip := util.GetIPAddress()
-			startSize := len(log.Contents)
-			p.ProcessGeoIP(log, &ip)
-			p.sourceIPConts = make([]*protocol.Log_Content, 0, len(log.Contents)-startSize)
-			p.sourceIPConts = append(p.sourceIPConts, log.Contents[startSize:]...)
-		} else {
-			log.Contents = append(log.Contents, p.sourceIPConts...)
-		}
-		return
-	}
-	findKey := false
-	for i, cont := range log.Contents {
-		if len(p.SourceKey) == 0 || p.SourceKey == cont.Key {
-			findKey = true
-			if !p.KeepSource {
-				log.Contents = append(log.Contents[:i], log.Contents[i+1:]...)
-			}
-			p.ProcessGeoIP(log, &cont.Value)
-			break
-		}
-	}
-	if !findKey && p.NoKeyError {
-		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GeoipAlarm, "cannot find key", p.SourceKey)
-	}
-}
-
 func inetNtoa(ipValueStr string) net.IP {
 	ipnr, _ := strconv.Atoi(ipValueStr)
 	var bytes [4]byte
@@ -119,16 +83,17 @@ func inetNtoa(ipValueStr string) net.IP {
 	return net.IPv4(bytes[3], bytes[2], bytes[1], bytes[0])
 }
 
-func (p *ProcessorGeoIP) ProcessGeoIP(log *protocol.Log, val *string) {
+// addGeoFields looks up geographical information for an IP address and emits each derived field.
+func (p *ProcessorGeoIP) addGeoFields(val string, add func(key, value string)) {
 	var ip net.IP
 	if p.IPValueFlag {
-		ip = inetNtoa(*val)
+		ip = inetNtoa(val)
 	} else {
-		ip = net.ParseIP(*val)
+		ip = net.ParseIP(val)
 	}
 	if ip == nil {
 		if p.NoMatchError {
-			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GeoipAlarm, "invalid ip", *val)
+			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GeoipAlarm, "invalid ip", val)
 		}
 		return
 	}
@@ -140,29 +105,28 @@ func (p *ProcessorGeoIP) ProcessGeoIP(log *protocol.Log, val *string) {
 
 	if !p.NoCity && len(record.City.Names) > 0 {
 		if city, ok := record.City.Names[p.Language]; ok {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_city_", Value: city})
+			add(p.SourceKey+"_city_", city)
 		}
 	}
 
 	if !p.NoProvince && len(record.Subdivisions) > 0 && len(record.Subdivisions[0].Names) > 0 {
 		if province, ok := record.Subdivisions[0].Names[p.Language]; ok {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_province_", Value: province})
+			add(p.SourceKey+"_province_", province)
 		}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_province_code_", Value: record.Subdivisions[0].IsoCode})
+		add(p.SourceKey+"_province_code_", record.Subdivisions[0].IsoCode)
 	}
 
 	if !p.NoCountry && len(record.Country.Names) > 0 {
 		if country, ok := record.Country.Names[p.Language]; ok {
-			log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_country_", Value: country})
+			add(p.SourceKey+"_country_", country)
 		}
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_country_code_", Value: record.Country.IsoCode})
+		add(p.SourceKey+"_country_code_", record.Country.IsoCode)
 	}
 
 	if !p.NoCoordinate {
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_longitude_", Value: strconv.FormatFloat(record.Location.Longitude, 'f', 8, 64)})
-		log.Contents = append(log.Contents, &protocol.Log_Content{Key: p.SourceKey + "_latitude_", Value: strconv.FormatFloat(record.Location.Latitude, 'f', 8, 64)})
+		add(p.SourceKey+"_longitude_", strconv.FormatFloat(record.Location.Longitude, 'f', 8, 64))
+		add(p.SourceKey+"_latitude_", strconv.FormatFloat(record.Location.Latitude, 'f', 8, 64))
 	}
-
 }
 
 func init() {
@@ -172,4 +136,37 @@ func init() {
 			Language:   "zh-CN",
 		}
 	}
+}
+
+// Process enriches logs with geographical information when the GeoIP database is loaded.
+func (p *ProcessorGeoIP) Process(in *models.PipelineGroupEvents, context pipeline.PipelineContext) {
+	if p.db == nil {
+		pipeline.CollectGroupEvents(context, in)
+		return
+	}
+	pipeline.ProcessLogEventsOnly(in, context, p.processLogEvent)
+}
+
+func (p *ProcessorGeoIP) processLogEvent(log *models.Log) {
+	contents := log.GetIndices()
+	if p.sourceIP {
+		ip := util.GetIPAddress()
+		p.addGeoFields(ip, func(key, value string) {
+			contents.Add(key, value)
+		})
+		return
+	}
+	if !contents.Contains(p.SourceKey) {
+		if p.NoKeyError {
+			logger.Warning(p.context.GetRuntimeContext(), selfmonitor.GeoipAlarm, "cannot find key", p.SourceKey)
+		}
+		return
+	}
+	value := pipeline.GetStringValue(contents.Get(p.SourceKey))
+	if !p.KeepSource {
+		contents.Delete(p.SourceKey)
+	}
+	p.addGeoFields(value, func(key, val string) {
+		contents.Add(key, val)
+	})
 }

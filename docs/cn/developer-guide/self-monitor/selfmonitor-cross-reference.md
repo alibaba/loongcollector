@@ -63,6 +63,8 @@
 | `METRIC_LABEL_KEY_FILE_INODE` | — | `file_inode` | 采集文件的 inode 号 |
 | `METRIC_LABEL_KEY_FILE_NAME` | — | `file_name` | 采集文件名 |
 
+容器和 K8s 标签不另建 `METRIC_LABEL_KEY_*`。运行时 key 就是日志 tag 名，默认值为 `DEFAULT_LOG_TAG_*`（`_namespace_`、`_pod_name_`、`_pod_uid_`、`_container_name_`、`_container_ip_`、`_image_name_`），由 `FileTagOptions::GetFileTagKeyName` 决定。`ExternalK8sLabelTag` / `ExternalEnvTag` 映射出的 tag 同样直接使用日志 tag 名。
+
 ### 2.5 Prometheus 标签
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
@@ -213,15 +215,17 @@
 
 ### 4.3 Pipeline 指标
 
+Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分行前统计原始块。Flusher 入口在分发给各个输出前计数，同一批次只计一次。Go 补充的计数按相同 Pipeline 标签与 C++ 指标合并。
+
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
-| `METRIC_PIPELINE_PROCESSORS_IN_EVENTS_TOTAL` | — | `processor_in_events_total` | 进入 Processor 阶段的事件总数 |
-| `METRIC_PIPELINE_PROCESSORS_IN_EVENT_GROUPS_TOTAL` | — | `processor_in_event_groups_total` | 进入 Processor 阶段的事件组总数 |
-| `METRIC_PIPELINE_PROCESSORS_IN_SIZE_BYTES` | — | `processor_in_size_bytes` | 进入 Processor 阶段的数据总字节数 |
+| `METRIC_PIPELINE_PROCESSORS_IN_EVENTS_TOTAL` | `MetricPipelineProcessorInEventsTotal` | `processor_in_events_total` | 进入 Processor 阶段的事件总数 |
+| `METRIC_PIPELINE_PROCESSORS_IN_EVENT_GROUPS_TOTAL` | `MetricPipelineProcessorInEventGroupsTotal` | `processor_in_event_groups_total` | 进入 Processor 阶段的事件组总数 |
+| `METRIC_PIPELINE_PROCESSORS_IN_SIZE_BYTES` | `MetricPipelineProcessorInSizeBytes` | `processor_in_size_bytes` | 进入 Processor 阶段的数据总字节数 |
 | `METRIC_PIPELINE_PROCESSORS_TOTAL_PROCESS_TIME_MS` | — | `processor_total_process_time_ms` | Processor 阶段总处理耗时（毫秒） |
-| `METRIC_PIPELINE_FLUSHERS_IN_EVENTS_TOTAL` | — | `flusher_in_events_total` | 进入 Flusher 阶段的事件总数 |
-| `METRIC_PIPELINE_FLUSHERS_IN_EVENT_GROUPS_TOTAL` | — | `flusher_in_event_groups_total` | 进入 Flusher 阶段的事件组总数 |
-| `METRIC_PIPELINE_FLUSHERS_IN_SIZE_BYTES` | — | `flusher_in_size_bytes` | 进入 Flusher 阶段的数据总字节数 |
+| `METRIC_PIPELINE_FLUSHERS_IN_EVENTS_TOTAL` | `MetricPipelineFlusherInEventsTotal` | `flusher_in_events_total` | 进入 Flusher 阶段的事件总数 |
+| `METRIC_PIPELINE_FLUSHERS_IN_EVENT_GROUPS_TOTAL` | `MetricPipelineFlusherInEventGroupsTotal` | `flusher_in_event_groups_total` | 进入 Flusher 阶段的事件组总数 |
+| `METRIC_PIPELINE_FLUSHERS_IN_SIZE_BYTES` | `MetricPipelineFlusherInSizeBytes` | `flusher_in_size_bytes` | 进入 Flusher 阶段的数据总字节数 |
 | `METRIC_PIPELINE_FLUSHERS_TOTAL_PACKAGE_TIME_MS` | — | `flusher_total_package_time_ms` | Flusher 阶段总打包耗时（毫秒） |
 | `METRIC_PIPELINE_START_TIME` | — | `start_time` | Pipeline 启动时间 |
 
@@ -798,6 +802,7 @@
 | `ProcessorJSONParserAlarm` | `PROCESSOR_JSON_PARSER_ALARM` | JSON 处理器解析异常 |
 | `ProcessorOTELMetricDataFormat` | `PROCESSOR_OTEL_METRIC_DATA_FORMAT` | OTEL Metric 数据格式异常 |
 | `ProcessorOTELMetricFindAlarm` | `PROCESSOR_OTEL_METRIC_FIND_ALARM` | OTEL Metric 查找异常 |
+| `ProcessorOTELMetricParserAlarm` | `PROCESSOR_OTEL_METRIC_PARSER_ALARM` | OTEL Metric 解析异常 |
 | `ProcessorOTELTraceDataFormat` | `PROCESSOR_OTEL_TRACE_DATA_FORMAT` | OTEL Trace 数据格式异常 |
 | `ProcessorOTELTraceFindAlarm` | `PROCESSOR_OTEL_TRACE_FIND_ALARM` | OTEL Trace 查找异常 |
 | `ProcessorOTELTraceParserAlarm` | `PROCESSOR_OTEL_TRACE_PARSER_ALARM` | OTEL Trace 解析异常 |

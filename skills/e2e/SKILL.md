@@ -105,12 +105,14 @@ test/e2e/test_cases/my_feature/
 - 持续采集插件不要用 `global.ExcutionTimeout`（见 §6.1）
 - `flusher_prometheus` 的 `Retry.*Delay` 等为 **duration 类型**，YAML 里勿写 `"1s"` 字符串（会 JSON 反序列化失败）
 
-### 3.4 v1 / v2 与 flusher
+### 3.4 事件模型与 flusher
 
-| 配置 | 说明 |
-|------|------|
-| 默认 v1 + `flusher_grpc` / `flusher_http` | C++ `ProcessPipelineEventGroup` → Go 转 `LogGroup` → `ReceiveLogGroup` |
-| `StructureType: v2` + `flusher_prometheus` | Metric 走 `ReceivePipelineEventGroup`；**不能** v2 + `flusher_grpc`（未实现 FlusherV2） |
+Go 插件使用事件 Pipeline，C++ 输入经 `ProcessPipelineEventGroup` 传入事件。新配置省略 `StructureType`。`flusher_grpc`、`flusher_http` 和 `flusher_prometheus` 使用事件 `Export` 接口。gRPC 订阅器支持分别校验日志字段、组标签和日志事件标签。
+
+- Log.Contents 是日志字段，用 the log fields match kv 验证。
+- Log.Tags 是日志标签；gRPC/SLS 的日志 wire schema 使用组级标签，出口按标签分组传输，用 the log tags match kv 验证。
+- 文件路径等组标签直接断言 __path__，不再断言复制到 Contents 的 __tag__:__path__。
+- E2E 不再设置旧版 tag 内容兼容开关。
 
 ---
 
@@ -206,7 +208,7 @@ docker exec <id> ls /usr/local/loongcollector/conf/continuous_pipeline_config/lo
 |------|------|
 | `agent crash` / `agent PID not found` | 确认已合入 test/engine After 钩子与 PID 采集修复；compose 未启动时看 **When** 步骤原始错误 |
 | `compose exited abnormally` + buildx | 确认 `DOCKER_BUILDKIT=0`；侧车 `FROM bash` 需能 `docker pull bash` |
-| `plugin does not implement FlusherV2` | 勿对 `flusher_grpc` 单独设 `StructureType: v2` |
+| `unsupported StructureType` | 检查采集配置的 `global.StructureType`，省略该项或设为 `v2`。 |
 | `cannot unmarshal string ... time.Duration` | 检查 flusher HTTP/Prometheus 的 Retry/Timeout 配置格式 |
 | 0 条日志 | `go_plugin.LOG` 中 CONFIG_LOAD_ALARM；镜像是否含 `ProcessPipelineEventGroup` |
 

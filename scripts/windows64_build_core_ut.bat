@@ -43,7 +43,6 @@ set OUTPUT_DIR=%LOONCOLLECTOR_PLUGIN_SRC_PATH%\output
 set OUTPUT_UNIX_DIR=%OUTPUT_DIR:\=/%
 set LOONCOLLECTOR_CORE_BUILD_PATH=%LOONCOLLECTOR_PLUGIN_SRC_PATH%\core\build
 
-go env -w GOPROXY="https://goproxy.cn,direct"
 set GOARCH=amd64
 set GOFLAGS=-buildvcs=false
 set CGO_ENABLED=1

@@ -18,13 +18,14 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/avast/retry-go/v4"
 	"gopkg.in/yaml.v3"
 
-	"github.com/alibaba/ilogtail/pkg/protocol"
 	"github.com/alibaba/ilogtail/test/config"
 	"github.com/alibaba/ilogtail/test/engine/control"
 	"github.com/alibaba/ilogtail/test/engine/setup/subscriber"
@@ -43,7 +44,7 @@ func LogField(ctx context.Context, expectFieldStr string) (context.Context, erro
 	timeoutCtx, cancel := context.WithTimeout(context.TODO(), config.TestConfig.RetryTimeout)
 	defer cancel()
 	var err error
-	var groups []*protocol.LogGroup
+	var groups []*subscriber.Batch
 	err = retry.Do(
 		func() error {
 			groups, err = subscriber.TestSubscriber.GetData(control.GetQuery(ctx), from)
@@ -63,14 +64,14 @@ func LogField(ctx context.Context, expectFieldStr string) (context.Context, erro
 		return ctx, err
 	}
 	for _, group := range groups {
-		for _, log := range group.Logs {
+		for _, log := range group.Records {
 			for _, field := range expectFields {
-				for _, content := range log.Contents {
+				for _, content := range log.Fields {
 					if content.Key == field {
 						goto find
 					}
 				}
-				return ctx, fmt.Errorf("want contains field %s, but not found, current: %s", field, log.Contents)
+				return ctx, fmt.Errorf("want contains field %s, but not found, current: %v", field, log.Fields)
 			find:
 			}
 		}
@@ -90,7 +91,7 @@ func LogFieldGreaterThanEqual(ctx context.Context, expectFieldStr string, expect
 	timeoutCtx, cancel := context.WithTimeout(context.TODO(), config.TestConfig.RetryTimeout)
 	defer cancel()
 	var err error
-	var groups []*protocol.LogGroup
+	var groups []*subscriber.Batch
 	err = retry.Do(
 		func() error {
 			groups, err = subscriber.TestSubscriber.GetData(control.GetQuery(ctx), from)
@@ -106,15 +107,15 @@ func LogFieldGreaterThanEqual(ctx context.Context, expectFieldStr string, expect
 	return ctx, logFieldGreaterThanEqual(groups, expectFieldStr, expectValue)
 }
 
-func logFieldGreaterThanEqual(groups []*protocol.LogGroup, expectFieldStr string, expectValue int64) error {
+func logFieldGreaterThanEqual(groups []*subscriber.Batch, expectFieldStr string, expectValue int64) error {
 	var (
 		maxValue      int64
 		hasValidValue bool
 		parseErr      error
 	)
 	for _, group := range groups {
-		for _, log := range group.Logs {
-			for _, content := range log.Contents {
+		for _, log := range group.Records {
+			for _, content := range log.Fields {
 				if content.Key != expectFieldStr {
 					continue
 				}
@@ -157,7 +158,7 @@ func LogFieldKV(ctx context.Context, expectKeyValuesStr string) (context.Context
 	timeoutCtx, cancel := context.WithTimeout(context.TODO(), config.TestConfig.RetryTimeout)
 	defer cancel()
 	var err error
-	var groups []*protocol.LogGroup
+	var groups []*subscriber.Batch
 	err = retry.Do(
 		func() error {
 			groups, err = subscriber.TestSubscriber.GetData(control.GetQuery(ctx), from)
@@ -183,9 +184,9 @@ func LogFieldKV(ctx context.Context, expectKeyValuesStr string) (context.Context
 	}
 
 	for _, group := range groups {
-		for _, log := range group.Logs {
+		for _, log := range group.Records {
 			for k, reg := range kvRegexps {
-				for _, content := range log.Contents {
+				for _, content := range log.Fields {
 					if content.Key == k {
 						if !reg.MatchString(content.Value) {
 							return ctx, fmt.Errorf("want contains KV %s:%s, but got %s:%s", k, reg.String(), content.Key, content.Value)
@@ -221,7 +222,7 @@ func LogFieldExactKV(ctx context.Context, expectRecordsStr string) (context.Cont
 	timeoutCtx, cancel := context.WithTimeout(context.TODO(), config.TestConfig.RetryTimeout)
 	defer cancel()
 	var err error
-	var groups []*protocol.LogGroup
+	var groups []*subscriber.Batch
 	err = retry.Do(
 		func() error {
 			groups, err = subscriber.TestSubscriber.GetData(control.GetQuery(ctx), from)
@@ -243,7 +244,7 @@ func LogFieldExactKV(ctx context.Context, expectRecordsStr string) (context.Cont
 	for _, expect := range expectRecords {
 		matched := false
 		for _, group := range groups {
-			for _, log := range group.Logs {
+			for _, log := range group.Records {
 				if logContainsExactKV(log, expect) {
 					matched = true
 					break
@@ -260,12 +261,80 @@ func LogFieldExactKV(ctx context.Context, expectRecordsStr string) (context.Cont
 	return ctx, nil
 }
 
+// LogFieldNoDuplicates asserts that values of the given field are unique across
+// all collected logs. Used by the fake-rotation gate to prove a line was not
+// re-collected after inode reuse + config reload.
+func LogFieldNoDuplicates(ctx context.Context, field string) (context.Context, error) {
+	var from int32
+	value := ctx.Value(config.StartTimeContextKey)
+	if value != nil {
+		from = value.(int32)
+	} else {
+		return ctx, fmt.Errorf("no start time")
+	}
+
+	timeoutCtx, cancel := context.WithTimeout(context.TODO(), config.TestConfig.RetryTimeout)
+	defer cancel()
+	var err error
+	var groups []*subscriber.Batch
+	err = retry.Do(
+		func() error {
+			groups, err = subscriber.TestSubscriber.GetData(control.GetQuery(ctx), from)
+			return err
+		},
+		retry.Context(timeoutCtx),
+		retry.Delay(5*time.Second),
+		retry.DelayType(retry.FixedDelay),
+	)
+	if err != nil {
+		return ctx, err
+	}
+	if err = logFieldNoDuplicates(groups, field); err != nil {
+		return ctx, err
+	}
+	return ctx, nil
+}
+
+func logFieldNoDuplicates(groups []*subscriber.Batch, field string) error {
+	seen := make(map[string]int)
+	for _, group := range groups {
+		if group == nil {
+			continue
+		}
+		for _, log := range group.Records {
+			if log == nil {
+				continue
+			}
+			for _, content := range log.Fields {
+				if content.Key == field {
+					seen[content.Value]++
+					break
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return fmt.Errorf("want field %s in collected logs, but not found", field)
+	}
+	var dups []string
+	for value, n := range seen {
+		if n > 1 {
+			dups = append(dups, fmt.Sprintf("%s x%d", value, n))
+		}
+	}
+	sort.Strings(dups)
+	if len(dups) > 0 {
+		return fmt.Errorf("duplicate values in field %s: %s", field, strings.Join(dups, ", "))
+	}
+	return nil
+}
+
 // logContainsExactKV reports whether the log contains every expected key with
 // exactly the expected value.
-func logContainsExactKV(log *protocol.Log, expect map[string]string) bool {
+func logContainsExactKV(log *subscriber.Record, expect map[string]string) bool {
 	for k, v := range expect {
 		found := false
-		for _, content := range log.Contents {
+		for _, content := range log.Fields {
 			if content.Key == k {
 				if content.Value != v {
 					return false

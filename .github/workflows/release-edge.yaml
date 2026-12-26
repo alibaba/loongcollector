@@ -62,9 +62,9 @@ jobs:
           submodules: false
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
-          go-version: 1.25.9
+          go-version: 1.26.12
 
       - name: Set custom submodule URL and fetch
         run: |
@@ -220,9 +220,9 @@ jobs:
   #   needs: [ Build-LoongCollector-Image ]
   #   steps:
   #     - name: Set up Go
-  #       uses: actions/setup-go@v4
+  #       uses: actions/setup-go@v6
   #       with:
-  #         go-version: 1.25.9
+  #         go-version: 1.26.12
 
   #     - name: Set up Python ${{ matrix.python-version }}
   #       uses: actions/setup-python@v5
