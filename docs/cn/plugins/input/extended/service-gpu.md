@@ -2,8 +2,7 @@
 
 ## 简介
 
-`service_gpu_metric` `input`插件可以采集 英伟达 GPU 相关指标（如未安装英伟达驱动，此插件无法正常工作）。
-
+`service_gpu_metric` 在 Linux 上通过 NVIDIA 管理库（NVML）读取 GPU 数据。请先确认驱动和 NVML 可用，运行采集器的用户有权访问设备。每块 GPU 的数据以一条日志事件输出。
 
 ## 事件能力
 
@@ -11,7 +10,7 @@
 
 | Log | Metric | Span |
 | --- | --- | --- |
-| — | ✓ | — |
+| ✓ | — | — |
 
 ## 版本
 
@@ -24,8 +23,9 @@
 ## 配置参数
 
 | 参数 | 类型，默认值 | 说明 |
-| --- |--------| --- |
-| CollectIntervalMs | int(1000)  | 插件类型，指定为`service_gpu_metric`。 |
+| --- | --- | --- |
+| Type | string，必填 | 固定为 `service_gpu_metric`。 |
+| CollectIntervalMs | int，1000 | 采集间隔，单位为毫秒。非正数按 1000 处理。 |
 
 ## 样例
 
@@ -37,10 +37,10 @@ inputs:
   - Type: service_gpu_metric
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
-* 输出
+* 输出中的设备字段示例
 
 ```json
 {
@@ -52,19 +52,20 @@ flushers:
     "gpu_total_memory":"7611",
     "gpu_free_memory":"7611",
     "gpu_memory_util":"0",
-    "gpu_used_memory":"0",
-    "__time__":"1663034534"
+    "gpu_used_memory":"0"
 }
 ```
 
 ## 采集指标含义
 
-| 名称                | 说明                           |
-|-------------------|------------------------------|
-| gpu_power_usage | 此 GPU 及其相关电路的电源使用情况(以毫瓦为单位)。 |
-| gpu_temperature | 此 GPU 的温度（以摄氏度为单位）。          |
-| gpu_util | GPU 使用率。                     |
-| gpu_memory_util | GPU 内存使用率。                   |
-| gpu_used_memory | GPU 使用内存(MB)。                |
-| gpu_total_memory | GPU 总内存(MB)。                 |
-| gpu_free_memory | GPU 剩余内存(MB)。                |
+| 名称 | 说明 |
+| --- | --- |
+| metric_type | 固定为 `gpu`。 |
+| device | 从 0 开始的设备编号。 |
+| gpu_power_usage | 功耗，单位为瓦。插件将毫瓦值除以 1000，取整数。 |
+| gpu_temperature | GPU 温度，单位为摄氏度。 |
+| gpu_util | 采样周期内 GPU 正在执行内核的时间占比，单位为百分比。 |
+| gpu_memory_util | 采样周期内读写显存的时间占比，单位为百分比。含义见 [NVML 利用率定义](https://docs.nvidia.com/deploy/nvml-api/latest/api/structnvmlUtilization__t.html)。 |
+| gpu_used_memory | 已使用的显存，单位为 MiB。 |
+| gpu_total_memory | 显存总量，单位为 MiB。 |
+| gpu_free_memory | 剩余显存，单位为 MiB。 |

@@ -1,4 +1,6 @@
-# Django Application 服务日志
+# Django HTTP 访问日志
+
+[English version](django-api-access-log.en.md)
 
 ## 提供者
 
@@ -6,56 +8,31 @@
 
 ## 描述
 
-Django Application服务日志包含系统Debug日志，开发者自定义Debug日志，RESTFUL访问日志等。本样例主要展示如何使用ilogtail配置采集RESTFUL访问日志。
-
-```shell
-System check identified no issues (0 silenced).
-July 11, 2023 - 21:37:51
-Django version 4.2.3, using settings 'server.settings'
-Starting development server at http://127.0.0.1:8000/
-Quit the server with CONTROL-C.
-
-# RESTFUL访问日志
-[11/Jul/2023 21:37:54] "GET / HTTP/1.1" 200 19741
-[11/Jul/2023 21:37:55] "GET /static/css/style.css HTTP/1.1" 200 19366
-[11/Jul/2023 21:37:55] "GET /static/js/script.js HTTP/1.1" 200 3057
-[11/Jul/2023 21:37:55] "GET /static/images/W-Logo_RegistrationMark_Tan_7504.png HTTP/1.1" 200 4321
-[11/Jul/2023 21:37:55] "GET /static/images/avatar.svg HTTP/1.1" 200 1826
-[11/Jul/2023 21:37:55] "GET /images/users/Screen_Shot_2021-11-21_at_8.33.32_AM.png HTTP/1.1" 200 259330
-[11/Jul/2023 21:37:55] "GET /images/users/Screen_Shot_2021-11-21_at_8.39.07_AM.png HTTP/1.1" 200 281226
-[11/Jul/2023 21:37:55] "GET /images/users/favicon_8YPMSCm.png HTTP/1.1" 200 406007
-```
+Django 应用日志可能混有访问记录和应用消息。本例先选出带双引号请求行的访问记录，再提取请求时间、方法、请求目标、HTTP 版本、状态码和响应字节数。请求目标可能含查询参数，请先移除敏感值。
 
 ## 日志输入样例
 
-```shell
-[11/Jul/2023 21:37:50] [INFO] Starting Devzone application ...
-[11/Jul/2023 21:37:52] [INFO] Application started
-[11/Jul/2023 21:37:54] "GET / HTTP/1.1" 200 19741
-[11/Jul/2023 21:37:55] "GET /static/css/style.css HTTP/1.1" 200 19366
-[11/Jul/2023 21:37:55] "GET /static/js/script.js HTTP/1.1" 200 3057
-[11/Jul/2023 21:37:55] "GET /static/images/W-Logo_RegistrationMark_Tan_7504.png HTTP/1.1" 200 4321
-[11/Jul/2023 21:37:55] "GET /static/images/avatar.svg HTTP/1.1" 200 1826
-[11/Jul/2023 21:37:55] "GET /images/users/Screen_Shot_2021-11-21_at_8.33.32_AM.png HTTP/1.1" 200 259330
-[11/Jul/2023 21:37:55] "GET /images/users/Screen_Shot_2021-11-21_at_8.39.07_AM.png HTTP/1.1" 200 281226
-[11/Jul/2023 21:37:55] "GET /images/users/favicon_8YPMSCm.png HTTP/1.1" 200 406007
-[11/Jul/2023 21:38:57] [WARNING] CPU workload is heavy and working threads are reduced to 8
-[11/Jul/2023 21:39:20] "GET /static/images/avatar.svg HTTP/1.1" 200 1826
-[11/Jul/2023 21:39:55] [INFO] Ending Devzone application
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/django-access.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+[11/Jul/2023 21:37:50] [INFO] Starting example application
+[11/Jul/2023 21:37:54] "GET /status HTTP/1.1" 200 82
+[11/Jul/2023 21:37:55] [ERROR] Missing template
 ```
 
 ## 日志输出样例
 
-```shell
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:54","method":"GET","body":"/","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/static/css/style.css","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/static/js/script.js","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/static/images/W-Logo_RegistrationMark_Tan_7504.png","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/static/images/avatar.svg","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/images/users/Screen_Shot_2021-11-21_at_8.33.32_AM.png","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/images/users/Screen_Shot_2021-11-21_at_8.39.07_AM.png","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:37:55","method":"GET","body":"/images/users/favicon_8YPMSCm.png","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
-2023-07-11 22:52:24 {"__tag__:__path__":"./logs/django.log.20230711","time":"11/Jul/2023 21:39:20","method":"GET","body":"/static/images/avatar.svg","http_version":"HTTP/1.1","status_code":"200","__time__":"1689115942"}
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。三条输入中只有一条访问记录。
+
+```json
+{
+  "time": "11/Jul/2023 21:37:54",
+  "method": "GET",
+  "target": "/status",
+  "http_version": "HTTP/1.1",
+  "status_code": "200",
+  "bytes": "82"
+}
 ```
 
 ## 采集配置
@@ -64,17 +41,17 @@ Quit the server with CONTROL-C.
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /logs/django.log.*
+    FilePaths:
+      - ./samples/django-access.log
 processors:
   - Type: processor_filter_regex
     Include:
-      content: '^\[\d+.*\".*\"'
+      content: '^\[[^\]]+\] "[A-Z]+ '
   - Type: processor_regex
     SourceKey: content
-    Regex: '^\[(\d+.*)\]\s"([A-Z]+)\s([^\s]+)\s([^\s]+)"\s(\d+)\s\d+$'
-    Keys: ["time", "method", "body", "http_version", "status_code"]
+    Regex: '^\[([^\]]+)\] "([A-Z]+) (\S+) (HTTP/[^"]+)" (\d{3}) (\d+|-)$'
+    Keys: [time, method, target, http_version, status_code, bytes]
 flushers:
   - Type: flusher_stdout
-    FileName: ./django-access-log.out
+    OnlyStdout: true
 ```

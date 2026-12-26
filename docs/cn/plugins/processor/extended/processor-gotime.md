@@ -4,12 +4,11 @@
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件以 Go 时间格式解析时间字段（输入 Log 输出 Log），Metric/Span 事件显式透传（不处理但不丢弃）。
-
+> 对每条 Log 事件以 Go 时间格式解析时间字段，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -23,19 +22,21 @@
 
 | 参数 | 类型 | 是否必选 | 说明 |
 | - | - | - | - |
+| Type | string | 是 | 固定为 `processor_gotime`。 |
 | SourceKey | string | 是 | 原始字段名。 |
-| SourceFormat | string | 是 | 原始时间的格式。 |
-| SourceLocation | int | 否 | 原始时间的时区。参数值为空时，表示 LoongCollector 所在主机或容器的时区。 |
-| DestKey | string | 是 | 解析后的目标字段。 |
-| DestFormat | string | 是 | 解析后的时间格式。 |
-| DestLocation | int | 否 | 解析后的时区。参数值为空时，表示本机时区。 |
-| SetTime | bool | 否 | 是否将解析后的时间设置为日志时间。true（默认值）：是。false：否。 |
-| KeepSource | bool | 否 | 被解析后的日志中是否保留原始字段。true（默认值）：保留。false：不保留。 |
-| NoKeyError | bool | 否 | 原始日志中无您所指定的原始字段时，系统是否报错。true（默认值）：报错。false：不报错。 |
-| AlarmIfFail | bool | 否 | 提取日志时间失败，系统是否报错。true（默认值）：报错。false：不报错。 |
+| SourceFormat | string | 是 | Go 时间布局，或用 `seconds`、`milliseconds`、`microseconds` 和 `nanoseconds` 之一分别解析秒、毫秒、微秒和纳秒的十进制整数时间戳。 |
+| SourceLocation | int | 否 | 源时区相对 UTC 的整数小时偏移。省略时使用进程本地时区，`0` 表示 UTC。解析整数时间戳时忽略此参数。 |
+| DestKey | string | 是 | 输出时间字符串的字段名。要保留原值时请使用与 `SourceKey` 不同的名称。 |
+| DestFormat | string | 是 | 格式化输出使用的 Go 时间布局。请勿把输入的 `milliseconds` 等单位名称用作输出布局。 |
+| DestLocation | int | 否 | 输出时区相对 UTC 的整数小时偏移。省略时使用进程本地时区。例如 `8` 表示 UTC+8。 |
+| SetTime | bool | 否 | 默认 `true`，将解析结果设为事件时间。设为 `false` 时只生成目标字段。 |
+| KeepSource | bool | 否 | 默认 `true`，保留源字段。 |
+| NoKeyError | bool | 否 | 找不到源字段时是否告警，默认 `true`。 |
+| AlarmIfFail | bool | 否 | 建议保留默认值 `true`，解析失败时告警并停止处理该事件的时间。设为 `false` 时解析错误不会中止后续操作，可能写入错误时间、生成目标字段或删除源字段。 |
 
-**注意** SourceFormat 和 DestFormat 的格式需要符合 [Go 时间中的 layout](https://pkg.go.dev/time#Layout)。Go 中采用基于规则的方法对时间格式进行解析，例如，时间格式中 "1" 的时间单位为月份，"15" 的时间单位为小时。因此，为了避免解析失败，推荐选择 Go 中的时间原点 "2006-01-02 15:04:05" 作为 SourceFormat 和 DestFormat 的样例时间。
-或者采用以下的标准时间格式：
+`global.EnableTimestampNanosecond` 控制事件时间是否保留亚秒部分，默认 `false`。配置方法见[采集配置](../../../configuration/collection-config.md)。
+
+[Go 时间布局](https://pkg.go.dev/time#Layout)用参考时间表示日期和时间各部分，例如 `2006-01-02 15:04:05`。下方代码中的常量展示不同布局，配置时填写引号内的布局字符串。
 
 ```go
 const (
@@ -63,14 +64,14 @@ const (
 
 ## 样例
 
-采集`/home/test-log/`目录下的`simple.log`文件，根据指定的配置选项提取日志信息。
+采集 `/home/test-log/` 目录下的 `simple.log` 文件，根据指定的配置选项提取日志信息。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/simple.log
 processors:
   - Type: processor_gotime
     SourceKey: "content"
@@ -87,7 +88,7 @@ flushers:
 * 输入
 
 ```bash
-echo "2006-01-02 15:04:05" >> simple.log
+echo "2006-01-02 15:04:05" >> /home/test-log/simple.log
 ```
 
 * 输出

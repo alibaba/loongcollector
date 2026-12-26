@@ -2,18 +2,19 @@
 
 ## 简介
 
-`processor_rate_limit`插件用于对日志进行限速处理，确保在设定的时间窗口内，具有相同索引值的日志条目的数量不超过预定的速率限制。若某索引值下的日志条目数量超出限定速率，则超额的日志条目将被丢弃不予采集。
-以"ip"字段作为索引的情况为例，考虑两条日志：`{"ip": "10.**.**.**", "method": "POST", "browser": "aliyun-sdk-java"}` 和`{"ip": "10.**.**.**", "method": "GET", "browser": "aliyun-sdk-c++"}`。这两条日志有相同的"ip"索引值（即 "10..."）。在此情形下，系统将对所有"ip"为"10..."的日志条目进行累计，确保其数量在限定时间窗口内不超过设定的速率限制。
+`processor_rate_limit` 使用令牌桶对日志限速。桶初始为满，每放行一条日志消耗一个令牌，令牌按设定速率持续补充。桶内令牌不足时，新日志被丢弃。
+
+例如设置 `Fields: [ip]` 和 `Limit: "10/s"` 后，同一 IP 的不同请求共享一个桶。空闲后可突发放行最多十条日志，随后随着令牌补充继续放行。任意一秒内的实际放行量可能超过十条。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件按索引限速（输入 Log 输出 Log），超限的 Log 被丢弃，Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件按索引限速，超限的 Log 被丢弃，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -25,19 +26,24 @@
 
 ## 配置参数
 
-| 参数                     | 类型，默认值 | 说明                                                |
+| 参数 | 类型，默认值 | 说明 |
 | ---------------------- | ------- | ------------------------------------------------- |
-| Fields                | []string，`[]` | 限速的索引字段。processor会根据这些字段的值所组合得到的结果，进行分别限速。|
-| Limit                | string，`[]` | 限速速率。格式为 `数字/时间单位`。支持的时间单位为 `s`（每秒），`m`（每分钟），`h`（每小时）|
+| Type | string，必填 | 固定为 `processor_rate_limit`。 |
+| Fields | []string，`[]` | 按字段名字典序排列，再用 `_` 拼接各字段值作为令牌桶的键。缺失的字段按空字符串处理。字段值中也含 `_` 时，不同组合可能共用一个桶。省略时所有日志共用一个桶。 |
+| Limit | string，必填 | 形式为 `数量/单位`，支持 `s`、`m`、`h`，分别表示秒、分钟、小时。桶容量取数量值，请使用不小于 1 的数值。例如每分钟一条写成 `1/m`。 |
 
 ## 样例
 
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
 * 输入
 
+连续写入下面三条日志。若它们在一个令牌的补充时间内到达，只有第一条会通过。若写入或处理间隔较长，输出条数可能增加。
+
 ```bash
-echo '{"ip": "10.**.**.**", "method": "POST", "brower": "aliyun-sdk-java"}' >> /home/test-log/proccessor-rate-limit.log
-echo '{"ip": "10.**.**.**", "method": "POST", "brower": "aliyun-sdk-java"}' >> /home/test-log/proccessor-rate-limit.log
-echo '{"ip": "10.**.**.**", "method": "POST", "brower": "aliyun-sdk-java"}' >> /home/test-log/proccessor-rate-limit.log
+echo '{"ip": "10.**.**.**", "method": "POST", "browser": "aliyun-sdk-java"}' >> /home/test-log/processor-rate-limit.log
+echo '{"ip": "10.**.**.**", "method": "POST", "browser": "aliyun-sdk-java"}' >> /home/test-log/processor-rate-limit.log
+echo '{"ip": "10.**.**.**", "method": "POST", "browser": "aliyun-sdk-java"}' >> /home/test-log/processor-rate-limit.log
 ```
 
 * 采集配置
@@ -46,8 +52,8 @@ echo '{"ip": "10.**.**.**", "method": "POST", "brower": "aliyun-sdk-java"}' >> /
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/processor-rate-limit.log
 processors:
   - Type: processor_json
     SourceKey: content
@@ -67,9 +73,7 @@ flushers:
 
 ```json
 {
-  "__tag__:__path__": "/home/test-log/proccessor-rate-limit.log",
-  "__time__": "1658837955",
-  "brower": "aliyun-sdk-java",
+  "browser": "aliyun-sdk-java",
   "ip": "10.**.**.**",
   "method": "POST"
 }

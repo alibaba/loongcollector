@@ -2,9 +2,9 @@
 
 ## 简介
 
-`service_wineventlog` 插件用于持续采集 Windows 事件日志。默认采集 `Application` 通道，并在 LoongCollector 重启后通过 checkpoint 从上次成功处理的位置继续采集。
+`service_wineventlog` 插件用于持续采集 Windows 事件日志。默认采集 `Application` 通道，并在 LoongCollector 重启后通过 checkpoint 从最近一次保存的位置继续采集。插件在处理事件时约每 3 秒保存一次位置，正常停止时也会保存。异常退出后，最近一批事件可能被重复采集。
 
-在 Windows Vista 及以上系统中，插件优先使用 Windows Event Log API；该 API 支持按事件 ID、级别和 Provider 过滤。旧版 Windows 或新 API 不可用时，插件会回退到传统 Event Logging API。
+插件优先使用 Windows Event Log API，支持按事件 ID、级别和 Provider 过滤。仅在新 API 不可用且传统 Event Logging API 可用时才使用后者。如果打开通道失败，插件会重试，不能通过回退绕过通道权限。
 
 源代码：[input_wineventlog](https://github.com/alibaba/loongcollector/tree/main/plugins/input/input_wineventlog)
 
@@ -18,9 +18,9 @@
 
 ## 前置条件
 
-- 运行环境为 Windows。
+- 使用包含 `service_wineventlog` 的 Windows 构建。当前 Go 工具链要求 Windows 10 或 Windows Server 2016 及以上版本，详见 [Go 的 Windows 版本要求](https://go.dev/wiki/Windows)。
 - 配置的事件通道必须存在，且运行 LoongCollector 的账户需要具备读取该通道的权限。
-- 使用 `EventID`、`Level` 或 `Provider` 过滤时，需要 Windows Vista 或更高版本的 Windows Event Log API 支持。
+- 使用 `EventID`、`Level` 或 `Provider` 过滤时，需确认启动日志显示使用 `wineventlog` API。
 
 ## 配置参数
 
@@ -29,13 +29,13 @@
 | Type | string | 是 | / | 固定为 `service_wineventlog`。 |
 | Name | string | 否 | `Application` | 要采集的 Windows 事件日志通道名称，例如 `Application`、`System`、`Security` 或 `Microsoft-Windows-PowerShell/Operational`。 |
 | IgnoreOlder | uint | 否 | `0` | 忽略早于该秒数的事件。`0` 表示不按事件时间过滤。 |
-| EventID | string | 否 | 空 | 事件 ID 白名单和黑名单，多个条件以逗号分隔。支持单个 ID（如 `4624`）、范围（如 `4700-4800`）和排除项（如 `-4735`）。仅 Windows Event Log API 可用时生效。 |
-| Level | string | 否 | `information,warning,error,critical` | 要采集的级别，多个级别以逗号分隔。可用值为 `verbose`/`5`、`information`/`info`/`4`、`warning`/`warn`/`3`、`error`/`err`/`2`、`critical`/`crit`/`1` 和 `0`。仅 Windows Event Log API 可用时生效。 |
+| EventID | string | 否 | 空 | 要包含和排除的事件 ID，多个条件以逗号分隔。支持单个 ID（如 `4624`）、升序闭区间（如 `4700-4800`）和单个排除项（如 `-4735`）。仅 Windows Event Log API 可用时生效。 |
+| Level | string | 否 | `information,warning,error,critical` | 要采集的级别，多个级别以逗号分隔。可用值为 `verbose`/`5`、`information`/`info`/`4`、`warning`/`warn`/`3`、`error`/`err`/`2`、`critical`/`crit`/`1` 和 `0`。`information`、`info`、`4` 均同时匹配 0 级和 4 级，单独使用 `0` 只匹配 0 级。仅 Windows Event Log API 可用时生效。 |
 | Provider | string[] | 否 | 空 | 要采集的 Provider（来源）名称列表。为空时不按 Provider 过滤。仅 Windows Event Log API 可用时生效。 |
 | IgnoreZeroValue | bool | 否 | `false` | 是否省略值为空字符串或数值为 `0` 的输出字段。 |
 | WaitInterval | uint | 否 | `1` | 当前没有可读事件时再次读取前的等待秒数。 |
 
-> Windows Event Log API 不可用时，插件会使用传统 Event Logging API。此时 `IgnoreOlder` 仍生效，但 `EventID`、`Level` 和 `Provider` 过滤不可用。
+> 若插件使用传统 Event Logging API，`IgnoreOlder` 仍生效，但 `EventID`、`Level` 和 `Provider` 过滤不可用。
 
 ## 输出字段
 
@@ -96,7 +96,7 @@ flushers:
 
 ### 采集 Windows 安全登录事件
 
-下面的配置只采集 `Security` 通道中的成功登录（4624）和登录失败（4625）事件。读取 Security 通道通常需要以具备相应权限的账户运行。
+启用相应的成功和失败登录审核后，下面的配置通过 Windows Event Log API 采集 `Security` 通道中的成功登录（4624）和登录失败（4625）事件。读取 Security 通道通常需要以具备相应权限的账户运行。
 
 ```yaml
 enable: true
@@ -113,6 +113,8 @@ flushers:
 ```
 
 ### 采集 PowerShell 操作日志
+
+先确认目标通道已启用，并按需开启模块日志（4103）或脚本块日志（4104）。采集前请确认日志内容符合数据保护要求，脚本中可能包含敏感信息。
 
 ```yaml
 enable: true

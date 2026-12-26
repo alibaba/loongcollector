@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_encrypt`插件可以使用 AES-128、AES-192、AES-256 算法对指定的字段加密，采用 PKCS7 填充算法。**由于密文可能包含不可见字符，插件会对其进行十六进制编码。**
+`processor_encrypt` 对指定的日志字段执行 AES-CBC 加密，支持 128、192 和 256 位密钥。插件使用 PKCS#7 填充，并将结果编码为十六进制字符串。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件加密指定字段（输入 Log 输出 Log），Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件加密指定字段，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -26,24 +26,28 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type                      | string，无默认值(必填)                | 插件类型，固定为`processor_encrypt` |
-| SourceKeys                | string[]，无默认值(必填)              | 指定需要加密的字段名，支持指定多个。 |
-| EncryptionParameters      | EncryptionParameter，无默认值(必填)   | 指定加密参数。 |
-| KeepSourceValueIfError    | Boolean，`false`                    | 如果发生加密失败，是否保留原始值，如果不保留的话，字段值会被替换为 `ENCRYPT_ERROR`。为了保护您的数据安全，默认值为 `false`，即失败时进行替换。|
+| Type | string，必填 | 固定为 `processor_encrypt`。 |
+| SourceKeys | string[]，无默认值(必填) | 指定需要加密的字段名，支持指定多个。 |
+| EncryptionParameters | EncryptionParameter，无默认值(必填) | 指定加密参数。 |
+| KeepSourceValueIfError | bool，`false` | 加密失败时，默认将字段值替换为 `ENCRYPT_ERROR`。设为 `true` 会保留原始明文。 |
 
 * EncryptionParameter 类型说明
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Key           | string，无默认值         | 指定密钥（十六进制），未配置 KeyFilePath 时必选。AES-128、AES-192、AES-256 分别要求密钥为 16、24、32 字节，所以直接以此参数指定密钥时，需要填入 32、48、64 个十六进制字符。 |
-| IV            | string，默认全`0`        | 指定加密的初始向量（十六进制），若配置了KeyFilePath可不填写。此参数值大小等于内部 block 大小，AES-128、AES-192、AES-256 下分别为 8、12、16 字节，所以需要填入 16、24、32 个十六进制字符。 |
-| KeyFilePath   | string，无默认值         | 指定保存加密参数的文件路径，未配置 Key 时必选。支持将前述参数（Key、IV）保存至文件（JSON 格式），文件中指定的值会覆盖通过前述参数指定的值。 |
+| Key | string，无默认值 | 指定密钥（十六进制），未配置 KeyFilePath 时必选。AES-128、AES-192、AES-256 分别要求密钥为 16、24、32 字节，所以直接以此参数指定密钥时，需要填入 32、48、64 个十六进制字符。 |
+| IV | string，默认 32 个 `0` | 三种 AES 密钥长度对应的 IV 均为 16 字节，填写 32 个十六进制字符。省略时使用默认值，显式传入空字符串会使初始化失败。 |
+| KeyFilePath | string，可选 | 包含 `Key` 和可选的 `IV` 的 JSON 文件路径。文件中提供的字段覆盖同名配置。未直接配置 `Key` 时必填。仅使用测试密钥验证下例，详见日志风险说明。 |
 
 ## 样例
 
+**日志风险**：当前版本从 `KeyFilePath` 加载密钥时，INFO 级别的运行日志可能包含密钥材料。关闭调试日志无法规避这一风险。请限制配置、密钥文件和日志的访问权限，导出前删除含敏感信息的整行记录。如果使用过真实密钥，请根据组织的密钥管理流程核查访问范围并轮换可能泄露的密钥。
+
+以下内容仅用于隔离环境中的互操作性验证。三个示例都使用公开的测试密钥、固定 IV 和合成输入，请勿用于保护实际数据。每次只将一段 `processors` 配置加入已有流水线，确保上游已生成 `important` 字段。可在 Bash 中使用 OpenSSL 核对相应输出。
+
 ### 示例 1：直接指定 Key 且使用默认 IV
 
-对字段 `important` 进行加密，假设密钥（Key）为二进制全 0 组成（256 bits）、不设置初始向量（IV），使用插件默认值，则配置详情及处理结果如下：
+使用 256 位全零测试密钥，省略 `IV` 以使用默认的 16 字节全零初始向量。
 
 * 采集配置
 
@@ -52,47 +56,50 @@ processors:
   - Type: processor_encrypt
     SourceKeys:
       - "important"
-    EncryptionParameters: 
+    EncryptionParameters:
       Key: "0000000000000000000000000000000000000000000000000000000000000000"
 ```
 
 * 输入
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "0123456"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "0123456"
+}
 ```
 
-* 输出（由于加密后内容包含不可见字符，加密后会将其转换为十六进制）
+* 输出
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "bc3acdbd40c283d91f7dc7010fd7d2b1"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "bc3acdbd40c283d91f7dc7010fd7d2b1"
+}
 ```
 
-* 利用 openssl 进行解密
+* 使用 OpenSSL 核对明文，预期输出为 `0123456`。
 
-```shell
-$ printf "%b" '\xbc\x3a\xcd\xbd\x40\xc2\x83\xd9\x1f\x7d\xc7\x01\x0f\xd7\xd2\xb1' > ciphertext
-$ openssl enc -d -aes-256-cbc -iv 00000000000000000000000000000000 \
-    -K 0000000000000000000000000000000000000000000000000000000000000000 \
-    -in ciphertext -out plaintext
-$ cat plaintext
-0123456
+```bash
+printf '%b' '\xbc\x3a\xcd\xbd\x40\xc2\x83\xd9\x1f\x7d\xc7\x01\x0f\xd7\xd2\xb1' |
+  openssl enc -d -aes-256-cbc -iv 00000000000000000000000000000000 \
+    -K 0000000000000000000000000000000000000000000000000000000000000000
 ```
 
 ### 示例 2：直接指定 Key 和 IV
 
-对字段 `important` 进行加密，假设密钥（Key）为二进制全 0 组成（256 bits）、初始向量（IV）为二进制全 1 组成（128 bits），则配置详情及处理结果如下：
+使用与示例 1 相同的 256 位测试密钥，将 IV 的每一位都设为 1。
 
 * 输入
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "0123456"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "0123456"
+}
 ```
 
 * 配置详情（注意 Key/IV 都是十六进制表示）
@@ -102,48 +109,51 @@ processors:
   - Type: processor_encrypt
     SourceKeys:
       - "important"
-    EncryptionParameters: 
+    EncryptionParameters:
       Key: "0000000000000000000000000000000000000000000000000000000000000000"
       IV: "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
 ```
 
-* 输出（由于加密后内容包含不可见字符，加密后会将其转换为十六进制）
+* 输出
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "af6428af62d698be617b82cffd9e109b"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "af6428af62d698be617b82cffd9e109b"
+}
 ```
 
-* 利用 openssl 进行解密
+* 使用 OpenSSL 核对明文，预期输出为 `0123456`。
 
-```shell
-$ printf "%b" '\xaf\x64\x28\xaf\x62\xd6\x98\xbe\x61\x7b\x82\xcf\xfd\x9e\x10\x9b' > ciphertext
-$ openssl enc -d -aes-256-cbc -iv FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF \
-    -K 0000000000000000000000000000000000000000000000000000000000000000 \
-    -in ciphertext -out plaintext
-$ cat plaintext
-0123456
+```bash
+printf '%b' '\xaf\x64\x28\xaf\x62\xd6\x98\xbe\x61\x7b\x82\xcf\xfd\x9e\x10\x9b' |
+  openssl enc -d -aes-256-cbc -iv FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF \
+    -K 0000000000000000000000000000000000000000000000000000000000000000
 ```
 
 ### 示例 3：通过文件指定 Key
 
-对字段 `important` 进行加密，假设密钥（Key）为二进制全 1 组成（256 bits），密钥保存在机器的本地文件 `/home/admin/aes_key` 中，文件内容中未指定 IV 参数，使用插件默认值，配置详情及处理结果如下：
+使用与示例 1 相同的全零测试密钥和默认 IV。期望输出与示例 1 完全相同。
 
 * 前置条件
 
-运行 LoongCollector 的节点上需要创建文件 `/home/admin/aes_key.json`（JSON 格式），并将密钥以十六进制存放在其中，命令如下：
+在运行采集器的测试主机上，为当前用户创建一个独立的临时文件。请从同一终端启动测试进程，使其继承 `LC_TEST_KEY_FILE`，并确保运行用户有读取权限。
 
-```shell
-printf "{\"Key\": \"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\"}" > /home/admin/aes_key.json
+```bash
+export LC_TEST_KEY_FILE="$(mktemp "${TMPDIR:-/tmp}/lc-test-key.XXXXXXXX")"
+chmod 600 "$LC_TEST_KEY_FILE"
+printf '%s\n' '{"Key":"0000000000000000000000000000000000000000000000000000000000000000"}' > "$LC_TEST_KEY_FILE"
 ```
 
 * 输入
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "0123456"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "0123456"
+}
 ```
 
 * 配置详情
@@ -153,25 +163,31 @@ processors:
   - Type: processor_encrypt
     SourceKeys:
       - "important"
-    EncryptionParameters: 
-      KeyFilePath: "/home/admin/aes_key.json"
+    EncryptionParameters:
+      KeyFilePath: "${LC_TEST_KEY_FILE}"
 ```
 
 * 输出
 
-```Json
-"normal_key": "1",
-"another_normal_key": "2",
-"important": "bc3acdbd40c283d91f7dc7010fd7d2b1"
+```json
+{
+  "normal_key": "1",
+  "another_normal_key": "2",
+  "important": "bc3acdbd40c283d91f7dc7010fd7d2b1"
+}
 ```
 
-* 利用 openssl 进行解密
+* 使用 OpenSSL 核对明文，预期输出为 `0123456`。
 
-```shell
-$ printf "%b" '\xbc\x3a\xcd\xbd\x40\xc2\x83\xd9\x1f\x7d\xc7\x01\x0f\xd7\xd2\xb1' > ciphertext
-$ openssl enc -d -aes-256-cbc -iv 00000000000000000000000000000000 \
-    -K 0000000000000000000000000000000000000000000000000000000000000000 \
-    -in ciphertext -out plaintext
-$ cat plaintext
-0123456
+```bash
+printf '%b' '\xbc\x3a\xcd\xbd\x40\xc2\x83\xd9\x1f\x7d\xc7\x01\x0f\xd7\xd2\xb1' |
+  openssl enc -d -aes-256-cbc -iv 00000000000000000000000000000000 \
+    -K 0000000000000000000000000000000000000000000000000000000000000000
+```
+
+停止测试进程后，在创建临时文件的终端中执行以下清理命令。
+
+```bash
+rm -- "$LC_TEST_KEY_FILE"
+unset LC_TEST_KEY_FILE
 ```

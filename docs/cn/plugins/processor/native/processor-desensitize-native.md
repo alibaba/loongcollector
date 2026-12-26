@@ -4,7 +4,6 @@
 
 `processor_desensitize_native` 插件对事件指定字段内容进行脱敏。
 
-
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
@@ -23,19 +22,23 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为processor\_desensitize\_native。  |
-|  SourceKey  |  string  |  是  |  /  |  源字段名。  |
-|  Method  |  string  |  是  |  /  |  脱敏方式。可选值包括：<ul><li>const：用常量替换敏感内容。</li><li>md5：用敏感内容的MD5值替换相应内容。</li></ul>       |
-|  ReplacingString  |  string  |  否，当Method取值为const时必选  |  /  |  用于替换敏感内容的常量字符串。  |
-|  ContentPatternBeforeReplacedString  |  string  |  是  |  /  |  敏感内容的前缀正则表达式。  |
-|  ReplacedContentPattern  |  string  |  是  |  /  |  敏感内容的正则表达式。  |
-|  ReplacingAll  |  bool  |  否  |  true  |  是否替换所有的匹配的敏感内容。  |
+| Type | string | 是 | / | 插件类型，固定为 `processor_desensitize_native`。 |
+| SourceKey | string | 是 | / | 源字段名。 |
+| Method | string | 是 | / | `const` 用固定字符串替换，`md5` 用匹配内容的 MD5 摘要替换。 |
+| ReplacingString | string | `Method` 为 `const` 时必填 | / | 用于替换敏感内容的常量字符串。 |
+| ContentPatternBeforeReplacedString | string | 是 | / | 保留在输出中的前缀表达式，例如字段名和分隔符。 |
+| ReplacedContentPattern | string | 是 | / | 紧随前缀的待替换内容表达式。 |
+| ReplacingAll | bool | 否 | true | 默认替换所有匹配项。设为 `false` 时仅替换第一处。 |
 
 ## 样例
 
-采集文件`/home/test-log/sen.log`，将日志内容中的密码替换成******，并将结果输出到stdout。
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
+采集 `/home/test-log/sen.log`，将测试日志中的密码替换为 `******`，再写入标准输出。
+
+插件使用 RE2，将前缀放入捕获组并保留，替换其后匹配的内容。以下表达式针对示例的紧凑 JSON 格式。空格、转义引号或字段名的变化都可能导致原文未被完全替换。请用合成数据测试输入变体，检查输出，优先在源头去除密码等敏感信息。
 
 * 输入
 
@@ -49,7 +52,7 @@
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/sen.log
 processors:
   - Type: processor_desensitize_native
@@ -67,8 +70,6 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/sen.log",
-    "content": "{\"account\":\"1812213231432969\",\"password\":\"******\"}",
-    "__time__": "1657161810"
+    "content": "{\"account\":\"1812213231432969\",\"password\":\"******\"}"
 }
 ```

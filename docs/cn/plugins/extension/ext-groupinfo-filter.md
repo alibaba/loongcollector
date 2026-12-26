@@ -2,16 +2,15 @@
 
 ## 简介
 
-`ext_groupinfo_filter` 扩展插件，实现了 [extensions.FlushInterceptor](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/flush_interceptor.go) 接口，可以在 http_flusher 插件中引用，提供在向远端最终提交前筛选数据的能力。
-
+`ext_groupinfo_filter` 实现 [FlushInterceptor 接口](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/flush_interceptor.go)，供 [HTTP 输出插件](../flusher/extended/flusher-http.md)在发送前按组筛选事件。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| — | ✓ | 透传未知 | 透传未知 | 透传未知 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| 按组筛选 | 按组筛选 | 按组筛选 |
 
 ## 版本
 
@@ -23,27 +22,26 @@
 
 ## 配置参数
 
-| 参数    | 类型                    | 是否必选 | 说明                                 |
+| 参数 | 类型 | 是否必选 | 说明 |
 |-------|-----------------------|------|------------------------------------|
-| Tags  | Map<string,Condition> | 否    | 需要过滤的GroupInfo.Tags的 key,value     |
-| Metas | Map<string,Condition> | 否    | 需要过滤的GroupInfo.Metadata的 key,value |
+| Tags | map[string]Condition | 否 | 按事件组标签筛选。键为标签名，值为匹配条件。 |
+| Metas | map[string]Condition | 否 | 按事件组元数据筛选。键为元数据名，值为匹配条件。 |
 
-其中，**Condition** 的字段结构如下：
+未设置条件时放行所有组。每个条件作用于一个组标签或元数据键，所有条件都满足才会发送该组。缺失键按空字符串匹配。要精确匹配值，请在正则表达式两端加上 `^` 和 `$`。
 
-| 字段      | 类型      | 是否必填 | 说明                        |
+**Condition** 包含以下字段。
+
+| 字段 | 类型 | 是否必填 | 说明 |
 |---------|---------|------|---------------------------|
-| Pattern | string  | 是    | 匹配正则表达式                   |
-| Reverse | bool | 否    | 是否反向选择，即选择不匹配 Pattern 的数据 |
+| Pattern | string | 是 | 匹配值的正则表达式。若为空字符串，会匹配任意值，包括缺失键。 |
+| Reverse | bool | 否 | 默认为 `false`。设为 `true` 时保留不匹配 `Pattern` 的组。 |
 
 ## 样例
 
-使用 `metric_mock` input 插件生成数据，并将采集结果以 `custom_single` 协议、`json`格式提交到 `http://localhost:8086/write`。
-
-且在flusher处理时，仅选择GroupInfo的Tags中包含 `tag1=tag1` 的数据发送
+先在本机 8086 端口准备一个记录 POST 请求正文并返回 HTTP 200 的服务。以下两个 `metric_mock` 输入分别生成带 `tag1` 和 `tag2` 的组。把条件放在 `FlushInterceptor.Options` 下，检查 `/write` 收到的记录只包含 `tag1=tag1` 这组数据。
 
 ```yaml
 enable: true
-version: v2
 inputs:
   - Type: metric_mock
     GroupMeta:
@@ -57,28 +55,26 @@ inputs:
       tag2: tag2
 flushers:
   - Type: flusher_http
-    RemoteURL: "http://localhost:8086/write"
+    RemoteURL: "http://127.0.0.1:8086/write"
     Convert:
       Protocol: custom_single
       Encoding: json
-    FlushInterceptor: 
+    FlushInterceptor:
       Type: ext_groupinfo_filter
-extensions:
-  - Type: ext_groupinfo_filter
-    Tags:
-      tag1: 
-        Pattern: tag1
+      Options:
+        Tags:
+          tag1:
+            Pattern: '^tag1$'
 ```
 
 ## 使用命名扩展
 
-当希望在同一个pipeline中使用多个扩展时，可一给同一类型的不同扩展实例附加一个命名，引用时可以通过full-name来引用特定的实例。
+同一条流水线内需要配置多个同类型扩展时，用 `类型/名称` 区分实例，在引用处填写相同的全名。
 
-如下示例，通过将`Type: ext_groupinfo_filter` 改写为 `Type: ext_groupinfo_filter/tag1`，追加命名`tag1`，在 http_flusher插件中通过 `ext_groupinfo_filter/tag1`来引用。
+下例在 `extensions` 中分别声明 `ext_groupinfo_filter/tag1` 和 `ext_groupinfo_filter/tag2`。两个输出分别引用对应的全名。请检查 `/write_select_tag1` 和 `/write_select_tag2` 收到的数据，确认每个地址只收到对应的组。
 
 ```yaml
 enable: true
-version: v2
 inputs:
   - Type: metric_mock
     GroupMeta:
@@ -92,26 +88,26 @@ inputs:
       tag2: tag2
 flushers:
   - Type: flusher_http
-    RemoteURL: "http://localhost:8086/write_select_tag1"
+    RemoteURL: "http://127.0.0.1:8086/write_select_tag1"
     Convert:
       Protocol: custom_single
       Encoding: json
-    FlushInterceptor: 
+    FlushInterceptor:
       Type: ext_groupinfo_filter/tag1
   - Type: flusher_http
-    RemoteURL: "http://localhost:8086/write_select_tag2"
+    RemoteURL: "http://127.0.0.1:8086/write_select_tag2"
     Convert:
       Protocol: custom_single
       Encoding: json
-    FlushInterceptor: 
+    FlushInterceptor:
       Type: ext_groupinfo_filter/tag2
 extensions:
   - Type: ext_groupinfo_filter/tag1
     Tags:
-      tag1: 
-        Pattern: tag1
+      tag1:
+        Pattern: '^tag1$'
   - Type: ext_groupinfo_filter/tag2
     Tags:
       tag2:
-        Pattern: tag2
+        Pattern: '^tag2$'
 ```

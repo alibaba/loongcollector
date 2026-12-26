@@ -1,48 +1,43 @@
 # 检查依赖包许可证
 
-LoongCollector 基于Apache 2.0 协议进行开源，开发者需要保证依赖包协议与Apache 2.0 协议兼容，所有依赖包或源码引入License 说明位于根目录 `licenses` 文件夹。
+引入或更新依赖时，请核对上游项目的许可证和仓库 [`licenses/`](https://github.com/alibaba/loongcollector/tree/main/licenses) 中的声明。自动检查只对比依赖清单，仍需人工确认许可条款和归属信息。
 
-## 检查依赖包License
+## 检查依赖包 License
 
-开发者可以使用以下命令进行依赖包License 扫描。
+只在依赖路径全部可公开的独立副本中运行以下命令。先检查 `external_plugins.yml`、`go.mod` 和传递依赖。脚本会用 `wget` 将新增依赖的模块路径直接发往 `pkg.go.dev`，对含 `iLogtail` 的条目还会通过 HTTP 访问派生仓库。`GOPRIVATE` 无法阻止这些请求。涉及私有模块时，请离线核对本地源码、许可证和依赖清单。
 
-```makefile
+在仓库根目录执行。此目标会先清理构建产物并更新插件导入文件，然后依次检查 Go 插件和测试引擎。第一项失败时，修复后重新运行以检查第二项。
+
+```bash
 make check-dependency-licenses
 ```
 
-- 当提示 `DEPENDENCIES CHECKING IS PASSED` 时，说明依赖包检查通过。
-- 当提示 `FOLLOWING DEPENDENCIES SHOULD BE ADDED to LICENSE_OF_ILOGTAIL_DEPENDENCIES.md` 时，说明依赖包将需要被添加（需要保证协议与Apache 2.0 协议兼容），可以查看 `find_licenses/LICENSE-{liencese type}`文件查看待添加依赖包协议。
-- 当提示 `FOLLOWING DEPENDENCIES IN LICENSE_OF_ILOGTAIL_DEPENDENCIES.md SHOULD BE REMOVED` 时，说明存在多余的依赖包，按提示进行删除即可。
+- `DEPENDENCIES CHECKING IS PASSED` 只表示当前清单比对通过。请确认两个检查项均已运行，并检查 Linux、Windows 和 macOS 各目标的 `go list` 错误。脚本可能在依赖枚举失败后继续运行，修复错误后再核对增删项。
+- `SHOULD BE ADDED` 列出缺少声明的依赖。核对实际使用的版本、源码地址和许可证后，补充到输出指定的清单。
+- `SHOULD BE REMOVED` 列出不再匹配的条目。先确认依赖确已移除，注意区分平台和构建条件。
 
 ## Fork 代码库管理
 
-出于某些特性不支持原因，或精简依赖包原因，LoongCollector 会存在某些Fork代码库，所有Fork代码库存在于[iLogtail](https://github.com/iLogtail)组织进行管理，出于License风险问题，禁止引入私人Fork版本。
+项目使用 [iLogtail 组织](https://github.com/iLogtail)下的部分派生仓库。引入派生版本时，应记录其来源、改动原因和上游版本。
 
 ### go.mod 管理
 
-1. Fork 仓库： 对于Fork代码库，出于尊重原作者，禁止修改go.mod 仓库module地址，如[样例](https://github.com/iLogtail/go-mysql/blob/master/go.mod)所示。
-2. LoongCollector仓库: LoongCollector 仓库对于Fork代码库要求使用replace 方式引入，用以保持代码文件声明的引入包地址保持原作者仓库地址。
+保留原始模块的导入路径，通过 `replace` 指向派生版本。例如，根目录 [`go.mod`](https://github.com/alibaba/loongcollector/blob/main/go.mod) 对 `metrics` 的配置如下。
 
-```go
-require (
-    github.com/VictoriaMetrics/metrics v1.23.0
-)
+```go.mod
+require github.com/VictoriaMetrics/metrics v1.23.0
 
-replace (
-    github.com/VictoriaMetrics/metrics => github.com/iLogtail/metrics v1.23.0-ilogtail
-)
+replace github.com/VictoriaMetrics/metrics => github.com/iLogtail/metrics v1.23.0-ilogtail
 ```
 
 ### License 声明
 
-请执行`make check-dependency-licenses` 指令，脚本程序将自动在find_licenses文件夹生成markdown 说明，请将说明放置于[LICENSE_OF_ILOGTAIL_DEPENDENCIES.md](../../../../licenses/LICENSE_OF_ILOGTAIL_DEPENDENCIES.md)文件末端，如下样例。
+[检查脚本](https://github.com/alibaba/loongcollector/blob/main/scripts/dependency_licenses.sh)会在 `find_licenses/` 下生成检查结果。每次调用都会重建该目录，连续运行两项检查时只保留最后一项的文件。如需存档，先保存终端输出，或分两次执行 [Makefile](https://github.com/alibaba/loongcollector/blob/main/Makefile) 中的脚本命令并分别保存结果。分别核对[插件依赖清单](https://github.com/alibaba/loongcollector/blob/main/licenses/LICENSE_OF_ILOGTAIL_DEPENDENCIES.md)和[测试引擎依赖清单](https://github.com/alibaba/loongcollector/blob/main/licenses/LICENSE_OF_TESTENGINE_DEPENDENCIES.md)。派生版本的条目需要注明上游项目，例如：
 
-```go
-## LoongCollector used or modified source code from these projects
-- [github.com/iLogtail/VictoriaMetrics fork from github.com/VictoriaMetrics/VictoriaMetrics](http://github.com/iLogtail/VictoriaMetrics) based on Apache-2.0
-- [github.com/iLogtail/metrics fork from github.com/VictoriaMetrics/metrics](http://github.com/iLogtail/metrics) based on MIT
+```markdown
+- [github.com/iLogtail/metrics fork from github.com/VictoriaMetrics/metrics](https://github.com/iLogtail/metrics) based on MIT
 ```
 
 ### 建议
 
-如Fork 特性为原代码库的能力补充，非特定场景如精简依赖包等因素，建议对原始代码库提出PullRequest, 如原始仓库接受此次PullRequest，请将 LoongCollector 仓库依赖包地址修改为原始仓库地址，并删除Fork仓库。
+适用于上游的通用修复可先向原项目提交 PR。上游发布包含修复的版本后，验证兼容性，更新依赖及声明，移除已不再需要的 `replace`。

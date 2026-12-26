@@ -2,19 +2,19 @@
 
 ## 简介
 
-`processor_split_char processor`插件可以通过单字符的分隔符提取字段，该方式支持使用引用符对分隔符进行包裹。
+`processor_split_char` 按单字节分隔符切分日志。启用引号后，引号包围的字段中可以包含分隔符。
 
-`processor_split_string processor`插件可以通过多字符的分隔符提取字段，该方式不支持使用引用符对分隔符进行包裹。
+`processor_split_string` 按字符串切分日志，适用于多字节分隔符（例如中文标点），不识别引号。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件按分隔符切分字段（输入 Log 输出 Log，对应 processor_split_char 与 processor_split_string），Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件按分隔符切分字段（输入 Log 输出 Log，对应 processor_split_char 与 processor_split_string），Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -28,36 +28,42 @@
 
 ### `processor_split_char`配置
 
-| 参数           | 类型       | 是否必选 | 说明                                       |
+| 参数 | 类型 | 是否必选 | 说明 |
 | ------------ | -------- | ---- | ---------------------------------------- |
-| Type         | string   | 是    | 插件类型                                     |
-| SourceKey    | string   | 是    | 原始字段名                                    |
-| SplitSep     | string   | 是    | 分隔符。必须为单字符，可设置为不可见字符，例如\u0001。           |
-| SplitKeys    | String数组 | 是    | 分割日志后设置的字段名，例如\["ip", "time", "method"]。 |
-| QuoteFlag    | bool  | 否    | 是否使用引用符。如果未添加该参数，则默认使用false，表示不使用。       |
-| Quote        | string   | 否    | 仅当QuoteFlag配置为true时有效。                   |
-| NoKeyError   | bool  | 否    | 无匹配的原始字段时是否报错。如果未添加该参数，则默认使用false，表示不报错。 |
-| NoMatchError | bool  | 否    | 分隔符不匹配时是否报错。如果未添加该参数，则默认使用false，表示不报错。   |
-| KeepSource   | bool  | 否    | 是否保留原始字段。如果未添加该参数，则默认使用false，表示不保留。      |
+| Type | string | 是 | 固定为 `processor_split_char`。 |
+| SourceKey | string | 否 | 源字段名。省略时读取第一个内容字段。含多个字段时建议显式指定，避免依赖字段顺序。 |
+| SplitSep | string | 否 | 单字节分隔符，默认为换行符 `\n`。例如 YAML 中的 `"\u0001"`。 |
+| SplitKeys | []string | 是 | 按切分顺序指定字段名，例如 `["ip", "time", "method"]`。 |
+| QuoteFlag | bool | 否 | 是否识别带引号的字段，默认 `false`。 |
+| Quote | string | 条件必选 | 启用 `QuoteFlag` 时显式指定引号，例如 `Quote: '"'`。插件只使用首个字节，省略时不会自动使用双引号。 |
+| PreserveOthers | bool | 否 | 是否将多余部分写入 `_split_preserve_`，默认 `true`。 |
+| NoKeyError | bool | 否 | 找不到源字段时是否记录告警，默认 `false`。 |
+| NoMatchError | bool | 否 | 字段数少于 `SplitKeys` 数量时是否告警，默认 `false`。 |
+| KeepSource | bool | 否 | 是否保留源字段，默认 `false`。 |
+| KeepSourceIfParseError | bool | 否 | 默认 `true`，解析失败时保留源字段。字段数不足也会被视为切分成功，不受此项保护。 |
 
 ### `processor_split_string`配置
 
-| 参数              | 类型       | 是否必选 | 说明                                                                |
+| 参数 | 类型 | 是否必选 | 说明 |
 | --------------- | -------- | ---- | ----------------------------------------------------------------- |
-| Type            | string   | 是    | 插件类型                                                              |
-| SourceKey       | string   | 是    | 原始字段名                                                             |
-| SplitSep        | string   | 是    | 分隔符。可以设置不可见字符，例如\u0001\u0002。                                     |
-| SplitKeys       | String数组 | 是    | 分割日志后设置的字段名，例如\["ip", "time", "method"]。                          |
-| PreserveOthers  | bool  | 否    | 如果待分割的字段长度大于SplitKeys参数中的字段长度时是否保留超出部分。如果未添加该参数，则默认使用false，表示不保留。 |
-| ExpandOthers    | bool  | 否    | 是否解析超出部分。如果未添加该参数，则默认使用false，表示不继续解析。                             |
-| ExpandKeyPrefix | string   | 否    | 超出部分的命名前缀。例如配置expand\_，则Key为expand\_1、expand\_2。                  |
-| NoKeyError      | bool  | 否    | 无匹配的原始字段时是否报错。如果未添加该参数，则默认使用false，表示不报错。                          |
-| NoMatchError    | bool  | 否    | 分隔符不匹配时是否报错。如果未添加该参数，则默认使用false，表示不报错。                            |
-| KeepSource      | bool  | 否    | 是否保留原始字段。如果未添加该参数，则默认使用false，表示不保留。                               |
+| Type | string | 是 | 固定为 `processor_split_string`。 |
+| SourceKey | string | 否 | 源字段名。省略时读取第一个内容字段。含多个字段时建议显式指定，避免依赖字段顺序。 |
+| SplitSep | string | 否 | 分隔字符串，默认为换行符 `\n`。支持多字节字符和字符串，例如 `"\u0001\u0002"`。 |
+| SplitKeys | []string | 是 | 按切分顺序指定字段名，例如 `["ip", "time", "method"]`。 |
+| PreserveOthers | bool | 否 | 保留超过 `SplitKeys` 数量的部分，默认 `true`。默认将剩余内容写入 `_split_preserve_`。 |
+| ExpandOthers | bool | 否 | 默认 `false`。只有 `PreserveOthers` 为 `true` 时，开启此项才会为多余内容逐项生成字段。 |
+| ExpandKeyPrefix | string | 否 | 展开字段名的前缀，后接从 1 开始的序号。例如 `expand_` 会得到 `expand_1`、`expand_2`。 |
+| NoKeyError | bool | 否 | 找不到源字段时是否记录告警，默认 `false`。 |
+| NoMatchError | bool | 否 | 字段数少于 `SplitKeys` 数量时是否告警，默认 `false`。 |
+| KeepSource | bool | 否 | 是否保留源字段，默认 `false`。 |
+
+两个插件在字段数不足时仍写入已有字段，默认会删除源字段。若希望核对原始日志，请设置 `KeepSource: true`。字段数过多时，使用 `PreserveOthers` 控制是否保留剩余内容。启用告警时请注意运行日志可能包含原始字段值。
 
 ## 样例
 
-采集`/home/test-log/`路径下的`delimiter.log`文件，使用竖线`（|）`分隔符提取日志的字段值。
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
+采集 `/home/test-log/` 路径下的 `delimiter.log` 文件，使用竖线 `|` 作为分隔符提取日志的字段值。
 
 * 输入
 
@@ -71,8 +77,8 @@ echo "127.0.0.1|10/Aug/2017:14:57:51 +0800|POST|PutData?Category=YunOsAccountOpL
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/delimiter.log
 processors:
   - Type: processor_split_char
     SourceKey: content
@@ -97,7 +103,6 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/delimiter.log",
     "ip": "127.0.0.1",
     "time": "10/Aug/2017:14:57:51 +0800",
     "method": "POST",
@@ -107,7 +112,6 @@ flushers:
     "status": "200",
     "length": "37",
     "ref_url": "-",
-    "browser": "aliyun-sdk-java",
-    "__time__": "1657361070"
+    "browser": "aliyun-sdk-java"
 }
 ```

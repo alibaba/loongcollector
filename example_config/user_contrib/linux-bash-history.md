@@ -1,4 +1,6 @@
-# Linux .bash_history日志
+# 带时间戳的 Bash 历史记录
+
+[English version](linux-bash-history.en.md)
 
 ## 提供者
 
@@ -6,58 +8,39 @@
 
 ## 描述
 
-`.bash_history`记录了用户在`Shell`中执行的所有命令，每个用户在自己的主目录下，都有自己的`.bash_history`文件。在用户退出`Shell`时将本次登录输入的所有命令进行保存。
+本例仅解析已脱敏的测试副本。Bash 历史记录是否写入文件、何时写入以及是否包含时间戳取决于会话设置。历史文件可能被重写，不能用它保证命令审计的完整性。
 
-为了适配`iLogtail`文件采集的机制，需要在`/etc/profile.d/bash_history.sh`（以便所有用户生效）中做如下配置：
-
-* 将文件保存时覆盖写切换成追加写。
-* 文件超过规定大小前，及时归档，避免原始文件被重写导致重复采集。
-
-```text
-# 设置追加而不是覆盖
-shopt -s histappend  
-export HISTTIMEFORMAT="%F %T "
-
-# Set the maximum size of the history file
-HISTFILESIZE=1000000
-
-# Backup the history file when it exceeds the maximum size
-if [ -f ~/.bash_history ] && [ $(stat -c %s ~/.bash_history) -ge $((HISTFILESIZE*90/100)) ]; then
-    mv ~/.bash_history ~/.bash_history.bak
-fi
-```
+历史记录可能含有密码、令牌和命令参数。请勿将示例直接指向用户的历史文件。下方使用虚构命令，按以 `#` 开头的 10 位 Unix 秒值识别每条记录的起始行，其余各行合并到命令正文中。
 
 ## 日志输入样例
 
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/bash-history.log` 追加以下 UTF-8 文本，最后一行也要带换行符。末条多行记录可能需要等待刷新。
+
 ```text
 #1685803902
-cat user_log_config.json
+pwd
 #1685803906
-cat ~/.bash_history|tail
-#1685803907
-exit
+printf '%s\n' \
+  sample
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。两个对象分别对应两条事件。
+
 ```json
-{
-    "__tag__:__path__": "/root/.bash_history",
-    "cmd": "cat user_log_config.json",
-    "__time__": "1685803902"
-}
-
-{
-    "__tag__:__path__": "/root/.bash_history",
-    "cmd": "cat ~/.bash_history|tail",
-    "__time__": "1685803906"
-}
-
-{
-    "__tag__:__path__": "/root/.bash_history",
-    "cmd": "exit",
-    "__time__": "1685803907"
-}
+[
+  {
+    "epoch": "1685803902",
+    "cmd": "pwd",
+    "utc_time": "2023-06-03T14:51:42Z"
+  },
+  {
+    "epoch": "1685803906",
+    "cmd": "printf '%s\\n' \\\n  sample",
+    "utc_time": "2023-06-03T14:51:46Z"
+  }
+]
 ```
 
 ## 采集配置
@@ -65,39 +48,27 @@ exit
 ```yaml
 enable: true
 inputs:
-  - Type: input_file         
-    FilePaths: 
-      - /root/.bash_history
+  - Type: input_file
+    FilePaths:
+      - ./samples/bash-history.log
+    Multiline:
+      StartPattern: '^#\d{10}$'
+    FlushTimeoutSecs: 5
 processors:
-  - Type: processor_split_log_regex
-    SplitRegex: \#\d+
-    SplitKey: content
-    PreserveOthers: true
   - Type: processor_regex
     SourceKey: content
-    Regex: \#(\d+)\n(.*)
-    Keys:
-        - timestamp
-        - cmd
-  - Type: processor_strptime
-    SourceKey: timestamp
-    Format: "%s"
-    KeepSource: false
+    Regex: '^#(\d{10})\n([\s\S]+)$'
+    Keys: [epoch, cmd]
+  - Type: processor_gotime
+    SourceKey: epoch
+    SourceFormat: seconds
+    DestKey: utc_time
+    DestFormat: "2006-01-02T15:04:05Z07:00"
+    DestLocation: 0
+    SetTime: true
 flushers:
-  - Type: flusher_sls
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: test_project
-    LogstoreName: test_logstore
-    Topic: bash_history
   - Type: flusher_stdout
     OnlyStdout: true
 ```
 
-备注：以上采集配置只会采集`root`用户的操作，如果需要采集其他用户的`.bash_history`，在上述采集配置基础上调整路径即可：
-
-```yaml
-inputs:
-  - Type: input_file
-    FilePaths:
-      - /others/.bash_history
-```
+如果没有时间戳行，或命令自身包含与起始行相同格式的文本，此规则无法正确确定命令边界。

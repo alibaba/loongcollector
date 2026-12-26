@@ -24,7 +24,7 @@
 
 ## 版本说明
 
-* 推荐版本：【待发布】
+* 推荐版本：LoongCollector v3.4.4 及以上
 
 ## 配置参数
 
@@ -42,6 +42,10 @@
 
 提前创建目标项目和 Topic，并确保配置的 Endpoint 能访问目标 DataHub 服务。插件读取 Topic 类型和 Schema，通过 `PutRecordsByShard` 接口按组批量写入 ACTIVE Shard。
 
+插件在初始化时读取凭证，不会自动续期。使用 STS 时，须在到期前一并更新临时 AccessKey 和 Security Token。通过环境变量传入凭证时，请使用更新后的环境重新启动进程，单独修改启动终端的环境变量不会影响正在运行的采集器。
+
+**初始化时的调试日志可能包含完整的 AccessKey Secret 和 Security Token。** 使用真实凭证时请关闭调试日志。即使使用环境变量，替换后的配置也可能出现在运行日志中。请限制配置和日志的访问权限，分享前先脱敏。
+
 ### Tuple Topic
 
 事件内容字段按名称匹配 Topic Schema，再按 Schema 类型转换。日志字段值须为字符串或字节序列；不在 Schema 中的字段、无法转换的值或不支持的目标类型会返回错误。
@@ -56,7 +60,7 @@
 
 ## 样例
 
-以下 Endpoint 和凭证为占位值，使用时替换为实际值。
+将 `Endpoint`、项目和目标名称替换为实际值，在启动 LoongCollector 前设置环境变量 `DATAHUB_ACCESS_KEY_ID` 和 `DATAHUB_ACCESS_KEY_SECRET`。使用 STS 时，还需在同一输出插件下添加 `SecurityToken: "${DATAHUB_SECURITY_TOKEN}"` 并设置对应变量。
 
 ### 写入 Blob Topic
 
@@ -70,8 +74,8 @@ inputs:
       - /home/test-log/*.log
 flushers:
   - Type: flusher_aliyun_datahub
-    AccessKeyID: YOUR_ACCESS_KEY_ID
-    AccessKeySecret: YOUR_ACCESS_KEY_SECRET
+    AccessKeyID: "${DATAHUB_ACCESS_KEY_ID}"
+    AccessKeySecret: "${DATAHUB_ACCESS_KEY_SECRET}"
     Endpoint: https://datahub.example.com
     ProjectName: project_sample
     TopicName: topic_blob
@@ -103,8 +107,8 @@ processors:
     KeepingSourceWhenParseSucceed: false
 flushers:
   - Type: flusher_aliyun_datahub
-    AccessKeyID: YOUR_ACCESS_KEY_ID
-    AccessKeySecret: YOUR_ACCESS_KEY_SECRET
+    AccessKeyID: "${DATAHUB_ACCESS_KEY_ID}"
+    AccessKeySecret: "${DATAHUB_ACCESS_KEY_SECRET}"
     Endpoint: https://datahub.example.com
     ProjectName: project_sample
     TopicName: topic_tuple

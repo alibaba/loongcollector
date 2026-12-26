@@ -1,9 +1,8 @@
-# ServiceInput示例插件
+# HTTP 数据接收
 
 ## 简介
 
-`service_http_server` `input`插件可以接收来自unix socket、http/https、tcp的请求，并支持sls协议、otlp等多种协议。
-
+`service_http_server` 通过 TCP 或 Unix 域套接字接收 HTTP 请求，按指定格式解码后提交事件。
 
 ## 事件能力
 
@@ -23,242 +22,143 @@
 
 ## 配置参数
 
-| 参数                 | 类型                | 是否必选 | 说明                                                                                                                                                                                                                     |
-|--------------------|-------------------|------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Type               | string            | 是    | 插件类型，固定为`service_http_server`                                                                                                                                                                                          |
-| Format | string | 否 | 支持 `sls`、`prometheus`、`influxdb`、`otlp_logv1`、`otlp_metricv1`、`otlp_tracev1`、`pyroscope`、`statsd` 和 `raw`。`raw` 将请求正文写入日志的 `content` 字段，`sls` 保留日志时间、内容、来源及组标签。 |
-| Address            | string            | 否    | <p>监听地址。</p><p></p>                                                                                                                                                                                                    |
-| Path               | string            | 否    | <p>接收端点, 如Format 为 `otlp_logv1` 时, 默认端点为`/v1/logs` 。</p><p></p>                                                                                                                                                        |
-| ReadTimeoutSec     | string            | 否    | <p>读取超时时间。</p><p>默认取值为:`10s`。</p>                                                                                                                                                                                      |
-| ShutdownTimeoutSec | string            | 否    | <p>关闭超时时间。</p><p>默认取值为:`5s`。</p>                                                                                                                                                                                       |
-| MaxBodySize        | string            | 否    | <p>最大传输 body 大小。</p><p>默认取值为:`64k`。</p>                                                                                                                                                                                |
-| UnlinkUnixSock     | string            | 否    | <p>启动前如果监听地址为unix socket，是否进行强制释放。</p><p>默认取值为:`true`。</p>                                                                                                                                                             |
-| FieldsExtend       | bool           | 否    | <p>是否支持非integer以外的数据类型(如String)</p><p>目前仅针对有 String、Bool 等额外类型的 influxdb Format 有效</p>                                                                                                                                 |
-| QueryParams        | []string          | 否    | 需要解析到Group.Metadata中的请求参数。<p>解析结果会以KeyValue放入Metadata。默认取值为`[]`，即不解析。</p>                                                                                                                                |
-| QueryParamPrefix   | string            | 否    | 解析请求参数时需要添加的key前缀，如`_query_param_`。<p>前缀会直接拼接在每个QueryParam前，无额外连接符，默认取值为空，即不增加前缀。</p>                                                                                                                    |
-| HeaderParams       | []string          | 否    | 需要解析到Group.Metadata中的header参数。<p>解析结果会以KeyValue放入Metadata。默认取值为`[]`，即不解析。</p>                                                                                                                            |
-| HeaderParamPrefix  | string            | 否    | 解析Header参数时需要添加的key前缀，如`_header_param_`。<p>前缀会直接拼接在每个HeaderParam前，无额外连接符，默认取值为空，即不增加前缀。</p>                                                                                                              |
-| DisableUncompress  | bool           | 否    | 禁用对于请求数据的解压缩, 默认取值为:`false`<p>目前仅针对Raw Format有效</p>                                                                                                                                                      |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `service_http_server`。 |
+| Decoder | string | 否 | 解码扩展，默认 `ext_default_decoder`。 |
+| Format | string | 是 | [内置解码器](../../extension/ext-default-decoder.md)支持 `raw`、`sls`、`prometheus`、`influxdb`（别名 `influx`）、`statsd`、`otlp_logv1`、`otlp_metricv1`、`otlp_tracev1` 和 `pyroscope`。请使用小写且不带空格的名称，以便应用对应的默认路径和响应状态码。 |
+| Address | string | 是 | 使用 `http://127.0.0.1:12345` 这样的监听地址，或用 `unix:///path/to/socket` 指定本地套接字。 |
+| Path | string | 否 | 追加到地址的路径。三种 OTLP 格式分别默认使用 `/v1/logs`、`/v1/metrics`、`/v1/traces`，Pyroscope 使用 `/ingest`。路径不会限制请求的访问权限。 |
+| ReadTimeoutSec | int | 否 | 读取超时，单位为秒，默认 10。 |
+| ShutdownTimeoutSec | int | 否 | 关闭服务的超时，单位为秒，默认 5。 |
+| MaxBodySize | int64 | 否 | 请求正文的读取上限，单位为字节，默认 67108864（64 MiB）。压缩格式会影响计量方式，见下文。 |
+| UnlinkUnixSock | bool | 否 | 默认 `true`，监听前直接删除最终路径上的目录项，不会检查文件类型，普通文件也可能被删除。建议显式设置 `false`。 |
+| FieldsExtend | bool | 否 | 允许 InfluxDB 解析额外的字段类型，默认 `false`。 |
+| QueryParams | string 数组 | 否 | 要提取到组元数据的非空请求参数，默认不提取。 |
+| QueryParamPrefix | string | 否 | 请求参数键的前缀，直接拼接，默认为空。 |
+| HeaderParams | string 数组 | 否 | 要提取到组元数据的非空请求头，默认不提取。 |
+| HeaderParamPrefix | string | 否 | 请求头键的前缀，直接拼接，默认为空。 |
+| DisableUncompress | bool | 否 | 禁用 `raw` 请求解压，默认 `false`。 |
 | Tags | map[string]string | 否 | `pyroscope` 格式的附加标签。 |
-| DumpData           | bool           | 否    | [开发使用] 将接收的请求存储于本地文件, 默认取值为:`false`                                                                                                                                                                                    |
-| DumpDataKeepFiles  | int               | 否    | [开发使用] Dump文件保留文件数目, 文件按小时滚动, 此参数默认值为5, 表示保留5小时Dump 参数                                                                                                                                                                 |
-| AllowUnsafeMode    | bool           | 否    | 是否允许unsafe模式的Decode，启用该模式，Decoder将可能利用go unsafe技术来加速解码，目前仅当Format=prometheus时有效(注：暂不支持Exemplar、Histogram)                                                                                                              |
+| DumpData | bool | 否 | 调试时将请求写入本地文件，默认 `false`。文件可能含敏感请求头和正文。 |
+| DumpDataKeepFiles | int | 否 | 保留的转储文件数量，默认 5。 |
+| AllowUnsafeMode | bool | 否 | 启用 Prometheus 的快速解码路径，默认 `false`。 |
+
+服务以明文 HTTP 方式运行。需要跨主机访问时，请在受控网络中配置独立的 TLS 终止和访问控制。一个监听地址只配置一种格式，不能用同一端口上的不同路径区分插件。使用 Unix 域套接字时，在该实例独占的私有目录中选择未占用的新路径。启动前按 `Address` 和 `Path` 的拼接结果核对完整路径，计入 OTLP 等格式的默认后缀，并预先创建父目录。
+
+使用默认解压路径时，`MaxBodySize` 对 gzip 请求限制解压后的读取量，对 Snappy 和 LZ4 请求限制先读取的压缩数据量。因此，该值不能作为解压后的内存上限。请在受控入口限制请求来源和大小。`raw` 禁用解压时按原始请求体计量。
 
 ## 样例
 
-### 接收 OTLP 日志
+请一次加载一份示例配置，确认端口可用后再发起请求。`-i` 会显示 HTTP 响应状态，随后在采集器标准输出中核对事件。调试输出只摘录关键字段。OTLP 日志正文可能显示为 `[]byte{...}`，下文用解码后的文本说明。
 
-* 采集配置
+### 接收 OTLP 日志
 
 ```yaml
 enable: true
 inputs:
   - Type: service_http_server
-    Format: "otlp_logv1"
-    Address: "http://127.0.0.1:12345"
+    Format: otlp_logv1
+    Address: http://127.0.0.1:12345
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
-* 输入
+请使用完整的 OTLP 请求。JSON 请求的 `Content-Type` 应为 `application/json`，二进制 Protobuf 请求使用 `application/x-protobuf`。
 
-使用
-opentelemetry-java-sdk构造数据，基于[ExampleConfiguration.java](https://github.com/open-telemetry/opentelemetry-java-docs/blob/main/otlp/src/main/java/io/opentelemetry/example/otlp/ExampleConfiguration.java)、[OtlpExporterExample.java](https://github.com/open-telemetry/opentelemetry-java-docs/blob/main/otlp/src/main/java/io/opentelemetry/example/otlp/OtlpExporterExample.java)
-进行如下代码改造。
-
-`ExampleConfiguration` 进行 `OTLP SDK` 初始化。
-
-```java
-  static OpenTelemetrySdk initHTTPOpenTelemetry() {
-    // Include required service.name resource attribute on all spans and metrics
-    Resource resource =
-        Resource.getDefault()
-            .merge(Resource.builder().put(SERVICE_NAME, "OtlpExporterExample").build());
-
-    OpenTelemetrySdk openTelemetrySdk =
-        OpenTelemetrySdk.builder()
-            .setLogEmitterProvider(
-                SdkLogEmitterProvider.builder()
-                    .setResource(resource)
-                    .addLogProcessor(SimpleLogProcessor
-                        .create(OtlpHttpLogExporter
-                                .builder()
-                                .setEndpoint("http://127.0.0.1:12345/v1/logs")
-                                .build()))
-                    .build())
-            .buildAndRegisterGlobal();
-
-    Runtime.getRuntime()
-        .addShutdownHook(new Thread(openTelemetrySdk.getSdkLogEmitterProvider()::shutdown));
-
-    return openTelemetrySdk;
-  }
+```bash
+curl -si -H 'Content-Type: application/json' \
+  --data-binary '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"severityText":"INFO","body":{"stringValue":"order accepted"}}]}]}]}' \
+  http://127.0.0.1:12345/v1/logs
 ```
 
-`OtlpExporterExample` 构造数据。
-
-```java
-  OpenTelemetrySdk openTelemetry = ExampleConfiguration.initHTTPOpenTelemetry();
-
-  LogEmitter logger = openTelemetry.getSdkLogEmitterProvider().get("io.opentelemetry.example");
-  logger
-    .logRecordBuilder()
-    .setBody("log body1")
-    .setAllAttributes(
-      Attributes.builder()
-                  .put("k1", "v1")
-                  .put("k2", "v2").build())
-    .setSeverity(Severity.INFO)
-    .setSeverityText("INFO")
-    .setEpoch(Instant.now())
-    .setContext(Context.current())
-    .emit();
-```
-
-* 输出
-
-```json
-{
-    "time_unix_nano": "1663913736115000000",
-    "severity_number": "9",
-    "severity_text": "INFO",
-    "content": "log body1",
-    "attributes": "{\"k1\":\"v1\",\"k2\":\"v2\"}",
-    "resources": "{\"service.name\":\"OtlpExporterExample\",\"telemetry.sdk.language\":\"java\",\"telemetry.sdk.name\":\"opentelemetry\",\"telemetry.sdk.version\":\"1.18.0\"}",
-    "__time__": "1663913736"
-}
-```
+应返回 HTTP 204，并生成正文为 `order accepted` 的日志事件。调试输出可能以字节数组形式显示正文，例如 `[]byte{0x6f, 0x72, 0x64, ...}`。
 
 ### 接收 OTLP 日志、指标和链路
 
-* 采集配置
+为三种信号各分配一个监听端口。
 
 ```yaml
-
 enable: true
 inputs:
   - Type: service_http_server
-    Format: "otlp_logv1"
-    Address: "http://127.0.0.1:12344"
+    Format: otlp_logv1
+    Address: http://127.0.0.1:12344
   - Type: service_http_server
-    Format: "otlp_metricv1"
-    Address: "http://127.0.0.1:12345"
+    Format: otlp_metricv1
+    Address: http://127.0.0.1:12345
   - Type: service_http_server
-    Format: "otlp_tracev1"
-    Address: "http://127.0.0.1:12346"
+    Format: otlp_tracev1
+    Address: http://127.0.0.1:12346
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
+
+```bash
+curl -si -H 'Content-Type: application/json' \
+  --data-binary '{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"received request"}}]}]}]}' \
+  http://127.0.0.1:12344/v1/logs
+curl -si -H 'Content-Type: application/json' \
+  --data-binary '{"resourceMetrics":[{"scopeMetrics":[{"metrics":[{"name":"demo.pending","gauge":{"dataPoints":[{"asInt":"3"}]}}]}]}]}' \
+  http://127.0.0.1:12345/v1/metrics
+curl -si -H 'Content-Type: application/json' \
+  --data-binary '{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":"0123456789abcdef0123456789abcdef","spanId":"0123456789abcdef","name":"GET /demo","kind":2,"startTimeUnixNano":"1689831889338531120","endTimeUnixNano":"1689831889348531120"}]}]}]}' \
+  http://127.0.0.1:12346/v1/traces
+```
+
+三个请求均应返回 HTTP 204，可在输出中找到日志 `received request`、值为 3 的指标 `demo.pending` 和名为 `GET /demo` 的 Span。
 
 ### 接收字节流数据
 
-* 采集配置
-
 ```yaml
 enable: true
 inputs:
   - Type: service_http_server
-    Format: "raw"
-    Address: "http://127.0.0.1:12345"
-    QueryParams:
-      - "QueryKey"
-    QueryParamPrefix: "_param_prefix_"
-    HeaderParams:
-      - "HeaderKey"
-    HeaderParamPrefix: "_header_prefix_"
+    Format: raw
+    Address: http://127.0.0.1:12345
+    QueryParams: [team]
+    QueryParamPrefix: "query_"
+    HeaderParams: [X-Region]
+    HeaderParamPrefix: "header_"
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
     Tags: true
 ```
 
-* 输入
-
-手动构造请求
-
-```shell
-curl --location --request POST 'http://127.0.0.1:12345?QueryKey=queryValue' --header 'HeaderKey: headerValue' --header 'Content-Type: text/plain' --data 'test_measurement,host=server01,region=cn value=0.5'
+```bash
+curl -si -H 'X-Region: west' -H 'Content-Type: text/plain' \
+  --data-binary 'hello from HTTP' 'http://127.0.0.1:12345/?team=demo'
 ```
 
-* 输出
+应返回 HTTP 204。日志的 `content` 为 `hello from HTTP`。在 `[Event]` 行的 `metadata` 中核对 `query_team:demo` 和 `header_X-Region:west`。
 
-```text
-[Event] event 1, metadata map[_header_prefix_HeaderKey:headerValue _param_prefix_QueryKey:queryValue], tags map[__hostname__:579ce1e01dea]
-```
+### 接收 Pyroscope Agent 数据
 
-```json
-{
-    "eventType": "log",
-    "name": "",
-    "timestamp": 1700000000000000000,
-    "observedTimestamp": 0,
-    "tags": {},
-    "offset": 0,
-    "level": "",
-    "traceID": "",
-    "spanID": "",
-    "content": "test_measurement,host=server01,region=cn value=0.5"
-}
-```
-
-### 接收Pyroscope Agent 数据
-
-* [Agent](https://pyroscope.io/docs/agent-overview/) 兼容性说明
-
-|        Agent        |     协议     | 是否兼容 |
-|:-------------------:|:----------:|:----:|
-|  pyroscopde/nodjs   |   pprof    |  是   |
-|   pyroscopde/.net   |   pprof    |  是   |
-| pyroscopde/.net-new |   pprof    |  是   |
-|   pyroscopde/java   |    JFR     |  是   |
-|    pyroscopde/go    |   pprof    |  是   |
-|   pyroscopde/php    |  raw tire  |  是   |
-|   pyroscopde/ebpf   |  raw tire  |  是   |
-|   pyroscopde/rust   | raw groups |  是   |
-|   pyroscopde/ruby   | raw groups |  是   |
-|  pyroscopde/python  | raw groups |  是   |
-
-* 采集配置
-*使用v1 版本表述使用protocol.Log 传递数据*
+以下示例使用 `/ingest` 接口和折叠栈格式。若使用 SDK，请确认客户端支持该接口和格式。
 
 ```yaml
 enable: true
-version: v1
 inputs:
   - Type: service_http_server
-    Format: "pyroscope"
-    Address: "http://:4040"
-    Endpoint: "/ingest"
-    Cluster: "sls-mall"
-    TagsInGroup: false
+    Format: pyroscope
+    Address: http://127.0.0.1:4040
+    Path: /ingest
+    Tags:
+      cluster: demo
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
-    Tags: true
 ```
 
-* 输入
-
-1. 进入[Pyroscope Golang Example](https://github.com/pyroscope-io/pyroscope/tree/main/examples/golang-push)
-2. 编译 Pyroscope Golang Example
-
-    ```shell
-    go build -o main .
-    ```
-
-3. 启动Pyroscope Golang Example
-
-    ```shell
-    ./main
-    ```
-
-* 输出
-
-```text
-2023-02-21 14:15:20 {"name":"runtime.malg /Users/evan/sdk/go1.19.4/src/runtime/proc.go","stack":"runtime.newproc1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.newproc.func1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.systemstack /Users/evan/sdk/go1.19.4/src/runtime/asm_amd64.s","stackID":"afb4871c4cb30267","language":"go","type":"profile_mem","dataType":"CallStack","durationNs":"0","profileID":"e3620581-930d-4c51-8e52-cb752e75f1be","labels":"{\"__name__\":\"simple.golang.app\",\"_sample_rate_\":\"100\",\"cluster\":\"s=s-mall\"}","units":"count","valueTypes":"alloc_objects","aggTypes":"sum","val":"1260.00","__time__":"1676960120"}
-2023-02-21 14:15:20 {"name":"runtime.malg /Users/evan/sdk/go1.19.4/src/runtime/proc.go","stack":"runtime.newproc1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.newproc.func1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.systemstack /Users/evan/sdk/go1.19.4/src/runtime/asm_amd64.s","stackID":"afb4871c4cb30267","language":"go","type":"profile_mem","dataType":"CallStack","durationNs":"0","profileID":"e3620581-930d-4c51-8e52-cb752e75f1be","labels":"{\"__name__\":\"simple.golang.app\",\"_sample_rate_\":\"100\",\"cluster\":\"s=s-mall\"}","units":"bytes","valueTypes":"alloc_space","aggTypes":"sum","val":"524496.00","__time__":"1676960120"}
-2023-02-21 14:15:20 {"name":"runtime.malg /Users/evan/sdk/go1.19.4/src/runtime/proc.go","stack":"runtime.newproc1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.newproc.func1 /Users/evan/sdk/go1.19.4/src/runtime/proc.go\nruntime.systemstack /Users/evan/sdk/go1.19.4/src/runtime/asm_amd64.s","stackID":"afb4871c4cb30267","language":"go","type":"profile_mem","dataType":"CallStack","durationNs":"0","profileID":"e3620581-930d-4c51-8e52-cb752e75f1be","labels":"{\"__name__\":\"simple.golang.app\",\"_sample_rate_\":\"100\",\"cluster\":\"s=s-mall\"}","units":"count","valueTypes":"inuse_objects","aggTypes":"sum","val":"1260.00","__time__":"1676960120"}
-2023-02-21 14:15:20 {"name":"compress/flate.(*compressor).init /Users/evan/sdk/go1.19.4/src/compress/flate/deflate.go","stack":"compress/flate.NewWriter /Users/evan/sdk/go1.19.4/src/compress/flate/deflate.go\ncompress/gzip.(*Writer).Write /Users/evan/sdk/go1.19.4/src/compress/gzip/gzip.go\nruntime/pprof.(*profileBuilder).flush /Users/evan/sdk/go1.19.4/src/runtime/pprof/proto.go\nruntime/pprof.(*profileBuilder).pbSample /Users/evan/sdk/go1.19.4/src/runtime/pprof/proto.go\nruntime/pprof.(*profileBuilder).build /Users/evan/sdk/go1.19.4/src/runtime/pprof/proto.go\nruntime/pprof.profileWriter /Users/evan/sdk/go1.19.4/src/runtime/pprof/pprof.go","stackID":"d4e9448662480cdb","language":"go","type":"profile_mem","dataType":"CallStack","durationNs":"0","profileID":"e3620581-930d-4c51-8e52-cb752e75f1be","labels":"{\"__name__\":\"simple.golang.app\",\"_sample_rate_\":\"100\",\"cluster\":\"s=s-mall\"}","units":"count","valueTypes":"alloc_objects","aggTypes":"sum","val":"177.00","__time__":"1676960120"}
+```bash
+end=$(date +%s)
+start=$((end - 10))
+printf 'main;work 3\n' | curl -si -H 'Content-Type: text/plain' \
+  --data-binary @- \
+  "http://127.0.0.1:4040/ingest?name=demo.cpu&from=$start&until=$end&sampleRate=100&spyName=gospy&units=samples"
 ```
+
+应生成一条 `dataType` 为 `CallStack` 的日志。每秒采样 100 次，3 个样本对应 30000000 纳秒。

@@ -1,15 +1,8 @@
 # 如何开发 Input 插件
 
-Go Input 使用 `PipelineContext.Collector()` 提交 `models.PipelineEvent`。接口定义见 [pkg/pipeline/input.go](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/input.go)。
-
-* `MetricInput` 由框架按周期调用 `Read`，适合定时拉取指标等场景。
-* `ServiceInput` 通过 `StartService` 启动持续运行的采集服务，适合接收推送或监听连接。
-
-内置 `metric_container` 可作为定时事件采集的参考。`InputContainer.Read(PipelineContext) error` 将容器配置快照构造为 `models.Log`，再通过 `ctx.Collector().Collect` 逐个提交。实现见 [`self_telemetry_container_config.go`](../../../../../pluginmanager/self_telemetry_container_config.go)。
+Go 输入插件通过 `PipelineContext.Collector()` 提交事件。按周期拉取数据时实现 `MetricInput`，持续监听连接或接收推送时实现 `ServiceInput`。接口名称描述调度方式，两者都能产生多种事件。接口定义见 [input.go](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/input.go)。
 
 ## MetricInput
-
-`Init` 返回采集周期（毫秒）。返回 0 使用全局默认周期。每次调度调用 `Read`，通过传入的 PipelineContext 提交事件。
 
 ```go
 type MetricInput interface {
@@ -19,19 +12,18 @@ type MetricInput interface {
 }
 ```
 
+`Init` 负责校验配置并返回采集间隔（毫秒）。返回正数时使用该值，返回 0 时先读取插件的 `IntervalMs`，未设置时使用 `global.InputIntervalMs`。每次调度调用 `Read`，通过 `ctx.Collector().Collect(group, events...)` 或 `CollectList` 提交事件。为外部请求设置超时，避免一次采集长期阻塞后续调度。
+
+当前[定时器](https://github.com/alibaba/loongcollector/blob/main/pluginmanager/plugin_runner_helper.go)会从间隔中扣除本次 `Read` 的耗时，耗时达到或超过间隔时立即开始下一轮。首次随机等待或两轮间等待时收到停止信号，定时器仍会再调用一次 `Read` 后退出。请确保重复调用不会造成重复写入或其他副作用，并为停止时的请求预留时间。
+
 ## MetricInput 开发流程
 
-1. **创建 Issue**：描述插件能力与使用场景，由社区讨论可行性与排期；review 通过后再进入实现。
-2. **实现接口**：实现 **MetricInput**，并实现事件方法 `Read(PipelineContext)`。可参考 [示例 `metric_example.go`](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/metric_example.go)，用同目录 [`metric_example_input.json`](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/metric_example_input.json) 做本地试验。
-3. **注册插件**：在 `init` 中通过 [`pipeline.AddMetricCreator`](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go) 注册，或写入 `pipeline.MetricInputs`。采集配置里的 **Type**（`plugin_type`）必须以 **`metric_`** 开头。
-4. **纳入构建**：将本插件所在包加入 [插件引用配置文件](https://github.com/alibaba/loongcollector/blob/main/plugins.yml) 的 **`common`** / **`linux`** / **`windows`** 等节，执行构建以更新 `plugins/all`。**请勿手改**生成文件。
-5. **测试**：编写或补充单元测试、E2E 场景，具体流程与约定见 [单元测试](../../test/unit-test.md) 与 [E2E测试](../../test/e2e-test.md)。
-6. **代码规范**：使用 `make lint` 检查代码风格与静态检查项。
-7. **提交变更**：提交 Pull Request，并在描述中说明行为、配置示例与测试结果（如有）。
+1. 明确数据源、周期、事件类型和时间戳单位。参考 [metric_mock](https://github.com/alibaba/loongcollector/blob/main/plugins/input/mock/input_mock.go) 的 `Read`，用纳秒时间戳构造指标。需要采集日志时也可以参考 [InputContainer](https://github.com/alibaba/loongcollector/blob/main/pluginmanager/self_telemetry_container_config.go)。
+2. 在 `init` 中调用 [pipeline.AddMetricCreator](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go)，或向 `pipeline.MetricInputs` 注册返回新实例的构造函数。使用 `metric_` 前缀命名插件，采集配置中的 `Type` 应与注册名一致。
+3. 覆盖首次调度、空结果、请求超时和多次采集。用 [metric_mock 配置](../../../plugins/input/extended/metric-mock.md)对照检查输出和标签。
+4. 将插件包加入[插件引用文件](how-to-custom-builtin-plugins.md)，执行 `make import_plugins` 并检查生成的导入。完成[单元测试](../../test/unit-test.md)、[E2E 测试](../../test/e2e-test.md)和 `make lint` 后，在 PR 中说明适用场景、配置方法和验证结果。
 
 ## ServiceInput
-
-`StartService` 启动采集并使用 PipelineContext 提交事件。`Stop` 负责关闭连接及采集协程。ServiceInput 的 Init 返回值不参与周期调度。
 
 ```go
 type ServiceInput interface {
@@ -42,16 +34,15 @@ type ServiceInput interface {
 }
 ```
 
+`Init` 返回的间隔不参与调度。框架在独立协程中调用 `StartService`。插件可以在其中持续工作，也可以启动自己的协程。快速重载时 `Stop` 可能先于 `StartService` 执行。请同步保护启动和停止状态，确保已停止的实例不会再启动，参见[外部插件示例](how-to-write-external-plugins.md)。`Stop` 应通知任务退出、解除阻塞的读写、关闭连接并等待后台协程结束。返回后不要继续向旧流水线提交事件。
+
 ## ServiceInput 开发流程
 
-1. **创建 Issue**：描述插件能力与使用场景，由社区讨论可行性与排期；review 通过后再进入实现。
-2. **实现接口**：实现 **ServiceInput**，并实现事件方法 `StartService(PipelineContext)`。可参考 [示例 `service_example.go`](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/service_example.go) 与同目录 [`service_example_input.json`](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/service_example_input.json)。
-3. **注册插件**：在 `init` 中通过 [`pipeline.AddServiceCreator`](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go) 注册，或写入 `pipeline.ServiceInputs`。采集配置里的 **Type** 必须以 **`service_`** 开头。
-4. **纳入构建**：将本插件所在包加入 [插件引用配置文件](https://github.com/alibaba/loongcollector/blob/main/plugins.yml) 的相应节，执行构建以更新 `plugins/all`。**请勿手改**生成文件。
-5. **测试**：编写或补充单元测试、E2E 场景，具体流程与约定见 [单元测试](../../test/unit-test.md) 与 [E2E测试](../../test/e2e-test.md)。
-6. **代码规范**：使用 `make lint` 检查代码风格与静态检查项。
-7. **提交变更**：提交 Pull Request，并在描述中说明行为、配置示例与测试结果（如有）。
+1. 参考 [service_example.go](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/service_example.go) 实现输入服务。启动失败时，清理已经创建的资源并返回错误。
+2. 在 `init` 中调用 [pipeline.AddServiceCreator](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go)，或向 `pipeline.ServiceInputs` 注册返回新实例的构造函数。使用 `service_` 前缀命名插件，采集配置中的 `Type` 应与注册名一致。
+3. 验证服务启动、正常输入、断开重连、未收到数据时停止和配置重载。使用检查点时应验证重启后的恢复位置。完整代码参见[如何开发外部私有插件](how-to-write-external-plugins.md)。
+4. 将插件包加入[插件引用文件](how-to-custom-builtin-plugins.md)，执行 `make import_plugins` 并检查生成的导入。完成[单元测试](../../test/unit-test.md)、[E2E 测试](../../test/e2e-test.md)和 `make lint` 后，在 PR 中说明适用场景、配置方法和验证结果。
 
 ## 依赖与仓库命名
 
-主仓库根目录 [`go.mod`](https://github.com/alibaba/loongcollector/blob/main/go.mod) 的 Go **module** 当前为 `github.com/alibaba/ilogtail`；插件代码中 `import` 须与该 module 一致（与 GitHub 仓库显示名 LoongCollector 可以不同）。
+代码托管在 `alibaba/loongcollector`。Go 包仍按模块路径导入，例如 `github.com/alibaba/ilogtail/pkg/pipeline` 和 `github.com/alibaba/ilogtail/pkg/models`。

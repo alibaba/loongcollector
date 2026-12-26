@@ -1,170 +1,89 @@
-# Logger接口
+# Logger 接口
 
-<https://github.com/alibaba/loongcollector/blob/main/pkg/logger/logger.go>
-
-Logger提供了DBG、INFO、WARN、ERR 4个级别的日志打印，每个级别分别提供kv和format形式打印接口。
+Go 插件使用 [`pkg/logger`](https://github.com/alibaba/loongcollector/blob/main/pkg/logger/logger.go) 记录诊断日志。`Debug` 和 `Info` 接收键值对，带 `f` 后缀的方法接收格式串和参数。`Warning` 和 `Error` 还需要实现 `selfmonitor.TypedAlarmType` 的告警类型，可使用[已定义的常量](https://github.com/alibaba/loongcollector/blob/main/pkg/selfmonitor/alarm_type.go)。
 
 ```go
-// kv form
 func Debug(ctx context.Context, kvPairs ...interface{})
-func Info(ctx context.Context, kvPairs ...interface{})
-func Warning(ctx context.Context, alarmType string, kvPairs ...interface{})
-func Error(ctx context.Context, alarmType string, kvPairs ...interface{})
-// format form
 func Debugf(ctx context.Context, format string, params ...interface{})
+func Info(ctx context.Context, kvPairs ...interface{})
 func Infof(ctx context.Context, format string, params ...interface{})
-func Warningf(ctx context.Context, alarmType string, format string, params ...interface{})
-func Errorf(ctx context.Context, alarmType string, format string, params ...interface{})
-```
-
-其中WARN和ERR级别的alarmType参数，通常使用全大写XXX_ALARM。
-
-基本使用示例
-
-```go
-func (p *plugin) func1() {
-    logger.Debug(p.context.GetRuntimeContext(), "foo", "bar")
-    logger.Warningf(p.context.GetRuntimeContext(), "TEST_ALARM", "msg %s", "param ignored")
-}
-```
-
-```text
-2021-08-24 18:20:02 [DBG] [logger_test.go:174] [func1] [mock-configname,mock-logstore] foo:bar
-2021-08-24 18:20:02 [WARN] [logger_test.go:175] [func1] [mock-configname,mock-logstore] AlarmType:TEST_ALARM msg param ignored
+func Warning(ctx context.Context, alarmType selfmonitor.TypedAlarmType, kvPairs ...interface{})
+func Warningf(ctx context.Context, alarmType selfmonitor.TypedAlarmType, format string, params ...interface{})
+func Error(ctx context.Context, alarmType selfmonitor.TypedAlarmType, kvPairs ...interface{})
+func Errorf(ctx context.Context, alarmType selfmonitor.TypedAlarmType, format string, params ...interface{})
 ```
 
 ## 打印采集配置元信息
 
-对于 LoongCollector，具有多租户的特点，可以支持**多个采集配置**同时工作；LoongCollector 支持将采集配置的元信息打印到日志中，便于问题的排查与定位。
+在插件 `Init` 中保存 `pipeline.Context`。记录日志时传入它的 `GetRuntimeContext()`，便于定位采集配置。`Warning` 和 `Error` 还会记录对应的自监控告警。避免打印口令、密钥、完整请求头或原始敏感日志。
 
 ```go
+package example
+
 import (
     "github.com/alibaba/ilogtail/pkg/logger"
+    "github.com/alibaba/ilogtail/pkg/pipeline"
+    "github.com/alibaba/ilogtail/pkg/selfmonitor"
 )
-```
 
-以下代码块是一个插件所必备的内容，我们打印日志时仅需要将context.GetRuntimeContext() 传入logger包的第一个参数，打印效果如下，会自动附加采集配置与logstore 名称。
-
-```go
-type plugin struct {
-    context ilogtail.Context
-}
-
-func (p *plugin) func1() {
-    logger.Debug(p.context.GetRuntimeContext(), "foo", "bar")
+func report(ctx pipeline.Context, count int) {
+    runtimeCtx := ctx.GetRuntimeContext()
+    logger.Debug(runtimeCtx, "count", count)
+    if count == 0 {
+        logger.Warningf(runtimeCtx, selfmonitor.InputCollectAlarm, "received %d records", count)
+    }
 }
 ```
 
-If config and logstore name in context:
-
-```text
-2021-08-24 18:20:02 [DBG] [logger_test.go:174] [func1] [mock-configname,mock-logstore] foo:bar
-```
-
-If config and logstore name not in context:
-
-```text
-2021-08-24 18:20:02 [DBG] [logger_test.go:174] [func1] foo:bar
-```
-
-## 测试中使用Logger
+## 测试中使用 Logger
 
 ### 一般用法
 
-对于大多数情况，只需要引入`_ "github.com/alibaba/ilogtail/pkg/logger/test"`包即可。
+在独立的测试进程中调用 `logger.InitTestLogger()`。测试默认使用同步写入、Info 级别和控制台输出。初始化只执行一次，同一进程内多次调用不会重置之前的选项。
+
+### 高级用法：自定义 Logger
+
+在第一次调用 `InitTestLogger` 时传入[配置选项](https://github.com/alibaba/loongcollector/blob/main/pkg/logger/option.go)。例如，`logger.InitTestLogger(logger.OptionDebugLevel, logger.OptionOffConsole)` 会启用 Debug 级别并关闭控制台输出。使用异步输出时，在断言之前调用 `logger.Flush()`。
+
+### 高级用法：读取日志内容
+
+启用内存接收器后，`ReadMemoryLog` 从第 1 行开始编号，返回日志内容和读取结果。接收器只保留最近 1000 条记录。它由进程共享，避免并行测试相互清空日志。以下示例使用独立测试包，在临时目录中生成测试日志配置。
 
 ```go
-import (
-    "context"
-    "testing"
+package example
 
-    "github.com/alibaba/ilogtail/pkg/logger"
-    _ "github.com/alibaba/ilogtail/pkg/logger/test"
-)
-
-func Test_plugin_func1(t *testing.T) {
-    logger.Info(context.Background(), "foo", "bar")
-}
-```
-
-### 高级用法-自定义Logger
-
-你可以使用[logger.ConfigOption](https://github.com/alibaba/loongcollector/blob/main/pkg/logger/option.go)设置Logger 的行为，比如输出、日志级别、异步打印等。
-
-```go
-package test
-
-import (
-    "context"
-    "testing"
-
-    "github.com/alibaba/ilogtail/pkg/logger"
-)
-
-func init() {
-    logger.InitTestLogger(logger.OptionDebugLevel)
-}
-
-func Test_plugin_func1(t *testing.T) {
-    logger.Debug(context.Background(), "foo", "bar")
-}
-```
-
-### 高级用法-读取日志内容
-
-某些单测下，开发者可能需要读取日志来验证代码的分支覆盖行为。在这种情况下可以使用`logger.OptionOpenMemoryReceiver` 参数。
-
-```go
 import (
     "context"
     "strings"
     "testing"
 
     "github.com/alibaba/ilogtail/pkg/logger"
- 
-    "github.com/stretchr/testify/assert"
 )
 
-func init() {
-    logger.InitTestLogger(logger.OptionOpenMemoryReceiver)
-}
-
-func Test_plugin_func1(t *testing.T) {
+func TestMemoryLog(t *testing.T) {
+    t.Chdir(t.TempDir())
+    logger.InitTestLogger(logger.OptionOpenMemoryReceiver, logger.OptionSyncLogger)
     logger.ClearMemoryLog()
-    logger.Info(context.Background(), "foo", "bar")
-    assert.Equal(t, 1, logger.GetMemoryLogCount())
-    assert.Truef(t, strings.Contains(logger.ReadMemoryLog(1), "foo:bar"), "got %s", logger.ReadMemoryLog(1))
+    logger.Info(context.Background(), "source", "demo")
+    line, ok := logger.ReadMemoryLog(1)
+    if !ok || !strings.Contains(line, "source:demo") {
+        t.Fatalf("unexpected log entry: %q", line)
+    }
 }
 ```
 
 ## 启动时控制日志行为
 
-启动 LoongCollector 时，默认的日志行为是异步文件Info级别输出，如果需要动态调整，可以参考以下内容进行设置：
-
 ### 调整日志级别
 
-启动时如果启动程序相对路径下没有 plugin_logger.xml 文件，则可以使用以下命令设置：
+使用完整采集器时，Go 插件默认从 `conf/plugin_logger.xml` 加载日志配置。临时调试可在启动前设置 `LOGTAIL_LOG_LEVEL`。Go 日志模块读取配置时会替换其中的 `minlevel` 值。
 
-```shell
-./loongcollector --logger-level=debug
+```bash
+LOGTAIL_LOG_LEVEL=debug ./loongcollector
 ```
 
-如果存在 plugin_logger.xml 文件，可以修改文件，或使用以下命令强制重新生成日志配置文件：
-
-```shell
-./loongcollector --logger-level=info --logger-retain=false
-```
+此命令只为本次运行设置环境变量。调试完成后停止测试进程，以原方式启动。不要把 Go 测试程序的 `logger-level`、`logger-console` 和 `logger-retain` 当作主程序的启动选项。
 
 ### 是否开启控制台打印
 
-默认生成环境关闭控制台打印，如果本地调试环境想开启控制台日志，相对路径下没有 plugin_logger.xml 文件，则可以使用以下命令：
-
-```shell
-./loongcollector --logger-console=true
-```
-
-如果存在 plugin_logger.xml 文件，可以修改文件，或使用以下命令强制重新生成日志配置文件：
-
-```shell
-./loongcollector --logger-console=true --logger-retain=false
-```
+生产配置默认关闭 Go 诊断日志的控制台输出。需要临时查看时，备份 `conf/plugin_logger.xml`，在已有的 `<outputs>` 内添加 `<console/>`，保留其他输出和格式配置，重启测试实例。验证后恢复备份。采集事件的控制台输出使用 [`flusher_stdout`](../../../plugins/flusher/extended/flusher-stdout.md)。

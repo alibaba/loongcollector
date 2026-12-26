@@ -1,71 +1,77 @@
 # 采集配置（collection pipeline）
 
-在 LoongCollector 中，**采集配置**（英文 **collection pipeline**；代码与实现中也常简称 **pipeline**）指一组 `inputs` / `processors` / `aggregators` / `flushers`（及可选 `extensions`）组成的采集与投递定义，通常对应**一个配置文件**。
+一份采集配置定义从数据源到输出端的处理流程。最简单的流程只需要一个输入插件和一个输出插件。需要解析、过滤或攒批时，在同一份配置中加入相应插件。
 
 ## 存放位置与类别
 
-| 类别 | 说明 | 默认目录（相对 `conf/`，本地示意） |
-|------|------|--------------------------------------|
-| **持续采集配置** | 长期运行、可持续热加载更新 | `./continuous_pipeline_config/local`（及按需的 `remote/`） |
-| **一次性采集配置** | 运行完毕即结束的离线/单次任务 | `./onetime_pipeline_config/local` |
+| 类别 | 用途 | 默认本地目录（相对安装目录） |
+| --- | --- | --- |
+| 持续采集配置 | 持续读取新增的数据，支持热加载 | `conf/continuous_pipeline_config/local/` |
+| 一次性采集配置 | 执行一次采集任务，完成或过期后停止 | `conf/onetime_pipeline_config/local/` |
 
-上述路径位于 LoongCollector **配置根目录**（常为 `$LOONGCOLLECTOR_ROOT/conf` 或安装包下的 `conf/`）。开启 `logtail_mode` 等兼容布局时，持续采集配置的目录名在实现上可能映射为 `config/`，以运行环境为准。
-
-**实例级配置（instance_config）** 与采集配置是不同概念：用于进程级参数（如资源阈值、默认凭证、扫描间隔等），位于 **`conf/instance_config/`**（如 `local/loongcollector_config.json`），**不**放在 `continuous_pipeline_config` 或 `onetime_pipeline_config` 下。详见 [系统参数](system-config.md) 与 [目录结构说明](../installation/loongcollector-dir.md)。
+`LOONG_CONF_DIR` 可替换路径中的 `conf/`。兼容目录见 [Logtail 模式](../installation/logtail-mode.md)。进程级的资源、凭证和扫描参数写入 `conf/instance_config/local/loongcollector_config.json`，参见[系统参数](system-config.md)。
 
 ## 格式
 
-采集配置定义文件支持 **JSON** 与 **YAML**（扩展名与解析语义以实际部署版本为准）。**本文档、`example_config/data_pipelines` 与 E2E 中的示例默认采用 YAML**；历史 JSON 样例维护时应逐步改为 YAML。
+每个文件只写一份配置，支持 `.yaml`、`.yml` 和 `.json`。字段名区分大小写。每个插件都是一个对象，必须包含字符串字段 `Type`。请使用[插件概览](../plugins/overview.md)列出的名称，并核对事件类型是否匹配。省略不需要的可选列表。
 
-单篇插件文档中的约定：**采集配置**相关代码块使用 YAML；**「输出」**（序列化后的一条或多条数据示意）使用 JSON，与常见行协议一致。
+| 参数 | 类型 | 是否必填 | 默认值 | 说明 |
+| --- | --- | --- | --- | --- |
+| enable | bool | 否 | true | 是否启用当前配置。 |
+| global | object | 否 | 空 | 以下全局参数仅作用于本条采集配置。 |
+| global.Priority | uint | 否 | 1 | 处理队列的优先级。0 最高，2 最低，大于 2 时按 2 处理。 |
+| global.TopicType | string | 否 | none | 日志主题类型。`custom` 设置固定主题，`machine_group_topic` 使用下发的机器组主题。文件采集还支持 `filepath` 和 `default`。 |
+| global.TopicFormat | string | 条件必填 | 空 | `custom` 和 `machine_group_topic` 使用非空字符串作为主题。日志组缺少 `__topic__` 时才补充主题。`filepath` 使用正则表达式从路径提取主题。 |
+| global.InputIntervalMs | int | 否 | 1000 | Go 周期输入的默认间隔，单位为毫秒。使用插件 `Init` 返回的间隔。返回 0 时优先使用插件级 `IntervalMs`，其次使用此项。实际间隔必须为正，不能用 0 关闭采集。常驻服务自行控制读取时机。 |
+| global.InputMaxFirstCollectDelayMs | int | 否 | 10000 | Go 周期采集插件首次采集前的随机延迟上限，单位为毫秒，不超过实际采集间隔。设为 0 可跳过首次随机等待。 |
+| global.AggregatIntervalMs | int | 否 | 3000 | 仅当 Go 聚合器 `Init` 返回 0 时，使用此项作为刷新间隔，单位为毫秒。请使用正数，并保留 `AggregatIntervalMs` 的拼写。 |
+| global.FlushIntervalMs | int | 否 | 3000 | 兼容参数，单位为毫秒。当前 Go 发送流程从队列接收聚合结果后触发发送，不按此值启动周期定时器。 |
+| global.DefaultLogQueueSize | int | 否 | 1000 | Go 输入队列的默认容量，请勿填负数。原生输入转交给不含独立 Go 输入的处理段时，默认混合模式下该队列容量固定为 10。 |
+| global.DefaultLogGroupQueueSize | int | 否 | 4 | Go 输出队列的默认容量，以事件组批次计，请勿填负数。恢复待发批次时，容量可能临时增大。 |
+| global.EnableTimestampNanosecond | bool | 否 | false | 在支持纳秒精度的处理或序列化路径中保留纳秒时间戳。 |
+| global.PipelineMetaTagKey | map[string]string | 否 | 空 | 用逻辑键指定新的组标签名。空字符串表示删除，`__default__` 表示使用表 1 中的默认名。 |
+| global.AgentEnvMetaTagKey | map[string]string | 否 | 未设置 | 从 `LOONG_ENV_TAGS` 指定的环境变量中选择要保留的键，并将其映射为组标签名。省略时保留全部已指定变量，空映射表示全部去除。 |
+| global.UsingOldContentTag | bool | 否 | false | Go 容器标准输出的兼容选项，见下文。 |
+| global.ExcutionTimeout | uint | 一次性任务必填 | 无 | 原样使用 `ExcutionTimeout` 这一拼写。超时时间以秒计，范围为 600～604800，超界时取最近的边界值。持续采集配置应省略该项。 |
+| global.ForceRerunWhenUpdate | bool | 否 | false | 一次性配置更新时是否强制重跑。默认在输入配置和超时时间均未变化时沿用已有状态。重跑可能产生重复数据。 |
+| inputs | object[] | 是 | 无 | 至少一个[输入插件](../plugins/input/inputs.md)。 |
+| processors | object[] | 否 | 空 | 按顺序执行的[处理插件](../plugins/processor/processors.md)。 |
+| aggregators | object[] | 否 | 空 | 仅用于经 Go 投递的流程。省略此项或指定一个[聚合插件](../plugins/aggregator/aggregators.md)，空数组无效。 |
+| flushers | object[] | 是 | 无 | 至少一个[输出插件](../plugins/flusher/flushers.md)。 |
+| extensions | object[] | 否 | 空 | 仅用于经 Go 投递的流程，按插件要求引用[扩展](../plugins/extension/extensions.md)。 |
 
-每个采集配置的一级字段如下（与实现不一致时以当前版本源码为准：`core/config/CollectionConfig.cpp`、`core/collection_pipeline/GlobalConfig.*`、`pkg/config/global_config.go`）。
+组合插件时请遵循以下规则。
 
-| **参数**                           | **类型**     | **是否必填** | **默认值** | **说明**                          |
-|----------------------------------|------------|----------|---------|---------------------------------|
-| enable                           | bool       | 否        | true    | 是否启用当前采集配置。                       |
-| global                           | object     | 否        | 空       | 采集配置级全局参数，C++ 与 Go 侧都会读取；未列出的键可能作为扩展字段传给 Go 插件（见 `GlobalConfig::Init` 与 `extendedParams`）。                           |
-| global.TopicType | string | 否 | `none` | 日志主题类型。使用 `custom` 设置固定主题；`machine_group_topic` 使用下发的机器组主题。文件采集还支持 `filepath` 和 `default`。 |
-| global.TopicFormat | string | 取决于 TopicType | 空 | `custom` 和 `machine_group_topic` 使用非空字符串作为主题。经过原生或 Go 标签处理器的日志组缺少 `__topic__` 时会补上此值，已有主题（包括空字符串）保持不变。对于 `filepath`，填写用于提取文件路径中主题的正则表达式。 |
-| global.InputIntervalMs           | int        | 否        | 1000    | **扩展（Go）Input** 侧默认调度间隔，单位毫秒（不限于 MetricInput；与 `pkg/config.GlobalConfig.InputIntervalMs` 默认一致）。               |
-| global.InputMaxFirstCollectDelayMs| int       | 否        | 10000   | 扩展 Input 首次采集前随机等待上限（毫秒）；若大于 `InputIntervalMs` 则实际按间隔封顶（见 Go `GlobalConfig` 注释）。               |
-| global.EnableTimestampNanosecond | bool       | 否        | false   | 是否在序列化等路径中启用纳秒时间戳（C++ `GlobalConfig` 与传给 Go 的全局字段一致）。               |
-| global.PipelineMetaTagKey        | object     | 否        | 空       | 重命名或删除采集配置级 Tag。map 中 key 为原 tag 逻辑名（如 `HOST_NAME`），value 为新物理 tag 名；空串表示删除，`__default__` 表示默认值。可配置项见下文表 1。 |
-| global.AgentEnvMetaTagKey        | object     | 否        | 空       | 环境变量元数据 Tag 映射（`ProcessorTagNative` 等读取此键名）。C++ `GlobalConfig::sNativeParam` 中还包含 **`AgentMetaTagKey`**，用于与 Go 管线 JSON 交互；若与文档/示例不一致，以当前版本源码及单测为准。 |
-| global.ExcutionTimeout           | uint       | 条件      | —       | **仅一次性采集配置**：运行超时（秒），键名为源码中的 `ExcutionTimeout`（拼写与实现对齐）；范围在代码中裁剪为约 600～604800。 |
-| global.ForceRerunWhenUpdate      | bool       | 否        | false   | **仅一次性采集配置**：配置更新且 inputs 哈希未变时是否强制重新跑任务。 |
-| inputs                           | \[object\] | 是        | /       | 输入插件列表。当包含 `input_file`、`input_container_stdio` 或 `input_static_file_onetime` 等单例输入时，仅允许 1 个输入；其它组合需满足「原生与扩展 Input 不可混用」等规则，以加载报错为准。           |
-| processors                       | \[object\] | 否        | 空       | 处理插件列表。                         |
-| aggregators                      | \[object\] | 否        | 空       | 聚合插件列表。目前每个采集配置最多 1 个聚合插件，且仅在与 Go 投递路径组合时允许，详见 `CollectionConfig::Parse`。 |
-| flushers                         | \[object\] | 是        | /       | 输出插件列表，至少 1 个。原生多 Flusher 分发时可在各 Flusher 上配置 `Match`（路由），非顶层字段。            |
-| extensions                       | \[object\] | 否        | 空       | 扩展插件列表。                         |
+1. 同一配置不能混用原生输入和 Go 输入。`input_file`、`input_container_stdio` 和 `input_static_file_onetime` 各自都必须是该配置的唯一输入。`FilePaths` 只允许配置一个路径。全局单例输入还受[进程内实例数限制](../plugins/input/inputs.md#使用说明)。
+2. 原生输入可以先接原生处理插件，再接 Go 处理插件。Go 输入只能接 Go 处理插件。使用 `processor_spl` 时必须使用原生输入，且 `processors` 只能包含该插件。
+3. 只要输入、处理或输出阶段使用 Go 插件，数据就经 Go 投递。此时可使用多个 Go 输出插件，原生输出只允许一个 `flusher_sls`，不能使用 `Match`。
+4. 全原生流程可在各输出插件上配置 [`Match` 路由](../plugins/flusher/native/router.md)。请省略 `aggregators` 和 `extensions`，包括空数组。
 
-其中，`inputs`、`processors`、`aggregators`、`flushers` 和 `extensions` 中可挂载任意多个[插件](../plugins/overview.md)。
-
-说明：`global` 里列于 `GlobalConfig::sNativeParam` 的键不会进入 `extendedParams`；其余键会并入传给 Go 插件的 `global`（字段名与结构体定义以 `GlobalConfig::Init` + `AddExtendedGlobalParamToGoPipeline` 为准）。
+解析配置时，字符串中的 `${NAME}` 会替换为进程环境变量的值。使用 `${NAME:default}` 可为未定义的变量提供默认值。变量未定义且没有默认值时替换为空字符串。`$$` 表示字面量 `$`。替换后仍然是字符串，请直接用数值或布尔值配置相应类型的字段。替换后的配置可能写入采集器的运行日志。环境变量替换不能隐藏敏感值，请限制配置和日志文件的访问权限，不要在共享示例、标签或日志片段中暴露凭证。
 
 ## 组织形式与热加载
 
-默认同级目录下**每个文件对应一条持续采集配置**；文件名（不含扩展名）通常用作采集配置名称标识。
+采集器使用去掉最后一个扩展名的文件名标识配置。持续采集、一次性任务和远程下发的采集配置共用名称空间。请为每份配置使用不同的名称，避免同时放入 `app.yaml` 和 `app.json`，也不要使用保留名称 `region_config` 和 `readable_region_config`。
 
-持续采集配置定义所在目录（默认可监听 `continuous_pipeline_config/local` 等来源）支持热加载：新增或修改文件后，LoongCollector 会感知并重新加载；最长等待时间默认约 **10 秒**，可通过实例级参数 **`config_scan_interval`**（见 [系统参数](system-config.md)）调整。
+* **更新配置**。先在监听目录外校验文件，再在同一文件系统内原子替换目标文件。采集器根据文件大小或修改时间判断变化。内容长度不变时，请确保修改时间发生变化。
+* **停止采集**。将配置移出所有监听目录，或在原文件中保留有效配置并设置布尔值 `enable: false`。不要仅将 `app.yaml` 改名为 `app.bak`，也不要在监听目录内保留同名备份。[配置扫描器](https://github.com/alibaba/loongcollector/blob/main/core/config/watcher/PipelineConfigWatcher.cpp)先登记文件名，再检查扩展名。即使备份文件无法加载，旧流水线也可能继续运行。
 
-一次性采集配置的加载与生命周期策略以具体发行版与输入类型（如 `input_static_file_onetime`）为准，文件仍落在 `onetime_pipeline_config/local`（及对应 `remote/`）下。
+LoongCollector 定期扫描配置目录。`config_scan_interval` 默认是 10 秒。实际生效还需要解析配置和初始化插件。请查看[运行日志](logging.md)，确认新配置加载成功，并用一条可识别的新数据验证输出。一次性任务另需遵循[执行与重跑规则](../plugins/input/native/input-static-file-onetime.md)。
 
 ## 示例
 
-一条典型的持续采集配置如下：
+下面的配置读取 `/home/test-log/reg.log`。追加 `2026-01-02 request completed` 和换行符后，标准输出中的 `time` 字段为 `2026-01-02`，`msg` 字段为 `request completed`。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/reg.log
 processors:
   - Type: processor_parse_regex_native
     SourceKey: content
-    Regex: (\d*-\d*-\d*)\s(.*)
+    Regex: '^(\d{4}-\d{2}-\d{2})\s+(.*)$'
     Keys:
       - time
       - msg
@@ -74,16 +80,14 @@ flushers:
     OnlyStdout: true
 ```
 
-更多场景可参考仓库 [`example_config`](https://github.com/alibaba/loongcollector/tree/main/example_config)。
+更多场景见仓库中的 [example_config](../../../example_config/README.md)。
 
-* 表 1：Tag 相关项及默认值
-|  **配置项**  | **是否默认添加** |  **默认值**  |
+表 1 列出开源版 `PipelineMetaTagKey` 支持的主机标签。
+
+| 配置项 | 是否默认添加 | 默认标签名 |
 | --- | --- | --- |
-| HOST_NAME | 是 | **hostname** |
-| HOST_IP | 是（开源版） | **host_ip** |
-| HOST_ID | 是（企业版） | **host_id** |
-| CLOUD_PROVIDER | 是（企业版） | **cloud_provider** |
-| AGENT_TAG | 是（企业版） | **agent_tag** |
+| HOST_NAME | 是 | `__hostname__` |
+| HOST_IP | 是 | `__host_ip__` |
 
 ### Go 标准输出标签兼容
 

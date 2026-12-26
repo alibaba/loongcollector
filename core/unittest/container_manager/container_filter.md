@@ -1,92 +1,60 @@
 # 容器过滤配置参数说明
 
-本文档描述了容器管理器中用于过滤容器的各种配置参数。
+[English version](container_filter.en.md)
+
+这些选项位于采集配置的 `ContainerFilters` 内。不同选项必须同时满足。同一包含映射中任一键值对匹配即可通过该项，排除映射中任一键值对匹配就排除该容器。未配置的选项不参与筛选。Kubernetes 的 pause 容器会被跳过。
+
+名称字段按正则表达式搜索子串。要匹配完整名称，请使用 `^` 和 `$` 限定范围。标签和环境变量的键按名称精确匹配，值按以下规则匹配。
+
+- 空字符串仅检查键是否存在。
+- 以 `^` 开头的字符串按正则表达式匹配。例如 `^prod` 可匹配 `production`，`^prod$` 只匹配 `prod`。
+- 其余字符串按字面值精确匹配，区分大小写。
+
+实现见 [ContainerDiscoveryOptions.cpp](../../container_manager/ContainerDiscoveryOptions.cpp) 和 [ContainerManager.cpp](../../container_manager/ContainerManager.cpp)。
 
 ## K8s 相关过滤参数
 
 ### K8sNamespaceRegex
 
-对于部署于 K8s 环境的容器，指定待采集容器所在 Pod 所属的命名空间条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。
+对 Pod 所在的命名空间执行正则匹配。
 
 ### K8sPodRegex
 
-对于部署于 K8s 环境的容器，指定待采集容器所在 Pod 的名称条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。
+对 Pod 名称执行正则匹配。
 
 ### K8sContainerRegex
 
-对于部署于 K8s 环境的容器，指定待采集容器的名称条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。
+对 Pod 内的容器名称执行正则匹配。
 
 ## K8s 标签过滤参数
 
 ### IncludeK8sLabel
 
-对于部署于 K8s 环境的容器，指定待采集容器所在 pod 的标签条件。多个条件之间为"或"的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。
-
-map 中的 key 为 Pod 标签名，value 为 Pod 标签的值，说明如下：
-
-- 如果 map 中的 value 为空，则 pod 标签中包含以 key 为键的 pod 都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当 pod 标签中存在以 key 为标签名且对应标签值能正则匹配 value 的情况时，相应的 pod 会被匹配；
-  - 其他情况下，当 pod 标签中存在以 key 为标签名且以 value 为标签值的情况时，相应的 pod 会被匹配。
+保留 Pod 标签满足任一条件的容器。
 
 ### ExcludeK8sLabel
 
-对于部署于 K8s 环境的容器，指定需要排除采集容器所在 pod 的标签条件。多个条件之间为"或"的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。
-
-map 中的 key 为 pod 标签名，value 为 pod 标签的值，说明如下：
-
-- 如果 map 中的 value 为空，则 pod 标签中包含以 key 为键的 pod 都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当 pod 标签中存在以 key 为标签名且对应标签值能正则匹配 value 的情况时，相应的 pod 会被匹配；
-  - 其他情况下，当 pod 标签中存在以 key 为标签名且以 value 为标签值的情况时，相应的 pod 会被匹配。
+排除 Pod 标签满足任一条件的容器。
 
 ## 环境变量过滤参数
 
 ### IncludeEnv
 
-指定待采集容器的环境变量条件。多个条件之间为"或"的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。
-
-map 中的 key 为环境变量名，value 为环境变量的值，说明如下：
-
-- 如果 map 中的 value 为空，则容器环境变量中包含以 key 为键的容器都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当容器环境变量中存在以 key 为环境变量名且对应环境变量值能正则匹配 value 的情况时，相应的容器会被匹配；
-  - 其他情况下，当容器环境变量中存在以 key 为环境变量名且以 value 为环境变量值的情况时，相应的容器会被匹配。
+保留容器环境变量满足任一条件的容器。
 
 ### ExcludeEnv
 
-指定需要排除采集容器的环境变量条件。多个条件之间为"或"的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。
-
-map 中的 key 为环境变量名，value 为环境变量的值，说明如下：
-
-- 如果 map 中的 value 为空，则容器环境变量中包含以 key 为键的容器都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当容器环境变量中存在以 key 为环境变量名且对应环境变量值能正则匹配 value 的情况时，相应的容器会被匹配；
-  - 其他情况下，当容器环境变量中存在以 key 为环境变量名且以 value 为环境变量值的情况时，相应的容器会被匹配。
+排除容器环境变量满足任一条件的容器。
 
 ## 容器标签过滤参数
 
 ### IncludeContainerLabel
 
-指定待采集容器的标签条件。多个条件之间为"或"的关系，如果未添加该参数，则默认为空，表示采集所有容器。支持正则匹配。
-
-map 中的 key 为容器标签名，value 为容器标签的值，说明如下：
-
-- 如果 map 中的 value 为空，则容器标签中包含以 key 为键的容器都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当容器标签中存在以 key 为标签名且对应标签值能正则匹配 value 的情况时，相应的容器会被匹配；
-  - 其他情况下，当容器标签中存在以 key 为标签名且以 value 为标签值的情况时，相应的容器会被匹配。
+保留容器标签满足任一条件的容器。
 
 ### ExcludeContainerLabel
 
-指定需要排除采集容器的标签条件。多个条件之间为"或"的关系，如果未添加该参数，则默认为空，表示采集所有容器。支持正则匹配。
-
-map 中的 key 为容器标签名，value 为容器标签的值，说明如下：
-
-- 如果 map 中的 value 为空，则容器标签中包含以 key 为键的容器都会被匹配；
-- 如果 map 中的 value 不为空，则：
-  - 若 value 以 `^` 开头，则当容器标签中存在以 key 为标签名且对应标签值能正则匹配 value 的情况时，相应的容器会被匹配；
-  - 其他情况下，当容器标签中存在以 key 为标签名且以 value 为标签值的情况时，相应的容器会被匹配。
+排除容器标签满足任一条件的容器。
 
 ## 测试用例数据格式
 
@@ -96,12 +64,8 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 
 ```json
 {
-  "containers": [
-    // 容器对象数组
-  ],
-  "test_cases": [
-    // 测试用例数组
-  ]
+  "containers": [],
+  "test_cases": []
 }
 ```
 
@@ -159,19 +123,24 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
         },
         "paused_container": false
       }
+    },
+    {
+      "id": "nginx-backend",
+      "labels": {"app": "nginx", "tier": "backend"},
+      "env": []
     }
   ],
   "test_cases": [
     {
       "name": "combined_container_filters",
-      "description": "Combined container filters: app=nginx AND tier=frontend",
+      "description": "Match app=nginx or tier=frontend",
       "filters": {
         "IncludeContainerLabel": {
           "app": "nginx",
           "tier": "frontend"
         }
       },
-      "expected_matched_ids": ["nginx-frontend"]
+      "expected_matched_ids": ["nginx-frontend", "nginx-backend"]
     }
   ]
 }
@@ -179,29 +148,31 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 
 ## 完整的测试用例列表
 
-为确保容器过滤功能的完整测试覆盖，以下是需要实现的测试用例列表。这些测试用例覆盖了文档中描述的所有过滤参数类型，包括基本匹配、正则匹配、空值匹配、多个条件组合以及各种边界情况。
+[ContainerManagerUnittest.cpp](ContainerManagerUnittest.cpp) 从[测试数据目录](testDataSet/ContainerManagerUnittest/)读取 JSON 文件。下列 59 个用例按筛选条件分组。上面的示例用于说明同一包含映射中的“或”关系，两个容器都匹配 `app=nginx`。
 
 ### K8s 相关过滤参数测试用例
 
 #### K8sNamespaceRegex 测试用例
 
-- `k8s_namespace_exact_match`: 测试命名空间精确匹配
-- `k8s_namespace_regex_match`: 测试命名空间正则匹配（如 `^prod-.*`）
+- `k8s_namespace_exact_match`: 用完整命名空间名称 `production` 作为搜索模式
+- `k8s_namespace_regex_match`: 用 `^prod.*` 匹配命名空间
 - `k8s_namespace_no_match`: 测试命名空间不匹配的情况
 - `k8s_namespace_empty_filter`: 测试未配置命名空间过滤时的默认行为
 
 #### K8sPodRegex 测试用例
 
-- `k8s_pod_exact_match`: 测试 Pod 名称精确匹配
-- `k8s_pod_regex_match`: 测试 Pod 名称正则匹配（如 `^app-.*-deployment`）
+- `k8s_pod_exact_match`: 用完整的 Pod 名称作为搜索模式
+- `k8s_pod_regex_match`: 用 `^nginx-.*-deployment-.*` 匹配 Pod 名称
 - `k8s_pod_partial_regex`: 测试 Pod 名称部分匹配正则
 - `k8s_pod_no_match`: 测试 Pod 名称不匹配的情况
+- `k8s_pod_substring_regex`: 匹配 Pod 名称中的子串
+- `k8s_pod_negative_lookahead`: 用 `^nginx-(?!web).*` 排除以 `nginx-web` 开头的 Pod 名称
 
 #### K8sContainerRegex 测试用例
 
-- `k8s_container_exact_match`: 测试容器名称精确匹配
+- `k8s_container_exact_match`: 用完整容器名称 `nginx-main` 作为搜索模式
 - `k8s_container_regex_match`: 测试容器名称正则匹配（如 `^nginx-.*`）
-- `k8s_container_multiple_match`: 测试多个容器名称的正则匹配
+- `k8s_container_multiple_match`: 用 `.*-main$` 匹配多个容器名称
 
 ### K8s 标签过滤参数测试用例
 
@@ -211,8 +182,8 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 - `include_k8s_label_key_only`: 测试只检查标签键存在（value 为空）
 - `include_k8s_label_regex_value`: 测试标签值正则匹配（以 ^ 开头）
 - `include_k8s_label_multiple_conditions`: 测试多个标签条件（OR 关系）
-- `include_k8s_label_partial_match`: 测试部分标签匹配
-- `include_k8s_label_no_labels`: 测试容器无标签的情况
+- `include_k8s_label_partial_match`: 用 `^1\..*` 匹配版本标签
+- `include_k8s_label_no_labels`: 验证不存在的 Pod 标签键 `nonexistent.label` 不会匹配
 
 #### ExcludeK8sLabel 测试用例
 
@@ -230,7 +201,7 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 - `include_env_key_only`: 测试只检查环境变量键存在（value 为空）
 - `include_env_regex_value`: 测试环境变量值正则匹配（以 ^ 开头）
 - `include_env_multiple_variables`: 测试多个环境变量条件（OR 关系）
-- `include_env_case_sensitive`: 测试环境变量大小写敏感性
+- `include_env_case_sensitive`: 验证变量名 `environment` 不匹配 `ENVIRONMENT`
 - `include_env_special_characters`: 测试包含特殊字符的环境变量
 
 #### ExcludeEnv 测试用例
@@ -249,8 +220,8 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 - `include_container_label_key_only`: 测试只检查容器标签键存在（value 为空）
 - `include_container_label_regex_value`: 测试容器标签值正则匹配（以 ^ 开头）
 - `include_container_label_multiple_labels`: 测试多个容器标签条件（OR 关系）
-- `include_container_label_numeric_values`: 测试数值类型的标签值
-- `include_container_label_empty_labels`: 测试容器无标签的情况
+- `include_container_label_numeric_values`: 匹配标签 `port` 的字符串值 `6379`
+- `include_container_label_empty_labels`: 验证不存在的容器标签键 `nonexistent` 不会匹配
 
 #### ExcludeContainerLabel 测试用例
 
@@ -265,16 +236,16 @@ map 中的 key 为容器标签名，value 为容器标签的值，说明如下�
 - `combined_k8s_filters`: 测试 K8s 命名空间、Pod、容器名称的组合过滤
 - `combined_label_filters`: 测试 K8s 标签和容器标签的组合过滤
 - `combined_env_and_label_filters`: 测试环境变量和标签的组合过滤
-- `all_filters_combined`: 测试所有类型过滤参数的完整组合
+- `all_filters_combined`: 组合命名空间、Pod 标签、容器标签和环境变量条件
 - `complex_regex_filters`: 测试多个正则表达式的复杂组合
 - `mixed_include_exclude_filters`: 测试包含和排除过滤器的混合使用
 
 ### 边界情况和异常测试用例
 
-- `empty_value_matching`: 测试空值匹配的各种情况
-- `invalid_regex_patterns`: 测试无效正则表达式的情况
+- `empty_value_matching`: 检查指定的键不存在时，空字符串条件不会匹配
+- `regex_patterns_edge_cases`: 使用带行首、行尾锚点的 Pod 名称正则表达式
 - `case_sensitivity_tests`: 测试大小写敏感性
 - `special_characters_in_filters`: 测试过滤器中的特殊字符处理
-- `maximum_conditions_test`: 测试大量过滤条件的性能和正确性
+- `maximum_conditions_test`: 验证包含多个键值对的映射能选中预期容器
 - `conflicting_filters_test`: 测试相互冲突的过滤条件
-- `null_undefined_values`: 测试 null 和 undefined 值的情况
+- `null_undefined_values`: 验证空的包含映射不限制容器标签

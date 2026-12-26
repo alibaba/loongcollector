@@ -1,33 +1,35 @@
-# Linux secure日志
+# Linux secure 日志
+
+[English version](linux-secure-log.en.md)
 
 ## 提供者
 
----
 [epicZombie](https://github.com/EpicZombie)
 
 ## 描述
 
----
-从secure日志中提取出系统发出的安全提醒，并进行格式化输出。
+本例从已脱敏的 `/var/log/secure` 样本提取传统 syslog 时间、主机、进程名、进程 ID 和正文。`sshd` 后方括号里的数字是进程 ID。此规则要求存在进程 ID，请在受控环境中验证后再接入实际数据。
 
 ## 日志输入样例
 
-``` shell
-Jul 13 18:55:11 VM-4-4-centos sshd[17022]: pam_unix(sshd:auth): check pass; user unknown
-Jul 13 18:55:11 VM-4-4-centos sshd[17022]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=74.235.236.64
-Jul 13 18:55:13 VM-4-4-centos sshd[17022]: Failed password for invalid user guest from 74.235.236.64 port 25667 ssh2
-Jul 13 18:55:14 VM-4-4-centos sshd[17022]: Received disconnect from 74.235.236.64 port 25667:11: Bye Bye [preauth]
-Jul 13 18:55:14 VM-4-4-centos sshd[17022]: Disconnected from 74.235.236.64 port 25667 [preauth]
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/secure.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+Jul 13 18:55:11 test-host sshd[17022]: session closed for user demo
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。
+
 ```json
-{"__tag__:__path__":"/var/log/secure","time":"Jul 13 18:55:11","system":"VM-4-4-centos","disk":"sshd","port":"17022","message":"pam_unix(sshd:auth): check pass; user unknown","__time__":"1689245732"}
-{"__tag__:__path__":"/var/log/secure","time":"Jul 13 18:55:11","system":"VM-4-4-centos","disk":"sshd","port":"17022","message":"pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=74.235.236.64","__time__":"1689245732"}
-{"__tag__:__path__":"/var/log/secure","time":"Jul 13 18:55:13","system":"VM-4-4-centos","disk":"sshd","port":"17022","message":"Failed password for invalid user guest from 74.235.236.64 port 25667 ssh2","__time__":"1689245732"}
-{"__tag__:__path__":"/var/log/secure","time":"Jul 13 18:55:14","system":"VM-4-4-centos","disk":"sshd","port":"17022","message":"Received disconnect from 74.235.236.64 port 25667:11: Bye Bye [preauth]","__time__":"1689245732"}
-{"__tag__:__path__":"/var/log/secure","time":"Jul 13 18:55:14","system":"VM-4-4-centos","disk":"sshd","port":"17022","message":"Disconnected from 74.235.236.64 port 25667 [preauth]","__time__":"1689245732"}
+{
+  "time": "Jul 13 18:55:11",
+  "host": "test-host",
+  "process": "sshd",
+  "pid": "17022",
+  "message": "session closed for user demo"
+}
 ```
 
 ## 采集配置
@@ -36,17 +38,14 @@ Jul 13 18:55:14 VM-4-4-centos sshd[17022]: Disconnected from 74.235.236.64 port 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /var/log/secure*
+    FilePaths:
+      - ./samples/secure.log
 processors:
-  - Type: processor_filter_regex
-    Include:
-      content: '(\w+-\d+-\d+-\w+\s\w+)'
   - Type: processor_regex
     SourceKey: content
-    Regex: '^(\w+\s+\d+\s+\d+:\d+:\d+)\s+([\w-]+)\s+(\w+)\[(\d+)\]:\s+(.*)'
-    Keys: ["time", "system", "disk", "port", "message"]
+    Regex: '^([A-Za-z]{3}\s+\d{1,2} \d{2}:\d{2}:\d{2}) (\S+) ([^\s\[]+)\[(\d+)\]: (.*)$'
+    Keys: [time, host, process, pid, message]
 flushers:
-  - Type: flusher_stdout    # 标准输出流输出类型
-    OnlyStdout: ./secure-log.out
+  - Type: flusher_stdout
+    OnlyStdout: true
 ```

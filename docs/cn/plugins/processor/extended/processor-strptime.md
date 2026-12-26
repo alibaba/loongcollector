@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_strptime`插件可从指定字段中提取日志时间，时间格式为 [Linux strptime](http://man7.org/linux/man-pages/man3/strptime.3.html)。
+`processor_strptime` 插件可从指定字段中提取日志时间，时间格式为 [Linux strptime](https://man7.org/linux/man-pages/man3/strptime.3.html)。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件以 strptime 格式解析时间字段（输入 Log 输出 Log），Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件以 strptime 格式解析时间字段，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -24,18 +24,22 @@
 
 ## 配置参数
 
-| 参数                   | 类型   | 是否必选 | 参数说明                                                                                                                                                 |
+| 参数 | 类型 | 是否必选 | 参数说明 |
 | ---------------------- | ------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type                   | string | 是       | 插件类型，固定为`processor_strptime`。                                                                                                                   |
-| SourceKey              | string | 是       | 源 Key，为空不生效。                                                                                                                                     |
-| Format                 | string | 是       | 解析指定字段所使用的时间格式。                                                                                                                           |
-| AdjustUTCOffset        | bool   | 否       | 是否对时间时区进行调整，默认为 false。                                                                                                                   |
-| UTCOffset              | int    | 否       | 用于调整的时区偏移秒数，如 28800 表示东八区。                                                                                                            |
-| AlarmIfFail            | bool   | 否       | 提取失败时是否告警，默认为 true。                                                                                                                        |
-| KeepSource             | bool   | 否       | 是否保留源字段，默认为 true。                                                                                                                            |
-| EnablePreciseTimestamp | bool   | 否       | 是否提取高精度时间。设置为 true 后，该插件会将 SourceKey 参数对应的字段值解析为毫秒级别的时间戳，并存入 PreciseTimestampKey 参照中对应的字段。默认为否。 |
-| PreciseTimestampKey    | string | 否       | 保存高精度时间戳的字段。默认值为 precise_timestamp 字段。                                                                                                |
-| PreciseTimestampUnit   | string | 否       | 高精度时间戳的单位。默认值为 ms。取值包括 ms（毫秒）、us（微秒）、ns（纳秒）。                                                                           |
+| Type | string | 是 | 插件类型，固定为 `processor_strptime`。 |
+| SourceKey | string | 否 | 待解析的时间字段名，省略或为空时使用 `time`。 |
+| Format | string | 是 | 解析指定字段所使用的时间格式。 |
+| AdjustUTCOffset | bool | 否 | 默认 `false`。未指定时区且格式不为 `%s` 时，插件默认使用进程初始化时的本地时区偏移。设为 `true` 并配置 `UTCOffset` 可指定固定偏移。 |
+| UTCOffset | int | 否 | 相对 UTC 的偏移秒数，范围为 -43200 至 50400。例如，`28800` 表示 UTC+8。 |
+| AlarmIfFail | bool | 否 | 提取失败时是否告警，默认为 true。 |
+| KeepSource | bool | 否 | 是否保留源字段，默认为 true。 |
+| EnablePreciseTimestamp | bool | 否 | 默认 `false`。开启后还会将解析出的 Unix 时间戳以十进制字符串写入 `PreciseTimestampKey` 指定的字段。 |
+| PreciseTimestampKey | string | 否 | 保存高精度时间戳的字段。默认值为 precise_timestamp 字段。 |
+| PreciseTimestampUnit | string | 否 | 额外字段的单位。可选 `ms`（毫秒）、`us`（微秒）、`ns`（纳秒）。省略或值无法识别时使用 `ms`。 |
+
+* 对于包含 `%z` 的时间或 Unix 时间戳 `%s`，请勿额外设置固定偏移，以免重复调整。
+* `Format: "%s"` 只取前 10 个字节。请先确认输入为 10 位秒时间戳。较短的输入可能导致处理失败，较长的输入会丢失后续数字。要解析毫秒、微秒或纳秒整数，请使用 [`processor_gotime`](processor-gotime.md) 并指定对应单位。
+* 事件时间的亚秒精度由 [`global.EnableTimestampNanosecond`](../../../configuration/collection-config.md) 控制，默认关闭。它与额外的高精度时间戳字段相互独立。
 
 ## 示例
 

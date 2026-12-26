@@ -2,8 +2,7 @@
 
 ## 简介
 
-`metric_system_v2` `input`插件用于采集主机的监控数据（例如CPU、内存、负载、磁盘、网络等）。
-
+`metric_system_v2` `input` 插件用于采集主机的监控数据（例如 CPU、内存、负载、磁盘、网络等）。
 
 ## 事件能力
 
@@ -23,22 +22,30 @@
 
 ## 配置参数
 
-| 参数          | 类型      | 是否必选 | 说明                                                                                         |
-| ----------- | ------- | ---- | ------------------------------------------------------------------------------------------ |
-| Type        | string  | 是    | 插件类型                                                                                       |
-| CPU     | bool  | 否    | <p>是否开启主机CPU指标采集。</p><p>默认取值：true。</p> |
-| Mem    | bool  | 否   | <p>是否开启主机Memory指标采集。</p><p>默认取值：true。</p> |
-| Disk    | bool | 否    | <p>是否开启主机Disk指标采集。</p><p>默认取值：true。</p> |
-| Net    | bool | 否    | <p>是否开启主机Net指标采集。</p><p>默认取值：true。</p> |
-| Protocol  | bool | 否    | <p>是否开启主机Protocol指标采集。</p><p>默认取值：true。</p>件。                                                                               |
-| TCP    | bool | 否    | <p>是否开启主机Net采集。</p><p>默认取值：false。</p> |
-| OpenFd    | bool | 否    | <p>是否开启主机Net采集。</p><p>默认取值：true。</p> |
-| CPUPercent    | bool | 否    | <p>是否开启主机CPU使用率指标采集。</p><p>默认取值：true。</p> |
-| Labels  | String字典 | 否    | 自定义Labels。件。                                                                               |
+| 参数 | 类型 | 是否必填 | 默认值 | 说明 |
+| --- | --- | --- | --- | --- |
+| Type | string | 是 | 无 | 固定为 `metric_system_v2`。 |
+| IntervalMs | int | 否 | 继承全局设置 | 采集间隔，单位为毫秒。未配置时使用 `global.InputIntervalMs`。 |
+| CPU | bool | 否 | true | 采集 CPU 计数器。 |
+| CPUPercent | bool | 否 | true | 开启 CPU 采集时，计算相邻两次采样间的使用率。 |
+| Mem | bool | 否 | true | 采集内存指标。 |
+| Disk | bool | 否 | true | 采集磁盘 I/O 和文件系统使用量。 |
+| Disks | []string | 否 | 空 | 限制采集 I/O 计数器的设备名，例如 `["sda"]`。空列表表示不限制。 |
+| ExcludeDiskPath | string | 否 | 见下文 | 排除挂载路径的正则表达式，空字符串关闭该项过滤。 |
+| ExcludeDiskFsType | string | 否 | 见下文 | 排除文件系统类型的正则表达式，空字符串关闭该项过滤。 |
+| Net | bool | 否 | true | 采集网卡流量、包速率和错误率等指标。 |
+| Protocol | bool | 否 | true | 采集网络协议统计信息。 |
+| TCP | bool | 否 | false | 在 Linux 上开启 `Protocol` 时，额外统计 TCP 连接状态等信息。 |
+| OpenFd | bool | 否 | true | 采集文件描述符使用情况。 |
+| Labels | map[string]string | 否 | 空 | 追加自定义指标标签。 |
+
+`ExcludeDiskPath` 的默认值为 `^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/pods/.+)($|/)`。`ExcludeDiskFsType` 的默认值为 `^(autofs|binfmt_misc|cgroup|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|sysfs|tracefs)$`。
+
+插件还采集系统负载和启动时间。不要依赖 `Core` 或 `NetInterfaces` 筛选指标，当前采集逻辑不读取这两个字段。
 
 ## 样例
 
-采集主机上CPU、Memory、Net、Disk、Process等监控数据。
+在 Linux 主机上每 10 秒采集一次。按采样差值计算的速率至少需要两个采样点。
 
 ### 采集配置
 
@@ -46,9 +53,9 @@
 enable: true
 inputs:
   - Type: metric_system_v2
+    IntervalMs: 10000
     CPU: true
     Mem: true
-    Disk: true
     Disk: true
     Net: true
     Protocol: true
@@ -59,20 +66,18 @@ inputs:
       cluster: loongcollector-test-cluster
 flushers:
   - Type: flusher_stdout
-    FileName: /tmp/124.log
-    OnlyStdout: false
+    OnlyStdout: true
 ```
 
 #### 输出
 
-* 主机指标信息
+以下节选展示网卡每秒发出的包数。接口名称和实际值随主机而异。
 
 ```json
 {
-    "__name__":"net_out_pkt",
-    "__labels__":"cluster#$#loongcollector-test-cluster|hostname#$#master-1-1.c-ca9717110efa1b40|hostname#$#test-1|interface#$#eth0|ip#$#10.1.37.31",
-    "__time_nano__":"1680079323040664058",
-    "__value__":"32.764761658490045",
-    "__time__":"1680079323"
+  "eventType": "metric",
+  "name": "net_out_pkt",
+  "tags": {"cluster": "loongcollector-test-cluster", "interface": "eth0"},
+  "value": 12.5
 }
 ```

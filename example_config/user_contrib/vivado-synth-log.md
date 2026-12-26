@@ -1,68 +1,45 @@
 # Vivado 综合日志
 
+[English version](vivado-synth-log.en.md)
+
 ## 提供者
 
 [4lex49](https://github.com/4lex49)
 
 ## 描述
 
-**Vivado**®设计套件是Xilinx公司开发的一种用于HDL（Hardware Description Language，硬件描述语言）设计的软件套件。在FPGA开发流程中，HDL设计完毕后，通过Vivado提供的相关工具执行**综合**操作，对HDL代码进行进一步分析，可将RTL转化为门级电路表示。
+从 Vivado 的 `runme.log` 中筛选带 `[Synth …]` 编号的综合消息。解析级别、编号、正文和可选的源位置。部分消息不带文件路径，或者路径中含空格。
 
-综合过程中，Vivado会生成一系列日志以向硬件开发者输出综合状态，报告警告以及错误等。此日志一般记录在综合目录下的`runme.log`文件中。
-
-* 实际综合时，Vivado输出的日志格式较为杂乱。采用`processor_filter_regex`过滤出综合过程本身需要关注的日志信息，即筛选包含有`Synth`字段的日志信息进行分析
+导出时使用不带 BOM 的 UTF-8。以下规则兼容 LF 和 CRLF 行尾。
 
 ## 日志输入样例
 
-```plain
-WARNING: [Synth 8-6014] Unused sequential element lastBatchHistory_1_reg was removed.  [D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:18281]
-WARNING: [Synth 8-6014] Unused sequential element lastBatchHistory_2_reg was removed.  [D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:18282]
-INFO: [Synth 8-6155] done synthesizing module 'FunctionArray' (20#1) [D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:17445]
-INFO: [Synth 8-6157] synthesizing module 'BucketSpliter' [D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:12362]
-WARNING: [Synth 8-6779] Delay data for wire-load model not found, using default value
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/runme.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+WARNING: [Synth 8-6014] Unused element was removed.  [D:/demo project/rtl/top.v:32]
+INFO: [Synth 8-6155] done synthesizing module 'Adder'
+INFO: [Common 17-206] Exiting Vivado
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。`Common` 消息被过滤。
+
 ```json
-{
-    "__tag__:__path__":"/mnt/hgfs/synth_25/runme.log","log_type":"WARNING",
-    "log_id":"Synth 8-6014",
-    "content":"Unused sequential element lastBatchHistory_1_reg was removed. ",
-     "path":"D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:18281",
-    "__time__":"1689234234"
-}
-{
-    "__tag__:__path__":"/mnt/hgfs/synth_25/runme.log",
-    "log_type":"WARNING",
-    "log_id":"Synth 8-6014",
-    "content":"Unused sequential element lastBatchHistory_2_reg was removed. ",
-    "path":"D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:18282",
-    "__time__":"1689234234"
-}
-{
-    "__tag__:__path__":"/mnt/hgfs/synth_25/runme.log",
-    "log_type":"INFO",
-    "log_id":"Synth 8-6155",
-    "content":"done synthesizing module 'FunctionArray' (20#1)",
-    "path":"D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:17445",
-    "__time__":"1689234234"
-}
-{
-    "__tag__:__path__":"/mnt/hgfs/synth_25/runme.log",
-    "log_type":"INFO",
-    "log_id":"Synth 8-6157",
-    "content":"synthesizing module 'BucketSpliter'",
-    "path":"D:/Desktop/Learning/PointCloud/vivado_proj/FPS_Without_IP/FPS_Without_IP.srcs/sources_1/imports/FPS/Wrapper.v:12362",
-    "__time__":"1689234234"
-}
-{
-    "__tag__:__path__":"/mnt/hgfs/synth_25/runme.log",
-    "log_type":"WARNING",
-    "log_id":"Synth 8-6779",
-    "content":"Delay data for wire-load model not found, using default value\r",
-    "__time__":"1689234242"
-}
+[
+  {
+    "log_type": "WARNING",
+    "log_id": "Synth 8-6014",
+    "message": "Unused element was removed.",
+    "source_location": "D:/demo project/rtl/top.v:32"
+  },
+  {
+    "log_type": "INFO",
+    "log_id": "Synth 8-6155",
+    "message": "done synthesizing module 'Adder'"
+  }
+]
 ```
 
 ## 采集配置
@@ -71,24 +48,19 @@ WARNING: [Synth 8-6779] Delay data for wire-load model not found, using default 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /mnt/hgfs/synth_25/runme.log
+    FilePaths:
+      - ./samples/runme.log
 processors:
   - Type: processor_filter_regex
     Include:
-      content: '^.+Synth.+$'
+      content: '^[A-Z ]+: \[Synth \d+-\d+\] '
   - Type: processor_regex
     SourceKey: content
-    Regex: '(\S+): \[(\S+ \S+)\] (?:(.+) \[(\S+)\]|(.+))'
-    Keys:
-      - log_type
-      - log_id
-      - content
-      - path
-      - content
+    Regex: '^([A-Z ]+): \[(Synth \d+-\d+)\] (.*?)(?:\s+\[([^\]]+)\])?\r?$'
+    Keys: [log_type, log_id, message, source_location]
 flushers:
   - Type: flusher_stdout
-    FileName: ./output.log
+    OnlyStdout: true
 ```
 
-* 注：该样例是部署于VMWare的Ubuntu系统中的ilogtail主程序对主机（Windows）中的某Vivado工程的综合日志采样得到。其中，主机中的综合目录通过VMWare提供的网络共享功能被分享至Ubuntu的`/mnt/hgfs`目录下
+如果使用虚拟机共享目录，请将 `FilePaths` 改为采集器所在系统中实际可读的路径，并验证文件更新和轮转是否能被及时发现。

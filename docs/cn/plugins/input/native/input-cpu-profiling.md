@@ -2,7 +2,7 @@
 
 ## 简介
 
-`input_cpu_profiling`插件可以实现利用ebpf探针采集进程CPU性能剖析数据。
+`input_cpu_profiling` 使用 eBPF 探针采集进程的 CPU 调用栈和采样数据。
 
 ## 事件能力
 
@@ -22,35 +22,46 @@
 
 ## 配置参数
 
-* 表1：基本选项
+此插件适用于支持 eBPF 的 Linux x86-64 主机，默认未注册。默认环境检查要求内核版本至少为 4.19，请确认 BTF 可用。请先在[实例配置](../../../configuration/system-config.md)顶层设置 `"enable_ebpf_cpu_profiling": true`，重启 LoongCollector 后再加载采集配置。检查运行日志，确认驱动、内核和权限均满足要求。
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+* 表 1 列出基本选项。
+
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为input\_cpu\_profiling  |
-|  CollectIntervalMs  |  int  |  否  |  1000  |  Profiling 数据采集间隔，间隔内的数据将会进行聚合，若存在多个配置，则取最小值作为采集间隔  |
-|  CommandLines  |  []string  |  否  |  空  |  一组正则表达式，筛选命令行匹配的进程以进行性能剖析数据采集，若不配置，则视为采集所有进程  |
-|  AppName  |  string  |  否  |  空  |  采集结果名称，只影响日志labels.\_\_name\_\_字段  |
-|  Language  |  string  |  否  |  java  |  采集语言名称，只影响日志language字段  |
+| Type | string | 是 | 无 | 固定为 `input_cpu_profiling`。 |
+| CollectIntervalMs | uint | 否 | 0 | 聚合和读取采样数据的间隔，单位为毫秒。多份配置共用最小的正值。未指定正值时使用 1000 毫秒。 |
+| CommandLines | []string | 否 | 空 | 按命令行正则表达式筛选进程。省略时不按命令行过滤。 |
+| AppName | string | 否 | 空 | 设置 `labels` 字符串内的 `__name__` 属性，不参与进程匹配。 |
+| Language | string | 否 | java | 设置输出的 `language` 字段。 |
+| ContainerFilters | object | 否 | 空 | 仅在容器模式下使用，见表 2。 |
 
-* 表2：容器过滤选项
+* 表 2 列出容器过滤选项。
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+`ContainerFilters` 中的不同过滤项必须同时满足。同一映射中任一条件命中即匹配该项，排除项优先。省略某项表示不按该项筛选。
+
+名称条件按正则表达式搜索子串。标签和环境变量按键名精确查找。值为空字符串时只检查键是否存在，以 `^` 开头时按正则表达式匹配，其余值按字面值匹配。例如 `^prod` 匹配以 `prod` 开头的值，`^prod$` 只匹配 `prod`。数字等非字符串值需加引号。
+
+容器发现会[过滤部分环境变量](https://github.com/alibaba/loongcollector/blob/main/pkg/helper/containercenter/container_center.go)，包括名称以 `KUBERNETES_` 开头、以 `PORT` 结尾或包含 `_SERVICE_PORT` 的变量。请选用应用自己设置的变量，如 `LC_APP_ROLE`。
+
+| 参数 | 类型 | 是否必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
-|  K8sNamespaceRegex  |  string  |  否  |  空  |  对于部署于K8s环境的容器，指定待采集容器所在Pod所属的命名空间条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。  |
-|  K8sPodRegex  |  string  |  否  |  空  |  对于部署于K8s环境的容器，指定待采集容器所在Pod的名称条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。  |
-|  IncludeK8sLabel  |  map[string]string  |  否  |  空  |  对于部署于K8s环境的容器，指定待采集容器所在pod的标签条件。多个条件之间为“或”的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。 map中的key为Pod标签名，value为Pod标签的值，说明如下：<ul><li>如果map中的value为空，则pod标签中包含以key为键的pod都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当pod标签中存在以key为标签名且对应标签值能正则匹配value的情况时，相应的pod会被匹配；</li><li>其他情况下，当pod标签中存在以key为标签名且以value为标签值的情况时，相应的pod会被匹配。</li></ul></ul>       |
-|  ExcludeK8sLabel  |  map[string]string  |  否  |  空  |  对于部署于K8s环境的容器，指定需要排除采集容器所在pod的标签条件。多个条件之间为“或”的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。 map中的key为pod标签名，value为pod标签的值，说明如下：<ul><li>如果map中的value为空，则pod标签中包含以key为键的pod都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当pod标签中存在以key为标签名且对应标签值能正则匹配value的情况时，相应的pod会被匹配；</li><li>其他情况下，当pod标签中存在以key为标签名且以value为标签值的情况时，相应的pod会被匹配。</li></ul></ul>       |
-|  K8sContainerRegex  |  string  |  否  |  空  |  对于部署于K8s环境的容器，指定待采集容器的名称条件。如果未添加该参数，则表示采集所有容器。支持正则匹配。  |
-|  IncludeEnv  |  map[string]string  |  否  |  空  |  指定待采集容器的环境变量条件。多个条件之间为“或”的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。 map中的key为环境变量名，value为环境变量的值，说明如下：<ul><li>如果map中的value为空，则容器环境变量中包含以key为键的容器都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当容器环境变量中存在以key为环境变量名且对应环境变量值能正则匹配value的情况时，相应的容器会被匹配；</li><li>其他情况下，当容器环境变量中存在以key为环境变量名且以value为环境变量值的情况时，相应的容器会被匹配。</li></ul></ul>       |
-|  ExcludeEnv  |  map[string]string  |  否  |  空  |  指定需要排除采集容器的环境变量条件。多个条件之间为“或”的关系，如果未添加该参数，则表示采集所有容器。支持正则匹配。 map中的key为环境变量名，value为环境变量的值，说明如下：<ul><li>如果map中的value为空，则容器环境变量中包含以key为键的容器都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当容器环境变量中存在以key为环境变量名且对应环境变量值能正则匹配value的情况时，相应的容器会被匹配；</li><li>其他情况下，当容器环境变量中存在以key为环境变量名且以value为环境变量值的情况时，相应的容器会被匹配。</li></ul></ul>       |
-|  IncludeContainerLabel  |  map[string]string  |  否  |  空  |  指定待采集容器的标签条件。多个条件之间为“或”的关系，如果未添加该参数，则默认为空，表示采集所有容器。支持正则匹配。 map中的key为容器标签名，value为容器标签的值，说明如下：<ul><li>如果map中的value为空，则容器标签中包含以key为键的容器都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当容器标签中存在以key为标签名且对应标签值能正则匹配value的情况时，相应的容器会被匹配；</li><li>其他情况下，当容器标签中存在以key为标签名且以value为标签值的情况时，相应的容器会被匹配。</li></ul></ul>       |
-|  ExcludeContainerLabel  |  map[string]string  |  否  |  空  |  指定需要排除采集容器的标签条件。多个条件之间为“或”的关系，如果未添加该参数，则默认为空，表示采集所有容器。支持正则匹配。 map中的key为容器标签名，value为容器标签的值，说明如下：<ul><li>如果map中的value为空，则容器标签中包含以key为键的容器都会被匹配；</li><li>如果map中的value不为空，则：<ul></li><li>若value以`^`开头并且以`$`结尾，则当容器标签中存在以key为标签名且对应标签值能正则匹配value的情况时，相应的容器会被匹配；</li><li>其他情况下，当容器标签中存在以key为标签名且以value为标签值的情况时，相应的容器会被匹配。</li></ul></ul>       |
+| K8sNamespaceRegex | string | 否 | 空 | 匹配命名空间名称。 |
+| K8sPodRegex | string | 否 | 空 | 匹配 Pod 名称。 |
+| K8sContainerRegex | string | 否 | 空 | 匹配 Kubernetes 容器名称。 |
+| IncludeK8sLabel | map[string]string | 否 | 空 | 保留匹配 Pod 标签的容器。 |
+| ExcludeK8sLabel | map[string]string | 否 | 空 | 排除匹配 Pod 标签的容器。 |
+| IncludeEnv | map[string]string | 否 | 空 | 保留匹配环境变量的容器。 |
+| ExcludeEnv | map[string]string | 否 | 空 | 排除匹配环境变量的容器。 |
+| IncludeContainerLabel | map[string]string | 否 | 空 | 保留匹配容器标签的容器。 |
+| ExcludeContainerLabel | map[string]string | 否 | 空 | 排除匹配容器标签的容器。 |
 
 ## 样例
 
-### 采集进程CPU性能剖析数据。
+### 采集进程 CPU 性能剖析数据
 
 * 输入
+
+准备好 GCC，先加载下方配置，再在空的测试目录执行以下命令。保留帧指针和调试信息以方便识别调用栈。
 
 ```shell
 cat > fibo.c << 'EOF'
@@ -67,8 +78,8 @@ int main() {
     return 0;
 }
 EOF
-gcc -o fibo fibo.c
-./fibo &
+gcc -O0 -g -fno-omit-frame-pointer -o fibo fibo.c
+for i in 1 2 3 4 5; do ./fibo; done
 ```
 
 * 采集配置
@@ -89,22 +100,16 @@ flushers:
 
 * 输出
 
+以下只展示部分日志字段。`labels` 是包含 JSON 的字符串。读取事件后，再将该字符串解析为 JSON，即可访问应用名 `__name__` 和线程名 `thread`。实际采样值和堆栈随运行环境变化。
+
 ```json
 {
-    "__time__": 1772699244,
-    "profileID": "22FC6238-186D-11F1-9929-FF1B98ADDDD9",
-    "dataType": "CallStack",
-    "language": "C",
-    "name": "fibo",
-    "stack": "fibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nfibo\nmain\n__libc_start_main\n_start",
-    "stackID": "5939135DE07BB9AA",
-    "type": "profile_cpu",
-    "type_cn": "",
-    "units": "nanoseconds",
-    "val": "50000000",
-    "valueTypes": "cpu",
-    "valueTypes_cn": "",
-    "labels.__name__": "fibo_app",
-    "labels.thread": "fibo"
+  "dataType": "CallStack",
+  "language": "C",
+  "name": "fibo",
+  "type": "profile_cpu",
+  "units": "nanoseconds",
+  "val": "50000000",
+  "labels": "{\"__name__\":\"fibo_app\",\"thread\":\"fibo\"}"
 }
 ```

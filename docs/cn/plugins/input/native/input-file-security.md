@@ -2,7 +2,9 @@
 
 ## 简介
 
-`input_file_security`插件可以实现利用ebpf探针采集文件安全相关动作。
+`input_file_security` 使用 eBPF 探针记录文件读写、截断和内存映射等事件。
+
+请使用支持 eBPF 的 Linux x86-64 主机。默认环境检查要求内核版本至少为 4.19。请确认 BTF、驱动和运行权限可用，并检查采集器日志。实例开关 `enable_ebpf_file_secure` 默认开启。该输入是全局单例，请单独配置。
 
 ## 事件能力
 
@@ -22,17 +24,21 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为input\_file\_security  |
-|  ProbeConfig  |  object  |  否  |  ProbeConfig 包含默认为空的 Filter  |  ProbeConfig 内部包含 Filter，Filter 内部是或的关系  |
-|  ProbeConfig.FilePathFilter  |  []string  |  否  |  空  |  文件路径前缀过滤器，按照白名单模式运行，不填表示不进行过滤  |
+| Type | string | 是 | / | 固定为 `input_file_security`。 |
+| ProbeConfig | object | 否 | 空 | 探针过滤设置。省略时不按文件路径过滤。 |
+| ProbeConfig.FilePathFilter | string 数组 | 否 | 空 | 路径前缀列表，匹配任一前缀即可。插件会去重，默认最多保留 64 个不同的前缀。 |
+
+过滤器按路径前缀的字节匹配。当前驱动最多使用前 255 字节，超出的部分会被截断。请尽量使用短且能唯一标识目标目录或文件的前缀。要匹配一个目录下的文件，请在目录名后保留 `/`，例如 `/var/log/app/`，避免同时匹配 `/var/log/app-test/`。
+
+配置类型错误可能只产生告警，并导致路径过滤失效。请先在隔离环境核对日志中的告警和实际输出范围。事件可能包含命令行参数，不能依靠此过滤器隔离敏感数据。
 
 ## 输出格式
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| call\_name | string | 系统调用函数名。可选值：read（文件读取操作）、write（文件写入操作）、security_file_permission（文件权限变更相关操作）、security_path_truncate（文件截断）、security_mmap_file：文件被内存映射等 |
+| call\_name | string | 操作或探针名称，包括 `read`、`write`、`security_file_permission`、`security_path_truncate` 和 `security_mmap_file`。 |
 | file.path | string | 文件完整路径 |
 
 其他字段参见 [input_process_security 插件](input-process-security.md)。
@@ -43,8 +49,13 @@
 
 * 输入
 
-``` shell
-sudo bash -c 'echo >> /etc/pam.conf; echo >> /etc/pam.d/su'
+加载下方配置后，在测试机上创建临时文件并写入一行。测试仅使用本次创建的文件。
+
+```bash
+test_file="$(mktemp /tmp/loongcollector-file-demo.XXXXXXXX)"
+printf 'example\n' >> "$test_file"
+cat "$test_file"
+rm "$test_file"
 ```
 
 * 采集配置
@@ -54,9 +65,8 @@ enable: true
 inputs:
   - Type: input_file_security
     ProbeConfig:
-      FilePathFilter: 
-        - "/etc/pam.conf"
-        - "/etc/pam.d"
+      FilePathFilter:
+        - /tmp/loongcollector-file-demo.
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
@@ -65,28 +75,11 @@ flushers:
 
 * 输出
 
+在写入事件中核对 `file.path` 和 `call_name`。文件名后缀与本次生成的临时文件一致。以下仅展示部分字段。
+
 ```json
 {
-    "exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYzNzY3NjYzNjg4MDYwMzo1OTgxMg==",
-    "pid": "59812",
-    "uid": "0",
-    "user": "root",
-    "binary": "/usr/bin/bash",
-    "arguments": "-c \"echo >> /etc/pam.conf; echo >> /etc/pam.d/su\"",
-    "cwd": "/workspace/loongcollector_community_test",
-    "cap.permitted": "CAP_CHOWN DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_LINUX_IMMUTABLE CAP_NET_BIND_SERVICE CAP_NET_BROADCAST CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK CAP_IPC_OWNER CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_CHROOT CAP_SYS_PTRACE CAP_SYS_PACCT CAP_SYS_ADMIN CAP_SYS_BOOT CAP_SYS_NICE CAP_SYS_RESOURCE CAP_SYS_TIME CAP_SYS_TTY_CONFIG CAP_MKNOD CAP_LEASE CAP_AUDIT_WRITE CAP_AUDIT_CONTROL CAP_SETFCAP CAP_MAC_OVERRIDE CAP_MAC_ADMIN CAP_SYSLOG CAP_WAKE_ALARM CAP_BLOCK_SUSPEND CAP_AUDIT_READ CAP_PERFMON CAP_BPF CAP_CHECKPOINT_RESTORE",
-    "cap.effective": "CAP_CHOWN DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_LINUX_IMMUTABLE CAP_NET_BIND_SERVICE CAP_NET_BROADCAST CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK CAP_IPC_OWNER CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_CHROOT CAP_SYS_PTRACE CAP_SYS_PACCT CAP_SYS_ADMIN CAP_SYS_BOOT CAP_SYS_NICE CAP_SYS_RESOURCE CAP_SYS_TIME CAP_SYS_TTY_CONFIG CAP_MKNOD CAP_LEASE CAP_AUDIT_WRITE CAP_AUDIT_CONTROL CAP_SETFCAP CAP_MAC_OVERRIDE CAP_MAC_ADMIN CAP_SYSLOG CAP_WAKE_ALARM CAP_BLOCK_SUSPEND CAP_AUDIT_READ CAP_PERFMON CAP_BPF CAP_CHECKPOINT_RESTORE",
-    "cap.inheritable": "",
-    "parent.exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYzNzY3NjYyNTczNDkyNjo1OTgxMQ==",
-    "parent.pid": "59811",
-    "parent.uid": "0",
-    "parent.user": "root",
-    "parent.binary": "/usr/bin/sudo",
-    "parent.arguments": "bash -c \"echo >> /etc/pam.conf; echo >> /etc/pam.d/su\"",
-    "parent.cwd": "/workspace/loongcollector_community_test",
-    "file.path": "/etc/pam.conf",
-    "call_name": "write",
-    "event_type": "kprobe",
-    "__time__": "1758699420"
+  "file.path": "/tmp/loongcollector-file-demo.a1b2c3d4",
+  "call_name": "write"
 }
 ```

@@ -1,4 +1,6 @@
-# Linux tcpdump数据包信息
+# tcpdump 文本日志
+
+[English version](linux-tcpdump.en.md)
 
 ## 提供者
 
@@ -6,54 +8,34 @@
 
 ## 描述
 
-`tcpdump`是一个Linux上的抓包工具。`-i`选项可以指定监听的网卡接口，`tcp`选项指定监听`tcp`报文。
-
-在此基础上，希望通过`ilogtail`实时观测`tcpdump`的输出（重定向到文件中），并且只采集出`syn`包和`fin`包。
-
-`tcpdump`中`tcp`报文的输出格式如下：（见`man tcpdump`）
-
-```plain
-src > dst: Flags [tcpflags], seq data-seqno, ack ackno, win window, urg urgent, options [opts], length len
-```
-
-`syn`包和`fin`包在tcpflags中分别包含S和F标记。
-
-使用`processor_filter_regex`插件实现日志过滤，仅采集与`Include`参数对应的正则表达式匹配的字段值。
+本例仅处理已脱敏的 tcpdump 文本，不读取二进制抓包文件。用 `processor_filter_regex` 保留 `Flags` 中含 `S`（SYN）或 `F`（FIN）的行，也能识别同时带有 ACK 的组合标志。
 
 ## 日志输入样例
 
-```plain
-13:45:51.894506 IP 192.168.111.111.11111 > 110.242.68.66.http: Flags [S], seq 3449331597, win 64240, options [mss 1460,sackOK,TS val 2834610279 ecr 0,nop,wscale 7], length 0
-13:45:51.909884 IP 110.242.68.66.http > 192.168.111.111.11111: Flags [S.], seq 2926209326, ack 3449331598, win 8192, options [mss 1452,sackOK,nop,nop,nop,nop,nop,nop,nop,nop,nop,nop,nop,wscale 5], length 0
-13:45:51.909964 IP 192.168.111.111.11111 > 110.242.68.66.http: Flags [.], ack 1, win 502, length 0
-13:45:51.967957 IP 110.242.68.66.http > 192.168.111.111.11111: Flags [.], ack 126, win 772, length 0
-13:45:51.967958 IP 110.242.68.66.http > 192.168.111.111.11111: Flags [F.], seq 387, ack 126, win 772, length 0
-13:45:51.968018 IP 192.168.111.111.11111 > 110.242.68.66.http: Flags [.], ack 388, win 501, length 0
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/tcpdump.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+13:45:51.894506 IP 192.0.2.10.30001 > 192.0.2.20.80: Flags [S], seq 100, win 64240, length 0
+13:45:51.895010 IP 192.0.2.20.80 > 192.0.2.10.30001: Flags [.], ack 1, win 8192, length 0
+13:45:51.900007 IP 192.0.2.10.30001 > 192.0.2.20.80: Flags [F.], seq 3, ack 7, win 4100, length 0
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。单独的 ACK 行被过滤。
+
 ```json
-{
-    "__tag__:__path__": "/logs/dump.log",
-    "content": "13:45:51.894506 IP 192.168.111.111.11111 > 110.242.68.66.http: Flags [S], seq 3449331597, win 64240, options [mss 1460,sackOK,TS val 2834610279 ecr 0,nop,wscale 7], length 0",
-    "__time__": "1688795555"
-}
-
-{
-    "__tag__:__path__": "/logs/dump.log",
-    "content": "13:45:51.909884 IP 110.242.68.66.http > 192.168.111.111.11111: Flags [S.], seq 2926209326, ack 3449331598, win 8192, options [mss 1452,sackOK,nop,nop,nop,nop,nop,nop,nop,nop,nop,nop,nop,wscale 5], length 0",
-    "__time__": "1688795555"
-}
-
-{
-    "__tag__:__path__": "/logs/dump.log",
-    "content": "13:45:51.967958 IP 110.242.68.66.http > 192.168.111.111.11111: Flags [F.], seq 387, ack 126, win 772, length 0",
-    "__time__": "1688795555"
-}
+[
+  {
+    "flags": "S",
+    "endpoints": "192.0.2.10.30001 > 192.0.2.20.80"
+  },
+  {
+    "flags": "F.",
+    "endpoints": "192.0.2.10.30001 > 192.0.2.20.80"
+  }
+]
 ```
-
-只采集了带有S或F标记的数据报文。
 
 ## 采集配置
 
@@ -61,12 +43,16 @@ src > dst: Flags [tcpflags], seq data-seqno, ack ackno, win window, urg urgent, 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /logs/dump.log
+    FilePaths:
+      - ./samples/tcpdump.log
 processors:
   - Type: processor_filter_regex
     Include:
-      content: .+ Flags \[[SF]\.?\].+
+      content: ' Flags \[[^\]]*[SF][^\]]*\]'
+  - Type: processor_regex
+    SourceKey: content
+    Regex: '^\S+ IP6? (.+ > .+): Flags \[([^\]]+)\], .*$'
+    Keys: [endpoints, flags]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true

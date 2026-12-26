@@ -1,9 +1,8 @@
-# Syslog数据
+# Syslog 数据
 
 ## 简介
 
-`service_syslog` 插件在指定 **地址与端口** 上监听；LoongCollector 根据采集配置拉起该插件后，即可接收经 rsyslog 转发的系统日志、Nginx 转发的访问/错误日志，以及 syslog 客户端上报的日志。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/syslog/syslog.go)
-
+`service_syslog` 在指定地址监听，接收 rsyslog、Nginx 或 Syslog 客户端转发的日志。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/syslog/syslog.go)
 
 ## 事件能力
 
@@ -25,21 +24,23 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type | string，无默认值（必填） | 插件类型，固定为`service_syslog`。 |
-| Address | string，`tcp://127.0.0.1:9999` | 指定本插件在 LoongCollector 进程内监听的 **协议、地址与端口**，格式为 `[tcp/udp]://[ip]:[port]`。**此处**与 rsyslog 等上游的转发目标必须一致。若运行 LoongCollector 的节点有多个可达 IP，可将地址设为 `0.0.0.0`，表示在所有网卡上监听。 |
-| MaxConnections | Integer，`100` | 最大链接数，仅使用于TCP。|
-| TimeoutSeconds | Integer，`0` | 在关闭远程连接之前的不活动秒数。|
-| MaxMessageSize | Integer，`64 * 1024` | 通过传输协议接收的信息的最大字节数。|
-| KeepAliveSeconds | Integer，`300` | 保持连接存活的秒数，仅使用于TCP。|
-| ParseProtocol | string，`""` | 指定解析日志所使用的协议，默认为空，表示不解析。其中：`rfc3164`：指定使用RFC3164协议解析日志。`rfc5424`：指定使用RFC5424协议解析日志。`auto`：指定插件根据日志内容自动选择合适的解析协议。 |
-| IgnoreParseFailure | bool，`true` | 指定解析失败后的操作，不配置表示放弃解析，直接填充所返回的content字段。配置为`false` ，表示解析失败时丢弃日志。 |
-| AddHostname | bool，`false` | 当从/dev/log监听unixgram时，log中不包括hostname字段，所以使用rfc3164会导致解析错误，这时将AddHostname设置为`true`，就会给解析器当前主机的hostname，然后解析器就可以解析tag、program、content字段了。 |
-| AutoConfigRsyslog | bool，`false` | 是否自动配置 rsyslog 转发。开启后，LoongCollector 会自动在 `/etc/rsyslog.d/` 下生成转发配置并重启 rsyslogd。仅支持 TCP 和 UDP 协议，需要 root 权限。 |
-| RsyslogFilters | string 数组，不配置则默认转发所有日志（`*.*`） | 通过 rsyslog 过滤规则选择采集哪些日志。每个条目为 rsyslog 标准的 `facility.severity` 格式（如 "auth.warning"、"kern.err"）。仅在 AutoConfigRsyslog 为 true 时生效。 |
+| Type | string，无默认值（必填） | 插件类型，固定为 `service_syslog`。 |
+| Address | string，`tcp://127.0.0.1:0` | 监听地址。默认端口 0 表示动态分配，请为固定的转发目标显式配置端口。支持 TCP、UDP（包括 `tcp4`、`tcp6`、`udp4`、`udp6`）及 `unixgram:///绝对路径`。TCP 或 UDP 只填写主机时使用 6514 端口，不会自动启用 TLS。 |
+| MaxConnections | int，100 | 最大并发连接数，仅适用于 TCP。非正数不限制并发连接数。 |
+| TimeoutSeconds | int，0 | 读取超时时间，单位为秒。`0` 表示不设置读取截止时间。TCP 超时关闭连接，UDP 和 `unixgram` 超时告警后重试。 |
+| MaxMessageSize | int，65536 | 接收缓冲区的字节数上限。请设为正数，超过 524288（512 KiB）时按上限处理。TCP 按换行符分帧，请为行尾留出空间。行过长会停止扫描并关闭连接。UDP 和 `unixgram` 的超长报文可能被截断。 |
+| KeepAliveSeconds | int，300 | TCP 保活周期，单位为秒。`0` 关闭保活，负数不修改原设置。 |
+| ParseProtocol | string，空 | 留空时保留原文。可指定 `rfc3164`、`rfc5424` 或自动识别格式的 `auto`。 |
+| IgnoreParseFailure | bool，`true` | 解析失败时是否保留原文。设为 `false` 时丢弃解析失败的消息，并且必须指定 `ParseProtocol`。 |
+| AddHostname | bool，`false` | 解析缺少主机名的 RFC 3164 消息时，可用本机名补齐。 |
+| AutoConfigRsyslog | bool，`false` | 自动管理 rsyslog 转发规则，仅支持 TCP 和 UDP，需要 root 权限。请先了解下文所列的重启影响。 |
+| RsyslogFilters | string 数组，`["*.*"]` | 自动转发时使用的 rsyslog 选择器，默认转发所有日志。每个元素必须写在一行内。 |
+
+使用 `unixgram` 时，请在实例独占的私有目录中选用未占用的新路径。即使绑定失败，插件停止时也可能删除该路径。不要使用 `/dev/log`、其他服务的套接字路径或已有的普通文件路径。
 
 ## 样例
 
-本样例采用了udp协议监听9009端口。
+在本机 UDP 端口 9009 接收 Syslog 消息。示例保留原始消息，无需修改系统的 rsyslog 配置。
 
 * 采集配置
 
@@ -47,43 +48,43 @@
 enable: true
 inputs:
   - Type: service_syslog
-    Address: udp://0.0.0.0:9009
+    Address: udp://127.0.0.1:9009
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
-* 输出
+加载后，在 Bash 中发送测试消息。
+
+```bash
+printf '%s' '<78>Dec 23 15:35:01 demo CRON[3364]: job finished' > /dev/udp/127.0.0.1/9009
+```
+
+* 输出中的主要字段
 
 ```json
 {
-    "_program_":"",
-    "_facility_":"-1",
-    "_hostname_":"iZb***4prZ",
-    "_content_":"<78>Dec 23 15:35:01 iZb***4prZ CRON[3364]: (root) CMD (command -v ***)",
-    "_ip_":"172.**.**.5",
-    "_priority_":"-1",
-    "_severity_":"-1",
-    "_unixtimestamp_":"1640244901606136313",
-    "_client_ip_":"120.**.2**.90",
-    "__time__":"1640244901"
+  "_content_": "<78>Dec 23 15:35:01 demo CRON[3364]: job finished",
+  "_client_ip_": "127.0.0.1"
 }
 ```
 
 * 采集字段含义
 
-|字段|说明|
-|----|----|
-|`_program_`|协议中的tag字段。|
-| `_hostname_` | 主机名, 如果日志中末提供则获取当前主机名。 |
-| `_program_` | 协议中的tag字段。 |
-| `_priority_` | 协议中的priority字段。 |
-| `_facility_` | 协议中的facility字段。 |
-| `_severity_` | 协议中的severity字段。 |
-| `_unixtimestamp_` | 日志对应的时间戳。 |
-| `_content_` | 日志内容, 如果解析失败的话, 此字段包含末解析日志的所有内容。 |
-| `_ip_` | 当前主机的IP地址。 |
-|`_client_ip_`|传输日志的客户端ip地址。|
+| 字段 | 说明 |
+| --- | --- |
+| `_hostname_` | 消息中的主机名，缺失时取采集器所在主机名。 |
+| `_program_` | 发送消息的程序名。 |
+| `_priority_` | 消息的优先级编码。 |
+| `_facility_` | 产生日志的设施代码。 |
+| `_severity_` | 严重程度编码。 |
+| `_unixtimestamp_` | 事件的 Unix 时间戳，单位为纳秒。 |
+| `_content_` | 消息正文。未启用解析或保留解析失败的消息时为原文。 |
+| `_ip_` | 采集器所在主机的 IP 地址。 |
+| `_client_ip_` | 发送端 IP 地址。 |
+| `_structured_data_` | 报文包含结构化数据时输出的 JSON 字符串。 |
+| `_message_id_` | 报文中存在的消息标识。 |
+| `_process_id_` | 报文中存在的进程标识。 |
 
 ## 自动配置 rsyslog 转发
 
@@ -91,11 +92,13 @@ flushers:
 
 > **注意**：文件名中的 `{configName}` 会经过清洗——所有非 `[a-zA-Z0-9_-]` 的字符（如空格、`/`、`.`、`:`、中文等）都会被替换为 `_`。例如采集配置名为 `my config.a` 时，实际生成的文件为 `10-loongcollector-my_config_a.conf`。请按清洗后的名称查找文件；此外，若两个配置名清洗后相同，会指向同一个文件，需注意避免相互覆盖。
 
-> **副作用与清理**：由于 rsyslog v8+ 的 `reload`/`SIGHUP` 不会重载配置，应用或撤销转发配置只能通过 **重启 rsyslogd**（`systemctl restart rsyslog` 或 `service rsyslog restart`）实现。这是 **宿主机全局操作**，会短暂影响该主机上所有基于 rsyslog 的日志链路，因此仅在确有必要时触发。当采集配置被 **永久删除** 时，LoongCollector 会自动删除对应的转发配置文件并重启 rsyslogd，以避免残留的转发规则持续向已停止的端口投递并堆积磁盘队列。
+> **副作用与清理**：插件通过 **重启 rsyslogd**（`systemctl restart rsyslog` 或 `service rsyslog restart`）应用或撤销转发规则。这是 **宿主机全局操作**，会短暂影响该主机上所有基于 rsyslog 的日志链路，因此仅在确有必要时触发。当开启自动配置的采集配置被**永久删除**时，LoongCollector 会尝试删除对应的转发配置文件并在成功删除后重启 rsyslogd，以避免残留的转发规则持续向已停止的端口投递并堆积磁盘队列。
 >
-> **重启判定原则**：生成的转发配置内容仅由 `Address` 解析出的 **目标地址 / 端口 / 网络协议（tcp、udp）** 以及 **`RsyslogFilters`** 决定。仅当这些字段变化、导致转发配置**内容真正改变**时才重启 rsyslogd；接收端参数（如 `MaxConnections`、`TimeoutSeconds`、`KeepAliveSeconds`、`ParseProtocol` 等）与转发规则无关，改动它们不会触发重启。判定通过“重写前先与磁盘上现有文件逐字节比对”实现，因此纯重载（reload）本身不会重启。
+> **重启判定原则**：生成的转发配置内容仅由 `Address` 解析出的 **目标地址 / 端口 / 网络协议（tcp、udp）** 以及 **`RsyslogFilters`** 决定。仅在生成的内容与磁盘上的文件不一致且校验通过后才尝试重启 rsyslogd；接收端参数（如 `MaxConnections`、`TimeoutSeconds`、`KeepAliveSeconds`、`ParseProtocol` 等）与转发规则无关，改动它们不会触发重启。判定通过“重写前先与磁盘上现有文件逐字节比对”实现，因此纯重载（reload）本身不会重启。
 >
-> **各场景重启行为**：
+> **校验与停用**。写入变化后，插件会先执行 `rsyslogd -N1` 校验配置。校验失败时会尝试回滚并跳过重启。仅将 `AutoConfigRsyslog` 从 `true` 改为 `false` 的热更新不会触发永久删除回调，原转发文件可能仍在生效。停用自动转发时，请在开关仍开启时永久删除该采集配置，确认对应规则已移除、服务正常后再加载关闭此开关的新配置。若校验、回滚或重启失败，请先检查告警和磁盘上的实际配置。
+>
+> **各场景重启行为**（假设权限、校验和服务管理正常）
 >
 > | 场景 | 是否影响转发配置 | rsyslogd 重启次数 | 说明 |
 > |------|:---:|:---:|------|
@@ -107,7 +110,7 @@ flushers:
 > | 修改 **网络协议**（`Address` scheme，如 tcp → udp） | 是 | 1 | omfwd 的 `Protocol` 变化，重写并重启（注意与 `ParseProtocol` 区分） |
 > | 修改目标 **地址 / 主机** 或 `RsyslogFilters` | 是 | 1 | omfwd 的 `target` / 过滤选择器变化，重写并重启 |
 > | **永久删除** 采集配置 | 是（移除） | 1 | 删除对应转发配置文件并重启，避免残留转发规则持续向已停端口投递、堆积磁盘队列 |
-> | LoongCollector 进程退出 / 升级重启 | — | 0 | 保留转发配置，日志继续在 rsyslog 磁盘队列中缓冲，待 agent 恢复后送达 |
+> | LoongCollector 进程退出 / 升级重启 | — | 0 | 保留转发配置，TCP 转发可使用有限容量的队列缓冲。UDP 缺少送达确认，停机期间可能丢失数据 |
 >
 > 每次真正的重启在日志中都表现为一对配对记录，便于核对重启次数：
 >
@@ -125,7 +128,7 @@ flushers:
 
 **前提条件**：
 - 需要 root 权限运行 LoongCollector
-- 仅支持 TCP 和 UDP 协议（不支持 unixgram）
+- 仅支持 TCP 和 UDP。请显式设置固定的非零端口。转发规则按 `Address` 中的端口生成，若使用 `:0`，规则中的端口仍为 0，无法转发到实际监听端口。
 - 目标机器需安装 rsyslogd v8 及以上版本
 
 * 采集配置
@@ -144,4 +147,4 @@ flushers:
     OnlyStdout: true
 ```
 
-上述配置将自动在 `/etc/rsyslog.d/` 下生成仅转发 `auth.warning` 和 `kern.err` 级别日志的配置，并重启 rsyslogd 使其生效。若不配置 `RsyslogFilters`，则默认转发所有日志（`*.*`）。
+按照 [rsyslog 选择器语义](https://docs.rsyslog.com/doc/configuration/filters.html)，`auth.warning` 匹配 `auth` 中 warning 及更严重的消息，`kern.err` 匹配 `kern` 中 err 及更严重的消息。省略 `RsyslogFilters` 时默认转发所有日志（`*.*`）。配置生效后，请核对生成的文件和服务状态。

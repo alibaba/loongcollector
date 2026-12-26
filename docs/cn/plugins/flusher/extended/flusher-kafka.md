@@ -2,14 +2,8 @@
 
 ## 简介
 
-`flusher_kafka` 扩展插件用于将采集到的数据发送到 Kafka。
+旧版 Go 插件 `flusher_kafka` 已移除。新配置请使用 [`flusher_kafka_v2`](flusher-kafka-v2.md)，纯原生流水线还可以使用 [`flusher_kafka_native`](../native/flusher-kafka.md)。
 
 ## 版本
 
-[Deprecated](../../stability-level.md)，插件代码已移除，请使用 [`flusher_kafka_v2`](flusher-kafka-v2.md)。
-
-> 按 [插件版本管理](../../stability-level.md) 约定，被标注为 Deprecated 的插件将在后续版本中移除。
-> `flusher_kafka` 长期仅支持 v1 接口且不支持 Metric/Span，已由功能更完整的
-> `flusher_kafka_v2` 取代，故本版本起移除其实现代码。
-> 存量配置请将 `Type: flusher_kafka` 迁移到 `Type: flusher_kafka_v2`，参数说明见
-> [`flusher_kafka_v2` 文档](flusher-kafka-v2.md)。
+[已移除](../../stability-level.md)。迁移时先按目标插件的示例重新配置 Broker、Topic、序列化格式、分区策略和认证参数。在测试 Topic 中检查消息内容、消息键和分区分布，再切换生产配置。仅替换 `Type` 可能使原参数失效。

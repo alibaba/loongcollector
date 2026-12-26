@@ -1,9 +1,8 @@
-# Mock数据-Service
+# 模拟日志（调试）
 
 ## 简介
 
-`service_mock` 插件是用于模拟采集Service类型输入数据的插件，可以通过调整参数获取不同的模拟输入。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/mockd/input_mockd.go)
-
+`service_mock` 按指定速率生成测试日志，用于验证处理和输出配置。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/mockd/input_mockd.go)
 
 ## 事件能力
 
@@ -25,13 +24,14 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type | string，无默认值（必填） | 插件类型，固定为`service_mock` |
-| Tags | Map，其中tagKey和tagValue为String类型，`{}` | 可以按需求给mock数据添加tag。 |
-| Fields | Map，其中fieldKey和fieldValue为String类型，`{}` | 可以按需求给mock数据添加字段。 |
-| File | string，`""` | 指定一个文件并读取，在Fields中添加一个key为content、值为文件内容的字段。 |
-| Index | long，`0` | 生成的mock数据的开始编号（从下一个编号开始）。 |
-| LogsPerSecond | Integer，`0` | 每秒生产的日志数量。 |
-| MaxLogCount | Integer，`0` | 最大生产的日志总数，若为0则没有上限。 |
+| Type | string，无默认值（必填） | 插件类型，固定为 `service_mock` |
+| Tags | map[string]string，`{}` | 日志事件标签，可在标准输出的 `tags` 对象中查看。 |
+| Fields | map[string]string，`{}` | 每条日志包含的固定字段。请给数字和布尔值加引号。 |
+| File | string，`""` | 初始化时读取整个文件。读到非空内容时用它设置或覆盖 `Fields.content`，文件为空或未读到内容时保留原字段。 |
+| Index | int64，`0` | 每条日志的 `Index` 字段从初始值加 1 开始，按十进制字符串输出。 |
+| LogsPerSecond | int，`0` | 每秒生成一批日志，批大小为此值。默认值 `0` 不产生任何日志，请设置正整数。 |
+| MaxLogCount | int，`0` | 每批结束时检查累计数量。0 表示不限量。若上限不是批大小的整数倍，最后一批可能使总数超过上限。 |
+| Block | bool，`false` | 测试用阻塞开关。设置为 `true` 会阻塞生成循环，并可能影响正常停止。 |
 
 ## 样例
 
@@ -48,40 +48,23 @@ inputs:
     Fields:
       field1: field1
       field2: field2
-    LogsPerSecond: 2
-    MaxLogCOunt: 3
+    LogsPerSecond: 1
+    MaxLogCount: 3
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
 * 输出
 
+共生成 3 条日志，`Index` 依次为 `"101"`、`"102"` 和 `"103"`。第一条的主要字段如下。
+
 ```json
 {
-    "tag1": "tag1",
-    "tag2": "tag2",
+    "eventType": "log",
+    "tags": {"tag1": "tag1", "tag2": "tag2"},
     "field1": "field1",
     "field2": "field2",
-    "Index": "101",
-    "__time__": "1658814793"
-}
-
-{
-    "tag1": "tag1",
-    "tag2": "tag2",
-    "field1": "field1",
-    "field2": "field2",
-    "Index": "102",
-    "__time__": "1658814793"
-}
-
-{
-    "tag1": "tag1",
-    "tag2": "tag2",
-    "field1": "field1",
-    "field2": "field2",
-    "Index": "103",
-    "__time__": "1658814794"
+    "Index": "101"
 }
 ```

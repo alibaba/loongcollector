@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_filter_regex` 插件可以实现对日志的过滤。**一条数据**只有完全匹配 Include 中的正则表达式，且不匹配 Exclude 中的正则表达式时才会被采集，否则直接丢弃。
+`processor_filter_regex` 按字段值筛选日志。每条日志必须满足所有 `Include` 条件且不满足任何 `Exclude` 条件。正则表达式可以匹配子串。要匹配整个值，请同时使用 `^` 和 `$`。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件按字段值正则过滤（输入 Log 输出 Log），不匹配的 Log 被丢弃，Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件按字段值正则过滤，不匹配的 Log 被丢弃，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -24,21 +24,23 @@
 
 ## 配置参数
 
-| 参数                     | 类型，默认值 | 说明                                                |
+| 参数 | 类型，默认值 | 说明 |
 | ---------------------- | ------- | ------------------------------------------------- |
-| Include                | Map，`{}` |  Key为日志字段，Value为该字段值匹配的正则表达式。Key之间为与关系。如果日志中所有字段的值符合对应的正则表达式，则采集该日志。|
-| Exclude                | Map，`{}` | Key为日志字段，Value为该字段值匹配的正则表达式。Key之间为或关系。如果日志中任意一个字段的值符合对应的正则表达式，则不采集该日志。 |
+| Include | map[string]string，`{}` | 字段名到正则表达式的映射。只有所有指定字段都存在且各自的值都匹配时才保留日志。 |
+| Exclude | map[string]string，`{}` | 字段名到正则表达式的映射。任一指定字段的值匹配时即丢弃日志。 |
 
 ## 样例
 
-采集`/home/test-log/`路径下的`proccessor-filter-regex.log`文件，并按照`Json`格式进行日志解析, 然后对部分日志进行过滤。
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
+将 `/home/test-log/processor-filter-regex.log` 解析为 JSON。只保留 `ip` 以 `10.` 开头且 `method` 等于 `POST` 的日志，并排除 `browser` 以 `aliyun` 开头的日志。
 
 * 输入
 
 ```bash
-echo '{"ip": "10.**.**.**", "method": "POST", "brower": "aliyun-sdk-java"}' >> /home/test-log/proccessor-filter-regex.log
-echo '{"ip": "10.**.**.**", "method": "POST", "brower": "chrome"}' >> /home/test-log/proccessor-filter-regex.log
-echo '{"ip": "192.168.**.**", "method": "POST", "brower": "aliyun-sls-loongcollector"}' >> /home/test-log/proccessor-filter-regex.log
+echo '{"ip": "10.**.**.**", "method": "POST", "browser": "aliyun-sdk-java"}' >> /home/test-log/processor-filter-regex.log
+echo '{"ip": "10.**.**.**", "method": "POST", "browser": "chrome"}' >> /home/test-log/processor-filter-regex.log
+echo '{"ip": "192.168.**.**", "method": "POST", "browser": "aliyun-sls-loongcollector"}' >> /home/test-log/processor-filter-regex.log
 ```
 
 * 采集配置
@@ -47,8 +49,8 @@ echo '{"ip": "192.168.**.**", "method": "POST", "brower": "aliyun-sls-loongcolle
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/processor-filter-regex.log
 processors:
   - Type: processor_json
     SourceKey: content
@@ -57,10 +59,10 @@ processors:
     ExpandConnector: ""
   - Type: processor_filter_regex
     Include:
-      ip: "10\\..*"
-      method: POST
+      ip: '^10\.'
+      method: '^POST$'
     Exclude:
-      brower: "aliyun.*"
+      browser: '^aliyun'
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
@@ -70,9 +72,7 @@ flushers:
 
 ```json
 {
-  "__tag__:__path__": "/home/test-log/proccessor-filter-regex.log",
-  "__time__": "1658837955",
-  "brower": "chrome",
+  "browser": "chrome",
   "ip": "10.**.**.**",
   "method": "POST"
 }

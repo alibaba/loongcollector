@@ -1,4 +1,6 @@
-# Python loguru.logger日志
+# Python Loguru 日志
+
+[English version](python-loguru-logger.en.md)
 
 ## 提供者
 
@@ -6,73 +8,49 @@
 
 ## 描述
 
-在许多python应用程序当中，开发者使用`loguru.logger`记录日志。比如，某Flask Web应用被Supervisor所部署，Supervisor配置文件如下：
+本例按时间前缀合并 Python 异常堆栈，并提取时间、级别、模块、函数、行号和消息。使用 Supervisor 时，先确认 `stdout_logfile` 或 `stderr_logfile` 的实际位置。如果进程直接写文件，请避免同时采集重定向输出。
 
-```text
-[program:flask_gunicorn]
-directory=/workspace/indicator_assess_system/
-environment=FLASK_CONFIG='development',PYTHONUNBUFFERED=1
-command=python3 ./run_flask.py
-user=root
-autorestart=true
-startsecs=3
-startretires=3
-redirect_stderr=true
-stopsignal=HUP
-killasgroup=true
-stopasgroup=true
-stdout_logfile_maxbytes=100MB
-stdout_logfile_backups = 20
-stdout_logfile=/var/log/supervisor/flask_gunicorn.log
+以下 Python 代码展示对应的日志格式。请在独立的测试环境中安装 `loguru`，预先创建 `samples/`。如果直接运行这段代码，请在测试目录执行并让采集器读取该目录下的文件。也可以跳过这一步，直接使用下方固定样本。
+
+```python
+from loguru import logger
+
+logger.remove()
+logger.add(
+    "samples/loguru.log",
+    format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
+    encoding="utf-8",
+    diagnose=False,
+)
+try:
+    raise ValueError("missing id")
+except ValueError:
+    logger.exception("invalid request")
 ```
-
-该配置文件将应用的标准输出重定向至`/var/log/supervisor/flask_gunicorn.log`当中，在应用当中使用`loguru.logger`产生的日志（如`loguru.logger.info`、`loguru.logger.error`等）也将输出至`flask_gunicorn.log`文件当中。
 
 ## 日志输入样例
 
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/loguru.log` 追加以下 UTF-8 文本，最后一行也要带换行符。末条多行记录可能需要等待刷新。
+
 ```text
-2023-07-05 14:39:22.086 | ERROR    | flask_app.api:decorator:16 - the JSON object must be str, bytes or bytearray, not NoneType
-2023-07-06 16:47:54.605 | INFO     | flask_app.service.influxdb_service:query_by_func:120 - QUERY SQL: 
-            SELECT SUM("score") AS "score" FROM test_data 
-            WHERE
-                time>=$st AND time<=$ed
-            GROUP BY
-                *
-            fill(previous)
-2023-07-06 15:57:24.599 | ERROR    | flask_app.api:decorator:16 - (pymysql.err.OperationalError) (1049, "Unknown database 'indicator_assess'")
-(Background on this error at: https://sqlalche.me/e/14/e3q8)
-2023-07-07 11:32:31.863 | WARNING  | flask_app.api.inter_variable:fill_data_process:575 - point: N3DCS.CNDPINC "yc('N3DCS.3CNDP1')" exec error! e: name 'yc' is not defined
+2023-07-05 14:39:22.086 | ERROR    | app.api:handle:16 - invalid request
+Traceback (most recent call last):
+  File "app.py", line 15, in handle
+ValueError: missing id
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。运行代码生成的时间、模块名、行号和堆栈以实际运行结果为准。
+
 ```json
 {
- "time": "2023-07-05 14:39:22.086",
- "level": "ERROR",
- "msg": "flask_app.api:decorator:16 - the JSON object must be str, bytes or bytearray, not NoneType",
- "__time__": "1688783301"
-}
-
-{
- "time": "2023-07-06 16:47:54.605",
- "level": "INFO",
- "msg": "flask_app.service.influxdb_service:query_by_func:120 - QUERY SQL: \n            SELECT SUM(\"score\") AS \"score\" FROM test_data \n            WHERE\n                time>=$st AND time<=$ed\n            GROUP BY\n                *\n            fill(previous)",
- "__time__": "1688783301"
-} 
-
-{
- "time": "2023-07-06 15:57:24.599",
- "level": "ERROR",
- "msg": "flask_app.api:decorator:16 - (pymysql.err.OperationalError) (1049, \"Unknown database 'indicator_assess'\")\n(Background on this error at: https://sqlalche.me/e/14/e3q8)",
- "__time__": "1688783301"
-} 
-
-{
- "time": "2023-07-07 11:32:31.863",
- "level": "WARNING",
- "msg": "flask_app.api.inter_variable:fill_data_process:575 - point: N3DCS.CNDPINC \"yc('N3DCS.3CNDP1')\" exec error! e: name 'yc' is not defined",
- "__time__": "1688783301"
+  "time": "2023-07-05 14:39:22.086",
+  "severity": "ERROR",
+  "module": "app.api",
+  "function": "handle",
+  "line": "16",
+  "message": "invalid request\nTraceback (most recent call last):\n  File \"app.py\", line 15, in handle\nValueError: missing id"
 }
 ```
 
@@ -82,19 +60,17 @@ stdout_logfile=/var/log/supervisor/flask_gunicorn.log
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - ./test-log/reg.log
+    FilePaths:
+      - ./samples/loguru.log
+    Multiline:
+      StartPattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \| .*'
+    FlushTimeoutSecs: 5
 processors:
-  - Type: processor_split_log_regex
-    SplitKey: content
-    SplitRegex: '\d+-\d+-\d+.*'
   - Type: processor_regex
     SourceKey: content
-    Regex: '(\d+-\d+-\d+\s\d+:\d+:\d+\.\d+)\s+\|\s+(\S+)\s+\|\s+(.*)'
-    Keys: ["time", "level", "msg"]
+    Regex: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \| (\S+)\s+\| ([^:\n]+):([^:\n]+):(\d+) - ([\s\S]*)$'
+    Keys: [time, severity, module, function, line, message]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
 ```
-
-备注：在iLogtail项目顶层目录下新建了`test-log`文件夹，并在其中创建了`reg.log`日志文件，该日志文件当中的内容即为输入样例的内容。

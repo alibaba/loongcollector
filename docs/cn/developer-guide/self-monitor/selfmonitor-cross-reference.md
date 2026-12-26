@@ -1,20 +1,23 @@
 # 自监控指标/告警字段对照表
 
-本文档提供 LoongCollector 自监控体系中所有指标（Metric）、标签（Label）、告警（Alarm）字段的完整对照表，覆盖 C++ 和 Go 两端的常量定义。
+本表对照 [C++ 指标常量](https://github.com/alibaba/loongcollector/tree/main/core/monitor/metric_constants)、[类别定义](https://github.com/alibaba/loongcollector/blob/main/core/monitor/metric_models/MetricRecord.cpp)、[告警枚举](https://github.com/alibaba/loongcollector/blob/main/core/monitor/AlarmManager.h)和 [Go 自监控常量](https://github.com/alibaba/loongcollector/tree/main/pkg/selfmonitor)。表中的名称区分大小写。具体版本和插件是否产生某个字段，取决于运行环境、启用的插件和采集规则。
 
-> **维护要求**：本表与代码中的常量定义构成契约关系，任何字段变更必须同步更新本文档和对应的契约单测。
+> 修改常量时，请同步核对字段值、对照表、协议转换和相关单元测试。采集示例见[如何收集自监控指标](metrics/how-to-collect-internal-metrics.md)。
 
 ---
 
 ## 1. 指标类别（Category）
 
-| 类别名 | `__name__` 值 | 含义 | C++ 来源 | Go 来源 |
-|--------|--------------|------|----------|---------|
-| agent | `agent` | 进程级指标，反映 Agent 全局状态（CPU、内存、fd 等） | `AgentMetrics.cpp` | `metrics_constants_agent.go` |
-| pipeline | `pipeline` | 采集配置级指标，反映单条 Pipeline 的数据吞吐 | `PipelineMetrics.cpp` | — |
-| plugin | `plugin` | 插件级指标，反映单个 Input/Processor/Flusher 插件的运行状况 | `PluginMetrics.cpp` | `metrics_constants_plugin.go` |
-| component | `component` | 组件级指标，反映 Pipeline 内部组件（Queue、Batcher 等）的运行状况 | `ComponentMetrics.cpp` | — |
-| runner | `runner` | Runner 级指标，反映各 Runner（文件采集、发送、eBPF 等）的运行状况 | `RunnerMetrics.cpp` | `metrics_constants_runner.go` |
+| C++ 类别常量 | `__name__` 值 | 含义 | C++ 指标定义 | Go 指标定义 |
+| --- | --- | --- | --- | --- |
+| `METRIC_CATEGORY_AGENT` | `agent` | 进程状态，包括 CPU、内存和文件描述符 | `AgentMetrics.cpp` | `metrics_constants_agent.go` |
+| `METRIC_CATEGORY_PIPELINE` | `pipeline` | 单条流水线的吞吐和处理状态 | `PipelineMetrics.cpp` | `metrics_constants_pipeline.go` |
+| `METRIC_CATEGORY_PLUGIN` | `plugin` | 单个插件实例的运行情况 | `PluginMetrics.cpp` | `metrics_constants_plugin.go` |
+| `METRIC_CATEGORY_PLUGIN_SOURCE` | `plugin_source` | 单个数据源的大小和读取位置等 | `PluginMetrics.cpp` | `metrics_constants_plugin.go` |
+| `METRIC_CATEGORY_COMPONENT` | `component` | 队列、批处理器等内部组件的状态 | `ComponentMetrics.cpp` | — |
+| `METRIC_CATEGORY_RUNNER` | `runner` | 文件采集、发送等运行模块的状态 | `RunnerMetrics.cpp` | `metrics_constants_runner.go` |
+
+`METRIC_CATEGORY_UNKNOWN` 的字符串值为 `unknown`，用于表示未识别的类别。`input_internal_metrics` 为上表六种类别提供采集规则。
 
 ---
 
@@ -53,15 +56,15 @@
 |----------|---------|----------|------|
 | `METRIC_LABEL_KEY_PLUGIN_TYPE` | `MetricLabelKeyPluginType` | `plugin_type` | 插件类型名称（如 `input_file`） |
 | `METRIC_LABEL_KEY_PLUGIN_ID` | `MetricLabelKeyPluginID` | `plugin_id` | 插件实例 ID |
-| — | `MetricLabelKeyMetricCategory` | `metric_category` | 指标分类标记（用于区分 plugin/runner） |
+| — | `MetricLabelKeyMetricCategory` | `metric_category` | 指标分类标记（例如 pipeline、plugin、plugin_source、runner） |
 
 ### 2.4 Plugin Source 标签（文件采集）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
-| `METRIC_LABEL_KEY_FILE_DEV` | — | `file_dev` | 采集文件所在设备号 |
-| `METRIC_LABEL_KEY_FILE_INODE` | — | `file_inode` | 采集文件的 inode 号 |
-| `METRIC_LABEL_KEY_FILE_NAME` | — | `file_name` | 采集文件名 |
+| `METRIC_LABEL_KEY_FILE_DEV` | `MetricLabelKeyFileDev` | `file_dev` | 采集文件所在设备号 |
+| `METRIC_LABEL_KEY_FILE_INODE` | `MetricLabelKeyFileInode` | `file_inode` | 采集文件的 inode 号 |
+| `METRIC_LABEL_KEY_FILE_NAME` | `MetricLabelKeyFileName` | `file_name` | 采集文件名 |
 
 容器和 K8s 标签不另建 `METRIC_LABEL_KEY_*`。运行时 key 就是日志 tag 名，默认值为 `DEFAULT_LOG_TAG_*`（`_namespace_`、`_pod_name_`、`_pod_uid_`、`_container_name_`、`_container_ip_`、`_image_name_`），由 `FileTagOptions::GetFileTagKeyName` 决定。`ExternalK8sLabelTag` / `ExternalEnvTag` 映射出的 tag 同样直接使用日志 tag 名。
 
@@ -141,6 +144,8 @@
 
 | Go 常量 | 字符串值 | 含义 |
 |---------|----------|------|
+| `MetricLabelValueMetricCategoryPipeline` | `pipeline` | 指标属于采集配置类别 |
+| `MetricLabelValueMetricCategoryPluginSource` | `plugin_source` | 指标属于数据源类别 |
 | `MetricLabelValueMetricCategoryPlugin` | `plugin` | 指标属于插件类别 |
 | `MetricLabelValueMetricCategoryRunner` | `runner` | 指标属于 Runner 类别 |
 
@@ -205,8 +210,8 @@
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
 | `METRIC_AGENT_CPU` | — | `cpu` | Agent 进程 CPU 使用率 |
-| `METRIC_AGENT_MEMORY` | — | `memory_used_mb` | Agent 进程内存占用（MB） |
-| `METRIC_AGENT_MEMORY_GO` | `MetricAgentMemoryGo` | `go_memory_used_mb` | Go 插件层内存占用（MB） |
+| `METRIC_AGENT_MEMORY` | — | `memory_used_mb` | Agent 进程常驻内存（MiB） |
+| `METRIC_AGENT_MEMORY_GO` | `MetricAgentMemoryGo` | `go_memory_used_mb` | Go 堆对象占用的内存（MiB） |
 | `METRIC_AGENT_GO_ROUTINES_TOTAL` | `MetricAgentGoRoutinesTotal` | `go_routines_total` | Go 协程总数 |
 | `METRIC_AGENT_OPEN_FD_TOTAL` | — | `open_fd_total` | 已打开的文件描述符总数 |
 | `METRIC_AGENT_PIPELINE_CONFIG_TOTAL` | — | `pipeline_config_total` | 已加载的 Pipeline 配置总数 |
@@ -278,8 +283,8 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
 | `METRIC_PLUGIN_MONITOR_FILE_TOTAL` | — | `monitor_file_total` | 当前监控的文件总数 |
-| `METRIC_PLUGIN_SOURCE_READ_OFFSET_BYTES` | — | `read_offset_bytes` | 源文件当前读取偏移量（字节） |
-| `METRIC_PLUGIN_SOURCE_SIZE_BYTES` | — | `size_bytes` | 源文件大小（字节） |
+| `METRIC_PLUGIN_SOURCE_READ_OFFSET_BYTES` | `MetricPluginSourceReadOffsetBytes` | `read_offset_bytes` | 源文件当前读取偏移量（字节） |
+| `METRIC_PLUGIN_SOURCE_SIZE_BYTES` | `MetricPluginSourceSizeBytes` | `size_bytes` | 源文件大小（字节） |
 
 #### input_prometheus
 
@@ -291,7 +296,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | `METRIC_PLUGIN_PROM_SCRAPE_TIME_MS` | — | `prom_scrape_time_ms` | Prometheus 抓取总耗时（毫秒） |
 | `METRIC_PLUGIN_PROM_SCRAPE_DELAY_TOTAL` | — | `prom_scrape_delay_total` | Prometheus 抓取延迟总次数 |
 
-#### input_ebpf / input_network_observer
+#### eBPF 与网络观测
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
@@ -344,7 +349,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | `METRIC_PLUGIN_FLUSHER_SLS_SEQUENCE_ID_ERROR_TOTAL` | — | `sequence_id_error_total` | SLS Sequence ID 错误总数 |
 | `METRIC_PLUGIN_FLUSHER_SLS_REQUEST_EXPRIRED_ERROR_TOTAL` | — | `request_exprired_error_total` | SLS 请求过期错误总数 |
 
-#### input_canal (Go only)
+#### service_canal（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
@@ -357,7 +362,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | — | `MetricPluginBinlogFilename` | `binlog_filename` | 当前 Binlog 文件名 |
 | — | `MetricPluginBinlogGtid` | `binlog_gtid` | 当前 Binlog GTID |
 
-#### metric_container_info / service_docker_stdout_v2 (Go only)
+#### 容器元数据和标准输出（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
@@ -366,27 +371,27 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | — | `MetricPluginRemoveContainerTotal` | `remove_container_total` | 移除容器总数 |
 | — | `MetricPluginUpdateContainerTotal` | `update_container_total` | 更新容器总数 |
 
-#### service_mysql / service_rdb (Go only)
+#### 数据库查询（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
 | — | `MetricPluginCollectAvgCostTimeMs` | `collect_avg_cost_time_ms` | 平均采集耗时（毫秒） |
 | — | `MetricPluginCollectTotal` | `collect_total` | 采集总次数 |
 
-#### service_k8s_meta (Go only)
+#### Kubernetes 元数据采集（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
 | — | `MetricCollectEntityTotal` | `collect_entity_total` | 采集的实体总数 |
 | — | `MetricCollectLinkTotal` | `collect_link_total` | 采集的关联关系总数 |
 
-#### processor_anchor / processor_regex / processor_string_replace (Go only)
+#### processor_anchor / processor_regex / processor_string_replace（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
 | — | `PluginPairsPerLogTotal` | `pairs_per_log_total` | 每条日志提取的键值对总数 |
 
-#### host_monitor collector fail metrics
+#### 主机监控采集失败指标
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
@@ -500,7 +505,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | `METRIC_RUNNER_METADATA_REQUEST_REMOTE_TOTAL` | — | `request_metadata_server_total` | 请求元数据服务的总次数 |
 | `METRIC_RUNNER_METADATA_REQUEST_REMOTE_FAILED_TOTAL` | — | `request_metadata_server_failed_total` | 请求元数据服务失败的总次数 |
 
-#### K8s Meta (Go only)
+#### K8s Meta（Go）
 
 | C++ 常量 | Go 常量 | 字符串值 | 含义 |
 |----------|---------|----------|------|
@@ -630,7 +635,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 以下为 Go 端 `AlarmType` 常量的完整列表，定义于 `pkg/selfmonitor/alarm_type.go`。每个常量的字符串值即为其声明的常量值。
 
 <details>
-<summary>点击展开完整 Go 告警类型列表（230+ 项）</summary>
+<summary>展开 Go 告警类型列表</summary>
 
 | Go 常量 | 字符串值 | 含义 |
 |---------|----------|------|
@@ -736,7 +741,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | `InitCatchStdoutAlarm` | `INIT_CATCH_STDOUT_ALARM` | 初始化 Stdout 捕获异常 |
 | `InitCheckpointAlarm` | `INIT_CHECKPOINT_ALARM` | 初始化 Checkpoint 异常 |
 | `InitHTTPServerAlarm` | `INIT_HTTP_SERVER_ALARM` | 初始化 HTTP 服务异常 |
-| `InitServerArmar` | `INIT_SERVER_ARMAR` | 初始化 Server Armar 异常 |
+| `InitServerArmar` | `INIT_SERVER_ARMAR` | HTTP 服务运行结束时 `Serve` 返回错误（保留历史告警名） |
 | `InputCanalAlarm` | `INPUT_CANAL_ALARM` | Canal 输入插件异常 |
 | `InputCollectAlarm` | `INPUT_COLLECT_ALARM` | 输入插件采集异常 |
 | `InputKafkaAlarm` | `INPUT_KAFKA_ALARM` | Kafka 输入插件异常 |
@@ -834,6 +839,8 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 | `ServiceSyslogInitAlarm` | `SERVICE_SYSLOG_INIT_ALARM` | Syslog 服务初始化异常 |
 | `ServiceSyslogPacketAlarm` | `SERVICE_SYSLOG_PACKET_ALARM` | Syslog 数据包异常 |
 | `ServiceSyslogParseAlarm` | `SERVICE_SYSLOG_PARSE_ALARM` | Syslog 解析异常 |
+| `ServiceSyslogRsyslogConfigAlarm` | `SERVICE_SYSLOG_RSYSLOG_CONFIG_ALARM` | 配置 rsyslog 失败 |
+| `ServiceSyslogRsyslogRestartAlarm` | `SERVICE_SYSLOG_RSYSLOG_RESTART_ALARM` | 重启 rsyslog 失败 |
 | `ServiceSyslogStreamAlarm` | `SERVICE_SYSLOG_STREAM_ALARM` | Syslog 流异常 |
 | `ServiceTelegrafOverwriteConfigAlarm` | `SERVICE_TELEGRAF_OVERWRITE_CONFIG_ALARM` | Telegraf 配置覆写异常 |
 | `ServiceTelegrafRemoveConfigAlarm` | `SERVICE_TELEGRAF_REMOVE_CONFIG_ALARM` | Telegraf 配置移除异常 |
@@ -869,7 +876,7 @@ Processor 入口由接收 Input 数据的一侧计数。原生文件输入在分
 
 ### 5.4 C++/Go 共有的告警类型
 
-以下告警类型在 C++ 和 Go 两端都有定义（部分字符串值相同，部分不同）：
+下面列出两端含义相近的告警。筛选告警时请使用对应实现的实际字符串值。
 
 | C++ 枚举 | Go 常量 | C++ 字符串值 | Go 字符串值 | 含义 | 备注 |
 |----------|---------|-------------|------------|------|------|

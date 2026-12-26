@@ -1,4 +1,6 @@
-# Redis.monitor日志
+# Redis MONITOR 日志
+
+[English version](redis-monitor.en.md)
 
 ## 提供者
 
@@ -6,28 +8,40 @@
 
 ## 描述
 
-使用`redis-cli monitor`可以监控redis正在执行的命令，将输出重定向至文件中方便ilogtail采集：`nohup redis-cli monitor > ./redis.log &`
+本例处理已脱敏的 Redis `MONITOR` 输出，提取 Unix 秒值、数据库编号、客户端 IPv4 地址、端口和完整的命令文本。将全部命令参数作为一个字段保留，避免只取得最后一个参数。
+
+`MONITOR` 可能影响服务性能，输出中也可能含有敏感数据。请直接使用下方模拟输入。此规则不适用于 Unix 域套接字、IPv6 地址或脚本产生的其他客户端标识。
 
 ## 日志输入样例
 
-```log
-1688222331.238859 [11 192.168.72.1:60531] "ping"
-1688222336.739487 [11 192.168.72.1:60531] "lpush" "test_list" "New member"
-1688222336.750862 [11 192.168.72.1:60531] "type" "test_list"
-1688222336.773591 [11 192.168.72.1:60531] "ttl" "test_list"
-1688222336.779322 [11 192.168.72.1:60531] "lrange" "test_list" "0" "199"
-```
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/redis-monitor.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
 
-下面将其采集为五个字段，分别是timestamp，db，ip，port，command
+```text
+1688222331.238859 [11 192.0.2.10:60531] "PING"
+1688222332.151250 [11 192.0.2.10:60531] "SET" "sample" "hello world"
+```
 
 ## 日志输出样例
 
-```log
-2023-07-01 22:38:53 {"__tag__:__path__":"./redis.log","timestamp":"1688222331.238859","db":"11","ip":"192.168.72.1","port":"60531","command":" \"ping\"","__time__":"1688222331"}
-2023-07-01 22:38:59 {"__tag__:__path__":"./redis.log","timestamp":"1688222336.739487","db":"11","ip":"192.168.72.1","port":"60531","command":" \"lpush\" \"test_list\" \"New member\"","__time__":"1688222336"}
-2023-07-01 22:38:59 {"__tag__:__path__":"./redis.log","timestamp":"1688222336.750862","db":"11","ip":"192.168.72.1","port":"60531","command":" \"type\" \"test_list\"","__time__":"1688222336"}
-2023-07-01 22:38:59 {"__tag__:__path__":"./redis.log","timestamp":"1688222336.773591","db":"11","ip":"192.168.72.1","port":"60531","command":" \"ttl\" \"test_list\"","__time__":"1688222336"}
-2023-07-01 22:38:59 {"__tag__:__path__":"./redis.log","timestamp":"1688222336.779322","db":"11","ip":"192.168.72.1","port":"60531","command":" \"lrange\" \"test_list\" \"0\" \"199\"","__time__":"1688222336"}
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。两个对象分别对应两条事件。
+
+```json
+[
+  {
+    "epoch": "1688222331.238859",
+    "db": "11",
+    "ip": "192.0.2.10",
+    "port": "60531",
+    "command": "\"PING\""
+  },
+  {
+    "epoch": "1688222332.151250",
+    "db": "11",
+    "ip": "192.0.2.10",
+    "port": "60531",
+    "command": "\"SET\" \"sample\" \"hello world\""
+  }
+]
 ```
 
 ## 采集配置
@@ -36,19 +50,14 @@
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - ./redis.log
+    FilePaths:
+      - ./samples/redis-monitor.log
 processors:
   - Type: processor_regex
     SourceKey: content
-    Regex: ([\d+\.]+) \[(\d{1,2}) ([\d\.]+)\:(\d+)\]( \".+\")+
-    Keys:
-      - timestamp
-      - db
-      - ip
-      - port
-      - command
+    Regex: '^(\d+\.\d+) \[(\d+) ([0-9.]+):(\d+)\] (".*")$'
+    Keys: [epoch, db, ip, port, command]
 flushers:
-  - Type: flusher_stdout              # 标准输出流输出类型
+  - Type: flusher_stdout
     OnlyStdout: true
 ```

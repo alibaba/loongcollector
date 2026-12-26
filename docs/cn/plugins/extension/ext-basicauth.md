@@ -1,17 +1,16 @@
-# BasicAuth认证扩展
+# Basic Auth 认证扩展
 
 ## 简介
 
-`ext_basicauth` 扩展插件，实现了 [extensions.ClientAuthenticator](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/authenticator.go) 接口，可以在 http_flusher 插件中引用，提供向请求中添加 basic auth Header 的能力。
-
+`ext_basicauth` 实现了 [ClientAuthenticator](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/authenticator.go) 接口。将它配置为 [`flusher_http`](../flusher/extended/flusher-http.md) 的 `Authenticator` 后，插件会在 HTTP 请求的 `Authorization` 头中添加 Basic 凭证。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| — | — | 透传未知 | 透传未知 | 透传未知 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| 请求级 | 请求级 | 请求级 |
 
 ## 版本
 
@@ -23,21 +22,24 @@
 
 ## 配置参数
 
-| 参数       | 类型     | 是否必选 | 说明  |
+| 参数 | 类型 | 是否必选 | 说明 |
 |----------|--------|------|-----|
-| Username | string | 是    | 用户名 |
-| Password | string | 是    | 密码  |
+| Type | string | 是 | 固定为 `ext_basicauth`，使用命名实例时在类型后追加 `/名称`。 |
+| Username | string | 是 | 用户名 |
+| Password | string | 是 | 密码 |
+
+请直接填写目标服务的 HTTPS 地址，避免跨域或降级到 HTTP 的重定向。扩展会设置 `Authorization` 请求头，请勿在其他位置重复设置。初始化时不会检查用户名和密码是否为空。请通过接收端的认证结果和写入记录确认配置生效。
 
 ## 样例
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果以 `custom_single` 协议、`json`格式提交到 `http://localhost:8086/write`。
-且提交时，使用 basic auth 认证扩展。
+采集 `/home/test-log/` 下的 `*.log` 文件，将日志发送到本机的 HTTP 服务。直接在 `Authenticator.Options` 下设置账号和密码。
+本机调试使用虚构的凭证。Basic Auth 仅编码凭证，连接远端时请使用 HTTPS 并校验服务端证书。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/*.log
 flushers:
   - Type: flusher_http
@@ -45,25 +47,24 @@ flushers:
     Convert:
       Protocol: custom_single
       Encoding: json
-    Authenticator: 
+    Authenticator:
       Type: ext_basicauth
-extensions:
-  - Type: ext_basicauth
-    Username: user1
-    Password: pwd1
+      Options:
+        Username: user1
+        Password: pwd1
 ```
 
 ## 使用命名扩展
 
-当希望在同一个pipeline中使用多个扩展时，可一给同一类型的不同扩展实例附加一个命名，引用时可以通过full-name来引用特定的实例。
+同一条流水线内需要配置多个同类型扩展时，用 `类型/名称` 区分实例，在引用处填写相同的全名。
 
-如下示例，通过将`Type: ext_basicauth` 改写为 `Type: ext_basicauth/user1`，追加命名为`user1`，在 http_flusher插件中通过 `ext_basicauth/user1`来引用。
+以下示例定义了 `user1` 和 `user2` 两个实例。`flusher_http` 只使用 `ext_basicauth/user1` 中的凭证。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/*.log
 flushers:
   - Type: flusher_http
@@ -71,7 +72,7 @@ flushers:
     Convert:
       Protocol: custom_single
       Encoding: json
-    Authenticator: 
+    Authenticator:
       Type: ext_basicauth/user1
 extensions:
   - Type: ext_basicauth/user1

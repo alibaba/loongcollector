@@ -1,9 +1,8 @@
-# GroupMetadata聚合
+# 按事件组元数据聚合
 
 ## 简介
 
-`aggregator_metadata_group` `aggregator`插件可以实现对PipelineGroupEvents按照指定的 Metadata Key 进行重新聚合。
-
+`aggregator_metadata_group` 根据事件组元数据重新分组。只有目标 Logstore、组标签和指定的元数据值均相同的事件才会合并。
 
 ## 事件能力
 
@@ -23,21 +22,17 @@
 
 ## 配置参数
 
-| 参数                  | 类型       | 是否必选 | 说明                                                           |
-|---------------------|----------|------|--------------------------------------------------------------|
-| Type                | string   | 是    | 插件类型，指定为`aggregator_metadata_group`。                         |
-| GroupMetadataKeys   | []string | 否    | 指定需要按照其值分组的Key列表, 为空是表示丢弃Metadata, 只进行打包聚合。                  |
-| GroupMaxEventLength | int      | 否    | 聚合时，单个PipelineGroupEvents中的最大Events数量，默认1024                 |
-| GroupMaxByteLength  | int      | 否    | 聚合时，单个PipelineGroupEvents中Events总的字节长度，仅支持ByteArray类型，默认3MiB |
-| DropOversizeEvent   | int      | 否    | 遇到单个PipelineGroupEvent字节长度超过上限是否丢弃,默认为true                   |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `aggregator_metadata_group`。 |
+| GroupMetadataKeys | string 数组 | 否 | 用于分组并保留的元数据键，默认为空。为空时输出组不保留元数据。 |
+| GroupMaxEventLength | int | 否 | 每组允许的最大事件数，必须为正整数，默认 1024。 |
+| GroupMaxByteLength | int | 否 | 每组字节数组事件的字节数上限，必须为正整数，默认 3145728（3 MiB）。其他事件只计条数。 |
+| DropOversizeEvent | bool | 否 | 单个字节数组事件超过上述字节数上限时是否丢弃，默认 `true`。 |
 
 ## 样例
 
-采集`service_http_server`输入插件获取的字节流，使用`GroupMetadataKeys`
-指定Metadata中用于聚合的字段，聚合后将采集结果通过http请求发送到指定目的。
-
-在样例中，首先通过input插件的配置`QueryParams`定义Metadata的数据来源，然后才能在aggregator插件中使用Metadata
-Key进行聚合，相同`db`的Events会被放在同一个PipelineGroupEvents向后传递。在flusher_http中，每个PipelineGroupEvents中的所有Events会在一次请求中输出。
+在本机 `8086` 端口准备一个可接收 POST 请求的 HTTP 服务。加载下方采集配置后，再发送测试请求。`service_http_server` 将查询参数 `db` 放入组元数据。聚合器保留此键，`flusher_http` 用它构造目标地址 `/write?db=mydb`。这里用换行符拼接同一组中的多个请求体。
 
 * 输入
 
@@ -67,4 +62,5 @@ flushers:
     Convert:
       Protocol: raw
       Encoding: custom
+      Separator: "\n"
 ```

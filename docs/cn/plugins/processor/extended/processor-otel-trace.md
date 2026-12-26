@@ -1,15 +1,14 @@
-# processor_otel_trace插件
+# OTLP 链路解析
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | v2 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| 转为链路 | 透传 | 透传 |
 
-> v2 场景下输入 Log 输出 Span 事件（解析 OTLP 数据转换为 models.Span）；已有 Metric/Span 事件透传。
-
+> 从 Log 字段解析 OTLP 数据，按每个 Resource 下的 Scope 分组输出 Span 事件。已有的 Metric 和 Span 事件原样透传。
 
 ## 版本
 
@@ -21,104 +20,44 @@
 
 ## 配置参数
 
-下面是修复后的表格：
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `processor_otel_trace`。 |
+| SourceKey | string | 是 | 包含 OTLP 数据的日志字段，值为字符串或字节序列。 |
+| Format | string | 是 | 输入的编码和层级。`json` 接收带 `resourceSpans` 数组的完整 OTLP JSON 对象，`protobuf` 接收完整的二进制导出请求，`protojson` 接收单个 `ResourceSpans` 的 JSON 对象。取值不区分大小写，请勿加首尾空格。 |
+| NoKeyError | bool | 否 | 缺少源字段时是否打印告警，默认 `false`。 |
 
-| 参数                     | 类型      | 是否必选 | 说明                                                                                                                                                                                   |
-|------------------------|---------|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| SourceKey              | string  | 是    | 原始字段名。                                                                                                                                                                               |
-| Format                 | string  | 是    | 转换后的格式（枚举类型）。共有三类：protobuf, json, protojson                                                                                                                                          |
-| NoKeyError             | bool | 否    | 当没有对应字段时，是否报错。默认值为false                                                                                                                                                              |
-| TraceIDNeedDecode      | bool | 否    | 是否对TraceID做一次Base64 Encode。默认值为false，当Format为protojson时，需要考虑将当前值改为True。具体原因如下：protojson转换时将TraceID数据Base64 Decode转码，而ProtoJson格式存在没有对TraceID做Base64 Encode转码的情况，这样会导致转换失败。           |
-| SpanIDNeedDecode       | bool | 否    | 是否对SpanID做一次Base64 Encode。默认值为false，当Format为protojson时，需要考虑将当前值改为True。具体原因如下：protojson转换时将SpanID数据Base64 Decode转码，而ProtoJson格式存在没有对TraceID做Base64 Encode转码的情况，这样会导致转换失败。             |
-| ParentSpanIDNeedDecode | bool | 否    | 是否对ParentSpanID做一次Base64 Encode。默认值为false，当Format为protojson时，需要考虑将当前值改为True。具体原因如下：protojson转换时将ParentSpanID数据Base64 Decode转码，而ProtoJson格式存在没有对TraceID做Base64 Encode转码的情况，这样会导致转换失败。 |
+`Format` 为空会导致初始化失败。其他未列出的格式可能通过初始化，但不会产生转换结果。缺少源字段、字段类型不符或无法解码时，该条日志不会输出。建议使用 OTLP JSON 规定的十六进制 ID。`protojson` 会先按 OTLP JSON 解码，失败后尝试 Protobuf JSON。旧配置中的 `TraceIDNeedDecode`、`SpanIDNeedDecode` 和 `ParentSpanIDNeedDecode` 不再控制解码。
+
+每个新组使用 Resource 属性作为元数据，使用 Scope 信息生成组标签。转换时不会自动合并原日志的组信息。如果下游按组标签筛选，请核对转换后的标签。
 
 ## 样例
 
-采集`/home/test-log`目录下的`simple.log`文件，根据指定的配置选项提取日志信息。
+先创建 `/home/test-log` 目录并加载以下配置。每行写入一个 `ResourceSpans` 对象。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/otel-trace.log
 processors:
   - Type: processor_otel_trace
-    SourceKey: "content"
+    SourceKey: content
     Format: protojson
-    TraceIDNeedDecode: true
-    SpanIDNeedDecode: true
-    ParentSpanIDNeedDecode: true
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
 ```
 
-* 输入
+写入一条测试数据。
 
 ```bash
-echo '{ "resource": {}, "scopeSpans": [ { "scope": { "name": "com.alibaba.cloud", "attributes": [] }, "spans": [ { "traceId": "31646461386336653337343330356530", "spanId": "0108b2d29b652107", "parentSpanId": "468e99f19f43d0db", "name": "QueryExecutor::localQuery()", "kind": 1, "startTimeUnixNano": "1689831889338531120", "endTimeUnixNano": "1689831889338737020", "attributes": [ { "key": "query.early_stop.pe_query_cnt", "value": { "stringValue": "1" } }, { "key": "query.early_stop.rt_query_cnt", "value": { "stringValue": "0" } }, { "key": "query.visit_pe_num", "value": { "stringValue": "1" } }, { "key": "query.early_stop.total_limit", "value": { "stringValue": "2" } }, { "key": "query.early_stop.hits", "value": { "stringValue": "2" } } ], "events": [], "links": [], "status": {} } ] } ], "schemaUrl": "https://opentelemetry.io/schemas/1.20.0" }' >> simple.log
+printf '%s\n' '{"resource":{},"scopeSpans":[{"scope":{"name":"demo"},"spans":[{"traceId":"0123456789abcdef0123456789abcdef","spanId":"0123456789abcdef","name":"GET /items","kind":2,"startTimeUnixNano":"1689831889338531120","endTimeUnixNano":"1689831889348531120","attributes":[{"key":"http.request.method","value":{"stringValue":"GET"}}]}]}]}' >> /home/test-log/otel-trace.log
 ```
 
-* 输出
+控制台输出的一条 Span 如下，仅列出部分字段。`flusher_stdout` 用于调试，只展示 Span 的部分信息。
 
 ```json
-{
-  "resource": {},
-  "scopeSpans": [
-    {
-      "scope": {
-        "name": "com.alibaba.cloud",
-        "attributes": []
-      },
-      "spans": [
-        {
-          "traceId": "31646461386336653337343330356530",
-          "spanId": "0108b2d29b652107",
-          "parentSpanId": "468e99f19f43d0db",
-          "name": "QueryExecutor::localQuery()",
-          "kind": 1,
-          "startTimeUnixNano": "1689831889338531120",
-          "endTimeUnixNano": "1689831889338737020",
-          "attributes": [
-            {
-              "key": "query.early_stop.pe_query_cnt",
-              "value": {
-                "stringValue": "1"
-              }
-            },
-            {
-              "key": "query.early_stop.rt_query_cnt",
-              "value": {
-                "stringValue": "0"
-              }
-            },
-            {
-              "key": "query.visit_pe_num",
-              "value": {
-                "stringValue": "1"
-              }
-            },
-            {
-              "key": "query.early_stop.total_limit",
-              "value": {
-                "stringValue": "2"
-              }
-            },
-            {
-              "key": "query.early_stop.hits",
-              "value": {
-                "stringValue": "2"
-              }
-            }
-          ],
-          "events": [],
-          "links": [],
-          "status": {}
-        }
-      ]
-    }
-  ],
-  "schemaUrl": "https://opentelemetry.io/schemas/1.20.0"
-}
+{"eventType":"span","name":"GET /items","timestamp":1689831889338531120,"tags":{"http.request.method":"GET"}}
 ```

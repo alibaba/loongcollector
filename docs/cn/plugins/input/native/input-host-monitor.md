@@ -24,7 +24,7 @@
 
 ## 配置参数
 
-|  参数  |  类型  |  必填  |  默认值  |  说明  |
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | Type | string | 是 | / | 固定为 `input_host_monitor` |
 | Interval | uint | 否 | 15 | 采集周期（秒）。最小 5 秒，小于 5 时按 5 处理。 |
@@ -34,8 +34,11 @@
 | EnableDisk | bool | 否 | true | 是否启用磁盘指标采集 |
 | EnableProcess | bool | 否 | true | 是否启用进程指标采集 |
 | EnableNet | bool | 否 | true | 是否启用网络指标采集 |
+| EnableGPU | bool | 否 | true | 是否启用 GPU 指标采集。需要可访问的设备和匹配的驱动环境。 |
 
 ## 样例
+
+在 Linux 主机上每 10 秒采集一次，将指标写到工作目录。此例关闭进程和 GPU 采集。
 
 ```yaml
 inputs:
@@ -47,4 +50,8 @@ inputs:
     EnableDisk: true
     EnableProcess: false
     EnableNet: true
+    EnableGPU: false
+flushers:
+  - Type: flusher_file
+    FilePath: ./host_metrics.log
 ```

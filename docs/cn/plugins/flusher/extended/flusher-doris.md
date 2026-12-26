@@ -2,7 +2,7 @@
 
 ## 简介
 
-`flusher_doris` `flusher`插件可以实现将采集到的数据，经过处理后，通过 Stream Load API 发送到 Apache Doris。该插件支持并发刷新、Group Commit、进度监控等特性，适用于高吞吐量数据写入场景。
+`flusher_doris` 通过 Stream Load 将处理后的事件写入 Apache Doris。插件支持并发发送、Group Commit 和进度统计。
 
 源代码：[flusher_doris.go](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/doris/flusher_doris.go)
 
@@ -25,134 +25,161 @@
 
 ## 配置参数
 
-| 参数                                | 类型       | 是否必选 | 说明                                                                                                                                                                                      |
-|-----------------------------------|----------|------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Type                              | string   | 是    | 插件类型，固定为`flusher_doris`                                                                                                                                                                 |
-| Addresses                         | String数组 | 是    | Doris FE (Frontend) 地址列表，格式为 "http://host:port" 或 "https://host:port"，必须包含协议前缀                                                                                                          |
-| Database                          | String   | 是    | 目标 Doris 数据库名称                                                                                                                                                                          |
-| Table                             | String   | 是    | 目标 Doris 表名称                                                                                                                                                                            |
-| Authentication                    | Struct   | 是    | Doris 连接访问认证配置                                                                                                                                                                          |
-| Authentication.PlainText.Username | String   | 是    | Doris 用户名                                                                                                                                                                               |
-| Authentication.PlainText.Password | String   | 是    | Doris 密码                                                                                                                                                                                |
-| Authentication.PlainText.Database | String   | 否    | 数据库名称（可覆盖顶层 Database 参数）                                                                                                                                                                |
-| Convert                           | Struct   | 否    | LoongCollector 数据转换协议相关配置                                                                                                                                                                       |
-| Convert.Protocol                  | String   | 否    | 数据转换协议，默认值为 `custom_single`。 |
-| Convert.Encoding                  | String   | 否    | 数据转换编码，使用 `json`。 |
-| Convert.TagFieldsRename           | Map      | 否    | 对日志中tags中的json字段重命名                                                                                                                                                                     |
-| Convert.ProtocolFieldsRename      | Map      | 否    | 日志协议字段重命名，可重命名的字段：`contents`、`tags` 和 `time`                                                                                                                                      |
-| LoadProperties                    | Map      | 否    | 额外的 Stream Load 属性（如 `strict_mode`、`max_filter_ratio`、`timeout` 等），将设置在 HTTP 请求头中，参考 [Doris Stream Load 文档](https://doris.apache.org/zh-CN/docs/data-operate/import/stream-load-manual) |
-| LogProgressInterval               | Int      | 否    | 进度日志输出间隔（秒），周期性输出总数据量、总行数、加载速度等统计信息，默认值：10，设置为 0 可禁用                                                                                                                                    |
-| GroupCommit                       | String   | 否    | Group Commit 模式，用于优化小批量加载。可选值：`off`（禁用，每次立即提交）、`sync`（同步提交，等待确认）、`async`（异步提交，立即返回）。默认值：`off`                                                                                           |
-| Concurrency                       | Int      | 否    | 并发刷新的 goroutine 数量。设置为 1 时为同步模式（顺序刷新），大于 1 时为并发模式（多个 worker 并发刷新，显著提升吞吐量）。默认值：1                                                                                                         |
-| QueueCapacity                     | Int      | 否    | 并发模式下的任务队列容量。队列满时会阻塞以确保不丢失数据。建议设置为 Concurrency 的 2-4 倍。默认值：1024                                                                                                                         |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `flusher_doris`。 |
+| Addresses | []string | 是 | Doris FE 地址列表，格式为 `http://主机:端口`，至少提供一个地址。采集器还需要能访问 FE 重定向到的 BE 地址。 |
+| Database | string | 是 | 已存在的目标数据库名。请在插件顶层设置，`Authentication.PlainText.Database` 不生效。 |
+| Table | string | 是 | 已存在的目标表名。 |
+| Authentication | object | 是 | 连接认证配置。 |
+| Authentication.PlainText | object | 是 | HTTP 基本认证配置。 |
+| Authentication.PlainText.Username | string | 是 | 非空用户名。使用仅有目标表写入权限的专用账号。 |
+| Authentication.PlainText.Password | string | 否 | 账号密码，默认为空。请使用非空密码并通过环境变量传入。 |
+| Convert | object | 否 | 事件转换配置。默认将每条事件编码为一个 JSON 对象。 |
+| Convert.Protocol | string | 否 | 默认 `custom_single`。使用 `custom_single_flatten` 可将日志内容与标签展开到顶层，需调整表结构并避免重名。 |
+| Convert.Encoding | string | 否 | 使用默认的 `json`，与 Stream Load 使用的逐行 JSON 格式一致。 |
+| Convert.TagFieldsRename | map[string]string | 否 | 映射组标签名。 |
+| Convert.ProtocolFieldsRename | map[string]string | 否 | 重命名 `custom_single` 中的 `contents`、`tags` 和 `time` 字段。 |
+| LoadProperties | map[string]string | 否 | 额外的 Stream Load 请求头，例如 `strict_mode`、`max_filter_ratio` 和 `timeout`。值均为字符串。 |
+| LogProgressInterval | int | 否 | 进度日志的输出间隔，单位为秒，默认 `10`。设为 `0` 可关闭进度统计日志。 |
+| GroupCommit | string | 否 | `off`（默认，关闭）、`sync`（等待组提交）或 `async`（异步提交，响应时数据可能尚不可见）。使用前请确认目标 Doris 版本和表支持此模式。 |
+| Concurrency | int | 否 | 发送工作协程数。默认 `1`，同步发送。大于 `1` 时，插件将任务放入队列，由多个工作协程并发处理。 |
+| QueueCapacity | int | 否 | 并发模式下的待发送任务数上限，默认 `1024`。队列满时阻塞。每个任务可包含多组事件。 |
+
+**连接限制**：当前版本依赖的 [Doris Go SDK](https://github.com/apache/doris/blob/ff9100777811/sdk/go-doris-sdk/pkg/load/loader/request_builder.go) 提取主机和端口后通过 HTTP 构造首次写入请求。即使地址以 `https://` 开头，也不能保证凭证和数据被加密。插件创建该客户端时未应用 `Authentication.TLS`。以下示例仅用于隔离的本机测试，请使用临时账号和合成数据，并限制配置及日志的访问权限。
+
+**发送结果**：并发模式下，任务入队后插件即可返回。后续写入失败会记录告警，队列阻塞不能保证数据零丢失。`GroupCommit` 控制 Doris 端的提交行为，独立于插件的 `Concurrency`。根据可接受的延迟、内存开销和失败处理要求选择配置，并核对目标表中的行数。
 
 ## 样例
 
 ### 基础配置
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果发送到 Doris。
+在隔离环境中以有建表权限的账号准备测试表。此处采用单副本设置，仅供单节点测试。默认协议将 Unix 秒时间戳写入 `time`，日志字段和组标签分别写入 `contents` 和 `tags`。
+
+```sql
+CREATE DATABASE example_db;
+CREATE TABLE example_db.example_table (
+  `time` BIGINT,
+  contents JSON,
+  tags JSON
+) ENGINE=OLAP
+DUPLICATE KEY(`time`)
+DISTRIBUTED BY HASH(`time`) BUCKETS 1
+PROPERTIES ("replication_num" = "1");
+```
+
+创建可写入该表的 `lc_writer` 账号，在启动采集器前为其进程设置 `DORIS_PASSWORD`。预先创建 `/home/test-log/app.log` 并确保采集器可读。下列四份配置每次加载一份。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/app.log
 flushers:
   - Type: flusher_doris
-    Addresses: 
-      - http://192.168.1.1:8030
-      - http://192.168.1.2:8030
+    Addresses:
+      - http://127.0.0.1:8030
     Database: example_db
     Table: example_table
     Authentication:
       PlainText:
-        Username: root
-        Password: password
+        Username: lc_writer
+        Password: "${DORIS_PASSWORD}"
+```
+
+加载配置后，每次追加一条带有独立标记的记录。
+
+```bash
+printf '%s\n' 'doris-docs-check' >> /home/test-log/app.log
+```
+
+等待采集和提交完成，再查询最近的记录。检查 `contents` 中的 `content` 是否与输入一致。
+
+```sql
+SELECT `time`, contents, tags
+FROM example_db.example_table
+ORDER BY `time` DESC LIMIT 10;
 ```
 
 ### 配合 Aggregator 攒批
 
-通过配置 `aggregator` 插件，可以在发送到 flusher 之前对日志进行攒批，减少网络请求次数，提升整体性能。推荐配合 `aggregator_base` 或 `aggregator_context` 使用。
+通过 `aggregator_base` 将多条事件组成一组发送。配置中的数量是上限，到达刷新时间时也可以发送较小的批次。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/app.log
 aggregators:
   - Type: aggregator_base
-    MaxLogCount: 10000        # 每个事件组最多 1 万条事件
-    MaxLogGroupCount: 4       # Aggregator 最多缓存 4 个事件组
+    MaxLogCount: 1000
+    MaxLogGroupCount: 4
 flushers:
   - Type: flusher_doris
-    Addresses: 
-      - http://192.168.1.1:8030
+    Addresses:
+      - http://127.0.0.1:8030
     Database: example_db
     Table: example_table
     Authentication:
       PlainText:
-        Username: root
-        Password: password
+        Username: lc_writer
+        Password: "${DORIS_PASSWORD}"
 ```
 
 ### 高性能并发配置
 
-对于高吞吐量场景，同时配置 aggregator 攒批和 flusher 并发刷新，可获得最佳性能：
+下面用两个工作协程演示并发写入。先用基础配置确认可以写入，再逐步调整并发数和队列长度，比较端到端延迟、吞吐量、采集器内存和发送告警。需要调用方等待写入结果时，请使用同步发送。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/app.log
 aggregators:
   - Type: aggregator_base
-    MaxLogCount: 20000        
-    MaxLogGroupCount: 10      
+    MaxLogCount: 1000
+    MaxLogGroupCount: 4
 flushers:
   - Type: flusher_doris
-    Addresses: 
-      - http://192.168.1.1:8030
-      - http://192.168.1.2:8030
+    Addresses:
+      - http://127.0.0.1:8030
     Database: example_db
     Table: example_table
     Authentication:
       PlainText:
-        Username: root
-        Password: password
-    # 启用并发刷新
-    Concurrency: 16
-    QueueCapacity: 2048
-    # 启用异步 Group Commit
+        Username: lc_writer
+        Password: "${DORIS_PASSWORD}"
+    Concurrency: 2
+    QueueCapacity: 16
     GroupCommit: async
-    # 每 5 秒输出一次进度日志
     LogProgressInterval: 5
 ```
 
 ### 自定义 Stream Load 属性
 
-通过 `LoadProperties` 自定义 Doris Stream Load 行为：
+使用字符串设置 [Stream Load](https://doris.apache.org/docs/3.x/data-operate/import/import-way/stream-load-manual/) 请求头。下例开启严格模式，将允许的过滤比例设为零。核对导入结果时，请同时检查采集器日志和 Doris 的错误信息。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/app.log
 flushers:
   - Type: flusher_doris
-    Addresses: 
-      - http://192.168.1.1:8030
+    Addresses:
+      - http://127.0.0.1:8030
     Database: example_db
     Table: example_table
     Authentication:
       PlainText:
-        Username: root
-        Password: password
+        Username: lc_writer
+        Password: "${DORIS_PASSWORD}"
     LoadProperties:
-      strict_mode: "false"       # 非严格模式
-      max_filter_ratio: "0.1"    # 最大过滤比例 10%
-      timeout: "600"             # 超时时间 600 秒
+      strict_mode: "true"
+      max_filter_ratio: "0"
+      timeout: "60"
 ```

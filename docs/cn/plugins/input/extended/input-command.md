@@ -1,11 +1,14 @@
-# input_command 插件
+# 脚本输出采集
 
 ## 简介
 
-`input_command`插件可以通过配置脚本内容，在agent机器上生成可执行的脚本，并通过指定的`cmdpath` 执行该脚本，插件会从脚本执行后`stdout`获得内容进行解析，从而获取脚本内容执行后的信息。
+[`input_command`](https://github.com/alibaba/loongcollector/blob/main/plugins/input/command/input_command.go) 将脚本保存到本机文件，定期调用指定解释器，将标准输出采集为日志。默认[插件清单](https://github.com/alibaba/loongcollector/blob/main/plugins.yml)仅在 Linux 构建中包含此插件。
 
-注意：如需使用该插件，LoongCollector 进程需以 **root** 用户运行。配置的脚本内容请自行评估风险。
+只允许受信任的人员修改配置。脚本会写入磁盘并继承采集器的环境变量，启动日志也可能包含 `ScriptContent`。请使用权限受限的非 root 账号，不要在脚本中嵌入密钥或打印整个进程环境。使用与采集器相同的非 root 账号时，无需切换用户。若使用其他账号，采集器需要切换 UID 和 GID 的权限，目标账号需要有权访问脚本及其上级目录。
 
+插件将脚本写入配置根目录下的 `scripts/`，默认为 `conf/scripts/`。采集器必须能创建目录并写入文件。插件按 `0755` 创建新目录和脚本，实际权限受 `umask` 影响。请限制无关账号对上级目录的访问。配置目录只读时，请为 `scripts/` 单独提供可写挂载。脚本文件名由采集配置名和扩展名决定。`bash` 与 `shell` 共用 `.sh`，`python2` 与 `python3` 共用 `.py`。每个脚本应使用独立的采集配置名，以免同名文件相互覆盖。
+
+请使用只读脚本，避免启动后台进程。超时后插件只向解释器进程发送终止信号。子进程可能继续运行，若继承了输出管道，还可能推迟本次采集结束。若在等待下次执行时停止或重载采集配置，[定时器](../../../developer-guide/plugin-development/extended-plugins/how-to-write-input-plugins.md#metricinput)可能在退出前再执行一次脚本。不要依赖固定的执行次数，也不要在脚本中安装软件或修改业务数据。
 
 ## 事件能力
 
@@ -27,118 +30,104 @@
 
 ### 基础参数
 
-| 参数                  | 类型       | 是否必选 | 说明                                                                                                                                                                             |
-|---------------------|----------|------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Type                | string   | 是    | 插件类型，指定为`input_command`                                                                                                                                                        |
-| ScriptType          | string   | 是    | 指定脚本内容的类型，目前支持:bash、shell、python2、python3                                                                                                                                      |
-| User                | string   | 是    | 运行命令使用的用户名，只支持非Root用户(建议配置最小权限，只给需要关注的目录/文件rwx权限)                                                                                                                              |
-| ScriptContent       | string   | 是    | 脚本内容, 支持PlainText和base64加密的内容, 跟ContentEncoding的字段对应, ScriptContent长度不能超过512*1024                                                                                              |
-| ContentEncoding     | string   | 否    | 脚本内容的文本格式 <br/> 支持PlainText(纯文本，不编码)\|Base64编码 默认:PlainText                                                                                                                    |
-| LineSplitSep        | string   | 否    | 脚本输出内容的分隔符，为空时不进行分割，全部作为一条数据返回                                                                                                                                                 |
-| CmdPath             | string   | 否    | 执行脚本命令的路径，如果为空，则使用默认路径。bash、shell、python2、python3对应的默认路径如下：<br/>- bash: /usr/bin/bash<br/>- shell: /usr/bin/sh<br/>- python2: /usr/bin/python2<br/>- python3: /usr/bin/python3 |
-| TimeoutMilliSeconds | int      | 否    | 执行脚本的超时时间，单位为毫秒，默认为3000ms                                                                                                                                                      |
-| IntervalMs          | int      | 否    | 采集触发频率，也是脚本执行的频率，单位为毫秒，默认为5000ms                                                                                                                                               |
-| Environments        | []string | 否    | 环境变量，默认为os.Environ()的值，如果设置了Environments，则在os.Environ()的基础上追加设置的环境变量                                                                                                           |
-| IgnoreError         | Bool     | 否    | 插件执行出错时是否输出Error日志。如果未添加该参数，则默认使用false，表示不忽略                                                                                                                                   |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `input_command`。 |
+| ScriptType | string | 是 | 支持 `bash`、`shell`、`python2` 和 `python3`。新脚本优先使用受支持的解释器。 |
+| User | string | 是 | 执行脚本的本机非 root 用户，必须已存在。 |
+| ScriptContent | string | 是 | 非空脚本内容，解码前最多 512 KiB。 |
+| ContentEncoding | string | 否 | 默认为 `PlainText`。选择 `Base64` 时使用标准 Base64 编码，任何能读取配置的人都可以解码。 |
+| CmdPath | string | 否 | 解释器路径。按上述脚本类型分别默认为 `/usr/bin/bash`、`/usr/bin/sh`、`/usr/bin/python2`、`/usr/bin/python3`。请确认文件存在且可执行。 |
+| IntervalMs | int | 否 | 调度间隔，单位为毫秒。显式设置后覆盖全局 `InputIntervalMs`。建议同时指定执行间隔和超时。 |
+| TimeoutMilliSeconds | int | 否 | 默认 3000 毫秒。超过插件的 `IntervalMs` 时按后者截断。未显式设置间隔时，插件用 5000 毫秒作为超时上限。 |
+| Environments | []string | 否 | 附加环境变量，每项为 `名称=值`。默认继承采集器的环境变量。 |
+| LineSplitSep | string | 否 | 先去除标准输出首尾空白，再按指定字符串拆分。默认为空，整段输出作为一条日志。用 `"\n"` 按换行符拆分。 |
+| IgnoreError | bool | 否 | 命令失败、超时或去除首尾空白后的标准错误非空时，插件均丢弃本次输出。默认 `false`，返回错误并告警，部分告警会包含标准输出和标准错误。设为 `true` 仅抑制这些错误和告警，不会保留输出。 |
 
 ### 生成参数
 
-| 参数         | 类型     | 说明                                             |
-|------------|--------|------------------------------------------------|
-| content    | string | 表示脚本的输出内容                                      |
-| script_md5 | string | 用于表示 ScriptContent（脚本内容）的 MD5，有助于确定生成日志的脚本内容来源 |
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| content | 字节串 | 脚本的标准输出，示例将其解析为字符串字段 `message`。 |
+| script_md5 | string | 解码后脚本内容的 MD5 摘要，用于识别脚本版本。末尾换行也会影响摘要。 |
 
-* 采集配置1
+在 Linux 上以非 root 账号执行以下命令，任选一份配置保存到测试实例的采集配置目录，再从同一个终端启动采集器。已运行的实例需要带上新的环境变量重启。请先确认解释器已安装且 `conf/scripts/` 可写，测试数据中不要包含凭证。
+
+```bash
+export LC_SCRIPT_USER="$(id -un)"
+```
+
+* 采集配置 1，执行 Shell 脚本。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_command
-    User: test
+    User: '${LC_SCRIPT_USER}'
     ScriptType: shell
-    ScriptContent:
-      echo -e "test metric commond"
-    Environments:
-      - "DEBUG=true"
+    CmdPath: /bin/sh
+    IntervalMs: 5000
+    ScriptContent: |-
+      printf '%s\n' 'hello from shell'
+processors:
+  - Type: processor_regex
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys: [message]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
 ```
 
-* 输出
+每次执行产生一条日志，`message` 为 `hello from shell`。
 
-```json
-{
-  "content":"test metric commond",
-  "script_md5":"b3ebc535c2e6cead6e2e13b383907245",
-  "__time__":"1689677617"
-}
-```
-
-* 采集配置2
+* 采集配置 2，按行采集 Python 3 的输出。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_command
-    User: test
-    ScriptType: python2
-    ScriptContent: |
-      print("test input_command 0")
-      print("test input_command 1")
-      print("test input_command 2")
-      print("test input_command 3")
-      print("test input_command 4")
-      print("test input_command 5")
-      print("test input_command 6")
-      print("test input_command 7")
-      print("test input_command 8")
-      print("test input_command 9")
-    CmdPath: /usr/bin/python
-    Environments:
-      - "DEBUG=true"
-    TimeoutMilliseconds: 1005
+    User: '${LC_SCRIPT_USER}'
+    ScriptType: python3
+    IntervalMs: 5000
+    ScriptContent: |-
+      print("first line")
+      print("second line")
+    LineSplitSep: "\n"
+processors:
+  - Type: processor_regex
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys: [message]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
 ```
 
-* 输出
+每次执行产生两条日志，`message` 分别为 `first line` 和 `second line`。
 
-```json
-{
-  "content":"test input_command 0\ntest input_command 1\ntest input_command 2\ntest input_command 3\ntest input_command 4\ntest input_command 5\ntest input_command 6\ntest input_command 7\ntest input_command 8\ntest input_command 9",
-  "script_md5":"5d049f5b2943d2d5e5737dddb065c39c",
-  "__time__":"1689677656"
-}
-```
-
-* 采集配置3
+* 采集配置 3，向脚本传递单个环境变量。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_command
-    User: test
-    ScriptType: python2
-    ScriptContent: |
+    User: '${LC_SCRIPT_USER}'
+    ScriptType: python3
+    IntervalMs: 5000
+    ScriptContent: |-
       import os
-      print os.environ
-    CmdPath: /usr/bin/python
+      print(os.environ["DEMO_MODE"])
     Environments:
-      - "DEBUG=true"
-    TimeoutMilliseconds: 1005
+      - "DEMO_MODE=preview"
+processors:
+  - Type: processor_regex
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys: [message]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
 ```
 
-* 输出
-
-```json
-{
-  "content":"{'GOPATH': '/opt/go', 'GOROOT': '/usr/local/go',  'DEBUG': 'true', xxxxx(省略后面内容）}",
-  "script_md5":"1444286e16118f7d1bb778738a828273",
-  "__time__":"1689677681"
-}
-```
+每次执行产生一条日志，`message` 为 `preview`。

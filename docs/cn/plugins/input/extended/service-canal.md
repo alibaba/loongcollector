@@ -2,8 +2,7 @@
 
 ## 简介
 
-`service_canal` `input`插件可以采集MySQL Binlog。
-
+`service_canal` 以复制客户端身份读取 MySQL 二进制日志（Binlog），将变更转换为日志事件。请启用行格式（`ROW`），为采集端分配独立的 `ServerID`。
 
 ## 事件能力
 
@@ -23,65 +22,52 @@
 
 ## 配置参数
 
-| 参数 | 类型，默认值 | 说明 |
+| 参数 | 类型及默认值 | 说明 |
 | --- | --- | --- |
-| Type | string，无默认值（必填） | 插件类型，指定为`service_canal`。 |
-| Host| string，`127.0.0.1` | 数据库主机。|
-| Port | Interger，`3306` | 数据库端口。|
-| User | string，`root` | 数据库用户名。|
-| Password | string，默认值为空 | 数据库密码。|
-| ServerID | Interger，125 | LoongCollector（`service_canal`）模拟 MySQL Slave 的 server_id。|
-| IncludeTables | Array， 无默认值（必填） | 包含的表名称（包括db，例如：test_db.test_table），可配置为正则表达式。如果某个表不符合IncludeTables中的任一条件则该表不会被采集。如果您希望采集所有表，请将此参数设置为`.*\\..*`。如果需要完全匹配，请在前面加上^，后面加上$，例如：^test_db\\.test_table$。 |
-| ExcludeTables | Array， 无默认值（必填） | 忽略的表名称（包括db，例如：test_db.test_table），可配置为正则表达式。如果某个表符合ExcludeTables中的任一条件则该表不会被采集。不设置时默认收集所有表。|
-| StartBinName | string，`""` | 首次采集的Binlog文件名。不设置时，默认从当前时间点开始采集。如果想从指定位置开始采集，可以查看当前的Binlog文件以及文件大小偏移量，并将StartBinName、StartBinlogPos设置成对应的值。 |
-| StartBinlogPos | Interger，`true` | 是否附加全局事务ID。不设置时，默认为true。设置为false时，表示上传的数据不附加全局事务ID。|
-| EnableGTID | Boolean，`true`  | 是否附加全局事务ID。不设置时，默认为true。设置为false时，表示上传的数据不附加全局事务ID。|
-| EnableInsert | bool，`true` | 是否采集insert事件的数据。不设置时，默认为true。设置为false时，表示将不采集insert事件数据。|
-| EnableUpdate | bool，`true` | 是否采集update事件的数据。不设置时，默认为true。设置为false时，表示不采集update事件数据。 |
-| EnableDelete | bool，`true` | 是否采集delete事件的数据。不设置时，默认为true。设置为false时，表示不采集delete事件数据。|
-| EnableDDL | bool，`false` | 是否采集DDL（data definition language）事件数据。不设置时， 默认为false，表示不收集DDL事件数据。该选项不支持IncludeTables和ExcludeTables过滤。|
-| Charset | string，`utf-8` | 编码方式。不设置时，默认为utf-8。|
-| TextToString | bool，`false` | 是否将text类型的数据转换成字符串。不设置时，默认为false，表示不转换。|
-| PackValues | bool，`false` | 是否将事件数据打包成JSON格式。默认为false，表示不打包。如果设置为 true，插件会将事件数据以 JSON 格式集中打包到 `data` 和 `old_data` 两个字段中，其中 `old_data` 仅在 row_update 事件中有意义。 示例：假设数据表有三列数据c1，c2，c3，设置为false，row_insert事件数据中会有c1，c2，c3三个字段，而设置为true时，c1，c2，c3会被统一打包为data字段，值为`{"c1":"...", "c2": "...", "c3": "..."}`。|
-| EnableEventMeta | bool，`false` | 是否采集事件的元数据，默认为false，表示不采集。 Binlog事件的元数据包括event_time、event_log_position、event_size和event_server_id。|
-| UseDecimal | bool，`false` | Binlog解析DECIMAL类型时，是否保持原格式输出，而不是使用科学计数法。如果未设置，系统默认为false，即默认使用科学计数法。|
+| Type | string，必填 | 固定为 `service_canal`。 |
+| Host | string，`127.0.0.1` | 数据库地址。 |
+| Port | int，3306 | 数据库端口。 |
+| User | string，`root` | 建议显式指定[专用复制账号](https://dev.mysql.com/doc/refman/8.4/en/replication-howto-repuser.html)，授权读取所需的日志位置和目标表结构。 |
+| Password | string，空 | 数据库密码。可使用[环境变量替换](../../../configuration/collection-config.md)。 |
+| Flavor | string，`mysql` | 复制协议类型，也会用于解析 GTID 集合。 |
+| ServerID | int，125 | 复制客户端标识，需为正数，且与同一复制拓扑中的其他 ID 不重复。 |
+| IncludeTables | string 数组，空 | 匹配 `库名.表名` 的正则表达式。留空表示不限制要包含的表。 |
+| ExcludeTables | string 数组，空 | 排除匹配的表，在包含规则之后应用。表名中的点要转义。 |
+| StartGTID | string，空 | 已执行的 GTID 集合。服务器支持 GTID 且集合有效时，跳过这些事务，优先于文件位置。 |
+| StartBinName | string，空 | 起始 Binlog 文件名，配合 `StartBinLogPos` 使用。 |
+| StartBinLogPos | uint32，0 | 起始文件中的事件位置，单位为字节。必须指向合法的事件边界。 |
+| StartFromBegining | bool，`false` | 既无检查点又无指定起点时，`true` 跳过查询最新位置，尝试从可用日志的开头读取。配置名保留此拼写。 |
+| HeartBeatPeriod | int，60 | 心跳周期，单位为秒。大于等于读取超时时间时调整为其一半，向下取整。 |
+| ReadTimeout | int，90 | 读取超时，单位为秒。小于 1 时使用 120 秒。 |
+| EnableInsert | bool，`true` | 采集插入事件。 |
+| EnableUpdate | bool，`true` | 采集更新事件，旧列值带 `_old_` 前缀。 |
+| EnableDelete | bool，`true` | 采集删除事件。 |
+| EnableDDL | bool，`false` | 采集 DDL 语句。请勿依赖表名规则过滤 DDL。 |
+| EnableGTID | bool，`true` | 在事件中附加 `_gtid_`、`_filename_` 和 `_offset_`。实际复制方式取决于服务端和起始位置。 |
+| EnableEventMeta | bool，`false` | 行事件额外包含 `_event_time_`、`_event_log_postion_`、`_event_size_` 和 `_event_server_id_`。位置字段为实现中的原始拼写。 |
+| Charset | string，`utf8` | 连接字符集。 |
+| TextToString | bool，`false` | 对以字节序列返回的 TEXT 列显式进行字符串转换。 |
+| SetToString | bool，`true` | 将 SET 类型的值转换为对应的成员名称。 |
+| ByteValueToString | bool，`true` | 将其余字节序列直接转换为字符串。 |
+| PackValues | bool，`false` | 将当前列和旧列分别编码为 JSON 字符串 `data` 和 `old_data`，没有内容时对应字段为空字符串。 |
+| UseDecimal | bool，`false` | 使用十进制类型解析 DECIMAL，减少浮点转换引入的精度损失。 |
+
+启动时，已有检查点优先于 `Start*` 参数。首次启动时若未指定起点，默认从服务器的最新位置开始。插件只读取 Binlog，不对现有表做全量导出。`EnableXID` 是保留字段，当前实现只统计 XID 事件，不输出独立的事务提交日志。
+
+重连时有例外。遇到 `ERROR 1236`，插件会尝试获取服务端最新的 GTID 集合或 Binlog 位置再启动，可能跳过尚未读取的变更。请核对上次检查点、服务端仍保留的日志和目标端的实际记录，必要时单独补录缺口。此分支的日志可能包含连接配置，请限制读取权限并在分享前脱敏。
 
 ## 样例
 
-对user_info数据库下的SpecialAlarm表分别执行INSERT、UPDATE、DELETE操作，数据库表结构、数据库操作及日志样例如下所示。
-
-* 表结构
+在隔离的测试数据库 `lc_demo` 中创建一张空表。确保启用了 Binlog，行镜像为 `FULL`。用具备建表和写入权限的测试账号执行 SQL。
 
 ```sql
-CREATE TABLE `titles` (
-  `emp_no` int(11) NOT NULL,
-  `title` varchar(50) NOT NULL,
-  `from_date` date NOT NULL,
-  `to_date` date DEFAULT NULL,
-  PRIMARY KEY (`emp_no`,`title`,`from_date`),
-) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+CREATE TABLE lc_demo.titles (
+  emp_no INT NOT NULL PRIMARY KEY,
+  title VARCHAR(50) NOT NULL
+) ENGINE=InnoDB;
 ```
 
-* 表内容，其中一行
-
-```text
-emp_no title from_date to_date
-10006 Senior Engineer 1990-08-05 9999-01-01
-```
-
-* 执行三条语句
-
-```sql
-update titles set title = 'test-update' where emp_no = 10006
-
-delete from titles where emp_no = 10006
-
-INSERT INTO `titles` (`emp_no`, `title`, `from_date`, `to_date`)
-VALUES
- (10006, 'Senior Engineer', '1990-08-05', '9999-01-01'); 
-```
-
-* 采集配置
+为 LoongCollector 进程设置 `LC_MYSQL_PASSWORD`。本例使用的专用账号需要全局 `REPLICATION SLAVE`、`REPLICATION CLIENT` 权限和 `lc_demo` 库的 `SELECT` 权限。请限制允许连接的来源。确认账号可以连接且 `ServerID` 未被其他复制客户端使用。将以下配置保存到 `conf/continuous_pipeline_config/local/canal.yaml`。
 
 ```yaml
 enable: true
@@ -89,195 +75,30 @@ inputs:
   - Type: service_canal
     Host: 127.0.0.1
     Port: 3306
+    User: lc_reader
+    Password: '${LC_MYSQL_PASSWORD}'
     ServerID: 123456
-    Password: xxxxx
-    EnableDDL: true
-    TextToString: true
+    IncludeTables:
+      - '^lc_demo\.titles$'
 flushers:
-  - Type: flusher_kafka
-    Brokers:
-      - localhost:9092
-    Topic: access-log
+  - Type: flusher_stdout
+    OnlyStdout: true
 ```
 
-* 输出
+由管理员执行 `SHOW PROCESSLIST`，确认复制连接进入 `Binlog Dump` 状态后再依次执行以下操作，以免错过首次启动前的变更。
+
+如果普通登录成功，但注册复制连接报 `too long 'report-password'`，请检查服务端复制注册字段的长度限制。[go-mysql v1.8.0](https://github.com/go-mysql-org/go-mysql/blob/v1.8.0/replication/binlogsyncer.go#L535-L556) 在注册时发送账号密码。[MySQL 8.0.46 的复制注册结构](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/rpl_source.h#L48)中，该字段[上限为 32 字节](https://github.com/mysql/mysql-server/blob/mysql-8.0.46/sql/sql_const.h#L120)。请为专用账号生成符合服务端限制与组织安全要求的随机密码。
+
+```sql
+INSERT INTO lc_demo.titles (emp_no, title) VALUES (101, 'Engineer');
+UPDATE lc_demo.titles SET title = 'Senior Engineer' WHERE emp_no = 101;
+DELETE FROM lc_demo.titles WHERE emp_no = 101;
+```
+
+标准输出应包含三条事件。以下仅列出用于核对的字段。
 
 ```json
-{
-    "Time": 1657890330,
-    "Contents": [
-        {
-            "Key": "_table_",
-            "Value": "titles"
-        },
-        {
-            "Key": "_offset_",
-            "Value": "4308"
-        },
-        {
-            "Key": "_old_emp_no",
-            "Value": "10006"
-        },
-        {
-            "Key": "from_date",
-            "Value": "1990-08-05"
-        },
-        {
-            "Key": "_host_",
-            "Value": "127.0.0.1"
-        },
-        {
-            "Key": "_event_",
-            "Value": "row_update"
-        },
-        {
-            "Key": "_id_",
-            "Value": "12"
-        },
-        {
-            "Key": "_old_from_date",
-            "Value": "1990-08-05"
-        },
-        {
-            "Key": "_gtid_",
-            "Value": "00000000-0000-0000-0000-000000000000:0"
-        },
-        {
-            "Key": "_db_",
-            "Value": "employees"
-        },
-        {
-            "Key": "_filename_",
-            "Value": "mysql-bin.000001"
-        },
-        {
-            "Key": "_old_title",
-            "Value": "Senior Engineer"
-        },
-        {
-            "Key": "_old_to_date",
-            "Value": "9999-01-01"
-        },
-        {
-            "Key": "emp_no",
-            "Value": "10006"
-        },
-        {
-            "Key": "title",
-            "Value": "test-update"
-        },
-        {
-            "Key": "to_date",
-            "Value": "9999-01-01"
-        }
-    ]
-}
-
-{
-    "Time": 1657890333,
-    "Contents": [
-        {
-            "Key": "_id_",
-            "Value": "13"
-        },
-        {
-            "Key": "_filename_",
-            "Value": "mysql-bin.000001"
-        },
-        {
-            "Key": "emp_no",
-            "Value": "10006"
-        },
-        {
-            "Key": "title",
-            "Value": "test-update"
-        },
-        {
-            "Key": "_db_",
-            "Value": "employees"
-        },
-        {
-            "Key": "_table_",
-            "Value": "titles"
-        },
-        {
-            "Key": "_event_",
-            "Value": "row_delete"
-        },
-        {
-            "Key": "from_date",
-            "Value": "1990-08-05"
-        },
-        {
-            "Key": "to_date",
-            "Value": "9999-01-01"
-        },
-        {
-            "Key": "_host_",
-            "Value": "127.0.0.1"
-        },
-        {
-            "Key": "_gtid_",
-            "Value": "00000000-0000-0000-0000-000000000000:0"
-        },
-        {
-            "Key": "_offset_",
-            "Value": "4660"
-        }
-    ]
-}
-
-{
-    "Time": 1657890335,
-    "Contents": [
-        {
-            "Key": "_offset_",
-            "Value": "4975"
-        },
-        {
-            "Key": "emp_no",
-            "Value": "10006"
-        },
-        {
-            "Key": "title",
-            "Value": "Senior Engineer"
-        },
-        {
-            "Key": "from_date",
-            "Value": "1990-08-05"
-        },
-        {
-            "Key": "_gtid_",
-            "Value": "00000000-0000-0000-0000-000000000000:0"
-        },
-        {
-            "Key": "_filename_",
-            "Value": "mysql-bin.000001"
-        },
-        {
-            "Key": "_table_",
-            "Value": "titles"
-        },
-        {
-            "Key": "_event_",
-            "Value": "row_insert"
-        },
-        {
-            "Key": "_id_",
-            "Value": "14"
-        },
-        {
-            "Key": "to_date",
-            "Value": "9999-01-01"
-        },
-        {
-            "Key": "_host_",
-            "Value": "127.0.0.1"
-        },
-        {
-            "Key": "_db_",
-            "Value": "employees"
-        }
-    ]
-}
+{"_db_":"lc_demo","_table_":"titles","_event_":"row_insert","emp_no":"101","title":"Engineer"}
+{"_db_":"lc_demo","_table_":"titles","_event_":"row_update","emp_no":"101","_old_title":"Engineer","title":"Senior Engineer"}
+{"_db_":"lc_demo","_table_":"titles","_event_":"row_delete","emp_no":"101","title":"Senior Engineer"}
 ```

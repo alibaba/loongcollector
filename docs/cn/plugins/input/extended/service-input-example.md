@@ -1,9 +1,8 @@
-# ServiceInput示例插件
+# ServiceInput 示例插件
 
 ## 简介
 
-`service_input_example` 可作为编写`ServiceInput`类插件的参考示例样例，可以在指定端口接收模拟HTTP请求。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/service_example.go)
-
+`service_input_example` 演示如何实现 `ServiceInput`。它在 `/data` 接收 HTTP 请求，只有请求头 `test` 非空时才生成日志。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/service_example.go)
 
 ## 事件能力
 
@@ -25,8 +24,8 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type | string，无默认值（必填） | 插件类型，固定为`service_input_example`。 |
-| Address | string，`：19000` | 接收端口。 |
+| Type | string，无默认值（必填） | 插件类型，固定为 `service_input_example`。 |
+| Address | string，`:19000` | HTTP 监听地址。默认监听所有可用接口。本地测试请显式绑定回环地址。 |
 
 ## 样例
 
@@ -36,9 +35,10 @@
 enable: true
 inputs:
   - Type: service_input_example
+    Address: "127.0.0.1:19000"
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
 * 输入
@@ -51,7 +51,7 @@ curl --header "test:val123" http://127.0.0.1:19000/data
 
 ```json
 {
-    "test":"val123",
-    "__time__":"1658495321"
+    "eventType":"log",
+    "test":"val123"
 }
 ```
