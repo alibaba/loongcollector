@@ -267,7 +267,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 * 新增OpenTelemetry指标格式转换SLS指标格式，支持将service_otlp和service_http_server插件采集的OpenTelemetry指标数据写入SLS时序库 [#827](https://github.com/alibaba/loongcollector/commit/9cb373bb755fdcb5a455a9f472466dc4d0afb815)
 * 新增InfluxDB格式DecodeV2解码方法 [#846](https://github.com/alibaba/loongcollector/pull/846)
-* 纯Go运行模式支持文件输入到文件文件输出测试 [#869](https://github.com/alibaba/loongcollector/commit/5f664c348e8a7ef215b24136784830e2b4baf6a2)
+* 纯Go运行模式支持文件输入到文件输出测试 [#869](https://github.com/alibaba/loongcollector/commit/5f664c348e8a7ef215b24136784830e2b4baf6a2)
 * `metric_meta_kubernetes`插件支持采集[Kruise](https://github.com/openkruise/kruise) CRD元数据 [#878](https://github.com/alibaba/loongcollector/pull/878)
 * ConfigServer UI支持和协议使用POST方式替代GET方式传递数据 [#894](https://github.com/alibaba/loongcollector/pull/894)
 * `service_otlp`插件支持gzip解压缩 [#875](https://github.com/alibaba/loongcollector/issues/875)
