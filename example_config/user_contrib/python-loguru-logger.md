@@ -8,6 +8,8 @@
 
 ## 描述
 
+在许多 Python 应用程序中，开发者使用 `loguru.logger` 记录日志。以下以使用 Supervisor 部署的 Flask Web 应用为例。
+
 本例按时间前缀合并 Python 异常堆栈，并提取时间、级别、模块、函数、行号和消息。使用 Supervisor 时，先确认 `stdout_logfile` 或 `stderr_logfile` 的实际位置。如果进程直接写文件，请避免同时采集重定向输出。
 
 以下 Python 代码展示对应的日志格式。请在独立的测试环境中安装 `loguru`，预先创建 `samples/`。如果直接运行这段代码，请在测试目录执行并让采集器读取该目录下的文件。也可以跳过这一步，直接使用下方固定样本。

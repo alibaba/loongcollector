@@ -2,7 +2,18 @@
 
 ## 简介
 
-默认情况下，LoongCollector 从本机配置目录加载采集任务。需要集中管理多个实例时，可单独部署 ConfigServer。采集器通过心跳上报实例信息并获取配置变更。V1 上报的版本号只表示客户端记录的版本。要跟踪配置的应用状态，请使用 V2，并核对实际采集结果。
+目前开源版 LoongCollector 默认采用本地采集配置管理模式，当涉及实例数较多时，需要逐个实例进行配置变更，管理比较复杂。
+
+此外，多实例场景下 LoongCollector 的版本信息、运行状态等也缺乏统一的监控。因此，需要提供全局管控服务用于对 LoongCollector 的采集配置、版本信息、运行状态等进行统一的管理。
+
+社区 [ConfigServer](https://github.com/iLogtail/ConfigServer) 就是这样的一款管控工具，目前支持：
+
+* LoongCollector 注册到 ConfigServer
+* 以 Agent 组的形式对 LoongCollector 进行统一管理
+* 远程批量配置 LoongCollector 的采集配置
+* 监控 LoongCollector 的运行状态
+
+采集器通过心跳上报实例信息并获取配置变更。V1 上报的版本号只表示客户端记录的版本。要跟踪配置的应用状态，请使用 V2，并核对实际采集结果。
 
 先核对服务端的协议版本。社区 [ConfigServer 的路由](https://github.com/iLogtail/ConfigServer/blob/fd64f6c98c137ac1e57391788bc423f53c32804a/router/router.go)对应 V1，使用 `/Agent/HeartBeat`。实现 V2 协议的服务端使用 `/Agent/Heartbeat`。两者的请求结构、标签语义和配置文件格式均有区别，详见[通信协议](communication-protocol.md)。
 

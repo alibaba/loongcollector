@@ -8,6 +8,8 @@
 
 ## Description
 
+ClashX records network activity in `com.west2online.ClashX.log` when it connects through a network node. The log includes the local IP address and port, the destination domain, and the node in use. Look for the log file under `Library/Logs/ClashX` in your home directory.
+
 Extract the connection time, source IPv4 address and port, destination host and port, matching rule, and node from an exported `com.west2online.ClashX.log` sample. This example handles only entries with the `[info] [TCP]` prefix that contain both `match` and `using`. Redact domain and node names first.
 
 ## Sample input

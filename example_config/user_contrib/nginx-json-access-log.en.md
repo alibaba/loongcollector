@@ -4,6 +4,8 @@
 
 ## Description
 
+You can configure Nginx to produce structured access logs in JSON format. If a nested JSON object is serialized as a string, use the following configuration to expand it.
+
 This example writes a JSON string to the `data` field in each access log entry. The first pass parses the outer object. The second parses `data` and prefixes the nested keys with `data.`.
 
 Place the following directives in the Nginx `http` block. The `map` directive generates a fixed test value, and `escape=json` escapes the double quotes in that value. For live collection, set `FilePaths` in the YAML to the absolute path specified by `access_log`. Make sure the directory exists, Nginx can write the file, and the collector can read it. You can use the sample below without starting Nginx. Avoid logging request headers or bodies that may contain credentials.

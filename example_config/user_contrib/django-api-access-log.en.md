@@ -8,7 +8,9 @@
 
 ## Description
 
-Django logs can contain both access records and application messages. This example selects access records with a double-quoted request line, then extracts the request time, method, request target, HTTP version, status code, and response size in bytes. Remove sensitive query parameters from the request target first.
+Django applications can produce framework debug logs, custom debug messages, and access logs for RESTful APIs. This example shows how to collect RESTful API access logs with LoongCollector.
+
+This example selects access records with a double-quoted request line, then extracts the request time, method, request target, HTTP version, status code, and response size in bytes. Remove sensitive query parameters from the request target first.
 
 ## Sample input
 

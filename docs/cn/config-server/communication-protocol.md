@@ -1,5 +1,7 @@
 # 通信协议
 
+由 LoongCollector 社区联合哔哩哔哩共同建设。
+
 本页区分社区 ConfigServer 的 V1 接口和 LoongCollector 支持的 V2 Agent 协议。开始接入前请先核对[实例配置](usage-instructions.md)。
 
 ## 通用参数

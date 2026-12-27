@@ -8,6 +8,8 @@
 
 ## Description
 
+The `Apache ErrorLog` records errors, warnings, and other diagnostic messages from Apache HTTP Server. Messages in the error log can have different severity levels.
+
 This example uses [Grok](../../docs/en/plugins/processor/extended/processor-grok.md) to parse error entries with `pid`, `tid`, and client information. The `client` field keeps the address and port together to avoid splitting IPv6 addresses at colons. Adjust the pattern if your logs omit the thread ID or client information.
 
 ## Sample input

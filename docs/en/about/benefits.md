@@ -1,16 +1,20 @@
-# Benefits
+# Product advantages
 
-LoongCollector combines a C++ collection core, Go plugins, and SPL processing in a single pipeline. To evaluate it, use a representative log line or a set of real metrics. Keep the source and destination the same as you check each capability.
+Fluent Bit, OpenTelemetry Collector, and Vector are all well regarded in the observability community. Fluent Bit is known for its small footprint and speed. As a CNCF project, OpenTelemetry has built a rich ecosystem around the Collector. With Datadog's backing, Vector offers another way to process data by combining Observability Pipelines with the Vector Remap Language (VRL).
 
-| Category | What to check | How to verify it in LoongCollector |
-| --- | --- | --- |
-| Collection | Logs | The [file input](../plugins/input/native/input-file.md) handles file rotation, multiline records, and container discovery. Specify exactly one path in `FilePaths`. Use wildcards in that path to match multiple files. |
-| Collection | Containers | Filter [container output](../plugins/input/native/input-container-stdio.md) by namespace, Pod, container name, or label. Keep the metadata you need in group tags. |
-| Collection | Metrics and traces | Scrape metrics with [Prometheus](../plugins/input/native/input-prometheus.md) or receive telemetry over [OTLP](../plugins/input/extended/service-otlp.md). Check which event types the output plugin supports. |
-| Performance and reliability | Throughput and resource use | Measure CPU usage, memory, backlog, and actual writes on the target host. See the [container collection benchmark](../benchmark/performance-compare-with-filebeat.md) for a comparison method. |
-| Performance and reliability | Restart recovery | Store checkpoints in a persistent, writable [data directory](../installation/loongcollector-dir.md). Write sequentially numbered test records and check for gaps or duplicates across restarts and file rotations. |
-| Programmability | Plugins and processing languages | Write [C++ or Go plugins](../developer-guide/plugin-development/plugin-development-guide.md) or express log processing rules in [SPL](../plugins/processor/spl/processor-spl-native.md). |
-| Management | Local and centralized configuration | Continuous collection configurations reload when local files change. Use [ConfigServer](../config-server/usage-instructions.md) to distribute configurations centrally. |
-| Management | Kubernetes deployment | Deploy a [DaemonSet](../installation/start-with-k8s.md) on the nodes and distribute configuration through a ConfigMap. Verify output from one test container before broadening the filters. |
+LoongCollector started with logs. As we expand its support for metrics and traces, our aim is to collect more kinds of telemetry with a single agent. We focus on performance, stability, flexible configuration, and programmability. Our management tools let teams manage large numbers of collection configurations across a fleet.
 
-Other collectors have different configuration models. When comparing [Fluent Bit pipelines](https://docs.fluentbit.io/manual/concepts/data-pipeline), [OpenTelemetry Collector components](https://opentelemetry.io/docs/collector/), and [Vector data flows](https://vector.dev/docs/introduction/concepts/), check protocols, field types, filters, retries, and persistence separately.
+> This table preserves the community's comparison at the time of writing. The performance figures reflect the workloads tested then. Features may vary across releases of each project.
+
+| Category | Capability | LoongCollector | Fluent Bit | OpenTelemetry Collector | Vector |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Collection | Logs | Strong. Many input and processing plugins.<br/>Particularly well suited to Kubernetes, with container stdout collection and automatic tagging. | Strong | Moderate | Moderate |
+| | Metrics | Good. Native host metrics and Prometheus scraping.<br/>Further eBPF enhancements planned. | Moderate. Early stages. | Good. Broad coverage of sources, though many were in Alpha. | Moderate |
+| | Traces | Moderate. Primarily forwarding. | Moderate. Primarily forwarding. | Strong | Moderate |
+| Performance and reliability | Throughput and resource use | High performance. 200 MB/s per CPU core in minimal log collection mode.<br/>Low resource use. | High performance.<br/>Low resource use. | Moderate performance.<br/>High resource use. | Moderate performance.<br/>Moderate resource use. |
+| | Reliability | Checkpointing<br/>Multilevel queues with high and low watermarks<br/>Tenant isolation<br/>Process-wide resource controls | Optional disk buffering<br/>Checkpointing | Optional disk buffering<br/>Common retry framework for exporters | Buffer model<br/>Event acknowledgments |
+| Programmability | Plugin development languages | C++, Go | C++, Go, Lua, WebAssembly | Go | Rust |
+| | Advanced data processing | High-performance processing and orchestration with SPL | SQL-based stream processor | OpenTelemetry Transformation Language (OTTL) | VRL |
+| | Pipeline composition | Combine plugins written in different languages | Match tags | Connectors | Specify upstream components in the inputs setting |
+| Management | Fleet management | Open management protocol<br/>Machine groups and heartbeats<br/>Configuration hot reload<br/>ConfigServer implementation | None | OpAMP server | None |
+| | Kubernetes Operator<br/>and CRDs | Supported in the commercial edition. Open source support planned. | Fluent Operator | OpenTelemetry Operator | None |

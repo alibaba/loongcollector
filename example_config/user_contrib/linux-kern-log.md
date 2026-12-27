@@ -8,7 +8,9 @@
 
 ## 描述
 
-部分 Linux 系统将内核消息写入 `/var/log/kern.log`。本例解析传统 syslog 前缀和方括号内的内核时间。`uptime_seconds` 是相对时间，请勿把它当作 Unix 时间戳。只有 systemd 日志的主机可参考 [Journal 采集](../../docs/cn/plugins/input/extended/service-journal.md)。
+内核是操作系统的核心组件，负责管理系统资源。Ubuntu 等系统可以通过系统日志服务将内核消息写入 `/var/log/kern.log`。
+
+本例解析传统 syslog 前缀和方括号内的内核时间。`uptime_seconds` 是相对时间，请勿把它当作 Unix 时间戳。只有 systemd 日志的主机可参考 [Journal 采集](../../docs/cn/plugins/input/extended/service-journal.md)。
 
 ## 日志输入样例
 

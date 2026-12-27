@@ -4,28 +4,30 @@
 
 该系列后续版本见 [v1.8.8](https://github.com/alibaba/loongcollector/releases/tag/v1.8.8)。
 
+发版日期沿用项目原始记录，可能与 GitHub 上的发布时间不同。
+
 ## 1.8.4
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2024-01-02
+发版日期：2024 年 1 月 2 日
 
 优化
 
-* Go 性能剖析插件使用本机的实际 IP 地址上报数据 [#1281](https://github.com/alibaba/loongcollector/pull/1281)
+* goprofile插件上报数据中使用机器的IP地址 [#1281](https://github.com/alibaba/loongcollector/pull/1281)
 
 问题修复
 
-* 修复正则配置中 `time_key` 未默认为 `time` 的兼容性问题 [#1272](https://github.com/alibaba/loongcollector/pull/1272)
-* 修复 libcurl 未设置 `CURLOPT_NOSIGNAL` 偶发崩溃的问题 [#1286](https://github.com/alibaba/loongcollector/pull/1286)
+* 修复正则配置time_key没有默认设置为time的兼容性问题 [#1272](https://github.com/alibaba/loongcollector/pull/1272)
+* 修复使用libcurl因没有设置CURLOPT_NOSIGNAL导致偶尔崩溃的问题 [#1286](https://github.com/alibaba/loongcollector/pull/1286)
 * 修复原生分隔符解析插件解析行首有空格的日志时字段错乱的问题 [#1288](https://github.com/alibaba/loongcollector/pull/1288)
 * 修复原生插件丢弃超时日志时区处理错误的问题 [#1293](https://github.com/alibaba/loongcollector/pull/1293)
-* 修复原生 JSON 解析器处理带 `content` 键的对象时错误保留原始 `content` 字段的问题 [#1295](https://github.com/alibaba/loongcollector/pull/1295)
-* 修复原生分隔符解析插件的内存泄漏 [#1299](https://github.com/alibaba/loongcollector/pull/1299)
+* 修复解析任意含有content key的json后，原生JSON插件总是错误保留原始content字段的问题 [#1295](https://github.com/alibaba/loongcollector/pull/1295)
+* 修复原生分隔符插件的内存泄露问题 [#1299](https://github.com/alibaba/loongcollector/pull/1299)
 * 修复因检查点转储早于目录注册导致的日志重复问题 [#1301](https://github.com/alibaba/loongcollector/pull/1301)
-* 修复飞天日志解析器无法识别带逗号的时间戳的问题 [#1302](https://github.com/alibaba/loongcollector/pull/1302)
-* 如果原生解析失败并选择保留原始日志，原始日志仅保留在 `__raw_log__` 中，避免与 `content` 字段重复 [#1304](https://github.com/alibaba/loongcollector/pull/1304)
-* 修复 Kubernetes Pod 使用主机网络时容器 IP 偶尔为空的问题 [#1280](https://github.com/alibaba/loongcollector/pull/1280)
+* 修复飞天日志无法解析带逗号时间格式的兼容性问题 [#1302](https://github.com/alibaba/loongcollector/pull/1302)
+* 如果原生解析失败并选择保留原始日志，原始日志将仅保留在__raw_log__而不再保留在content字段以避免数据重复 [#1304](https://github.com/alibaba/loongcollector/pull/1304)
+* 修复K8s集群Pod网络为HostNetwork时获取到的容器IP有时为空的问题 [#1280](https://github.com/alibaba/loongcollector/pull/1280)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.8.4.md)
 
@@ -48,17 +50,17 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-12-07
+发版日期：2023 年 12 月 7 日
 
 问题修复
 
-* 修复 #1216 引入的日志重复采集问题 [#1232](https://github.com/alibaba/loongcollector/pull/1232)
-* 修复容器信息中存在 `nil` 字段时插件崩溃的问题 [#1247](https://github.com/alibaba/loongcollector/pull/1247)
-* 修复 `ProcessorParseDelimiterNative` 误读下一行数据的问题 [#1250](https://github.com/alibaba/loongcollector/pull/1250)
-* 修复发生反压时文件可能无法读完的问题 [#1251](https://github.com/alibaba/loongcollector/pull/1251)
-* 修复 `plugin_export` 发生 panic 时插件崩溃的问题 [#1252](https://github.com/alibaba/loongcollector/pull/1252)
-* 修复解析飞天日志时可能崩溃的问题 [#1253](https://github.com/alibaba/loongcollector/pull/1253)
-* 修复飞天日志解析结果相互粘连的问题 [#1255](https://github.com/alibaba/loongcollector/pull/1255)
+* 修复因#1216引入的日志重复采集问题 [#1232](https://github.com/alibaba/loongcollector/pull/1232)
+* 修复container info含nil字段导致的插件崩溃 [#1247](https://github.com/alibaba/loongcollector/pull/1247)
+* 修复ProcessorParseDelimiterNative解析携带下一行数据的问题 [#1250](https://github.com/alibaba/loongcollector/pull/1250)
+* 修复在反压情况下可能出现的文件无法读完的问题 [#1251](https://github.com/alibaba/loongcollector/pull/1251)
+* 修复plugin_export panic导致插件崩溃的问题 [#1252](https://github.com/alibaba/loongcollector/pull/1252)
+* 修复解析Apsara格式日志导致的崩溃问题 [#1253](https://github.com/alibaba/loongcollector/pull/1253)
+* 修复解析 Apsara 格式日志时数据黏连问题 [#1255](https://github.com/alibaba/loongcollector/pull/1255)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.8.3.md)
 
@@ -81,19 +83,19 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-11-08
+发版日期：2023 年 11 月 8 日
 
 问题修复
 
-* 修复字符串内存复用导致 Prometheus 插件发送错误指标名的问题 [#1201](https://github.com/alibaba/loongcollector/pull/1201)
-* 修复采集多个 SkyWalking 实例时丢失 JVM 指标的问题 [#1163](https://github.com/alibaba/loongcollector/pull/1163)
-* 修复 Elasticsearch 输出插件开启 TLS 后启动失败的问题 [#1157](https://github.com/alibaba/loongcollector/issues/1157)
-* 修复 Java 和 Go 调用栈相同时性能剖析数据类型错误的问题 [#1187](https://github.com/alibaba/loongcollector/pull/1187)
-* 修复从 1.3 之前的版本升级时本地发送缓冲区丢失的问题 [#1199](https://github.com/alibaba/loongcollector/pull/1199)
-* 修复 `strptime_ns` 解析 `%c` 时与 `strptime` 行为不一致的问题 [#1204](https://github.com/alibaba/loongcollector/pull/1204)
-* 修复提取 Topic 的键名不支持下划线的问题 [#1205](https://github.com/alibaba/loongcollector/pull/1205)
-* 修复配置多个 JMXFetch 实例时进程状态异常的问题 [#1210](https://github.com/alibaba/loongcollector/pull/1210)
-* 修复被采集容器的工作集内存（WSS）持续增长的问题 [#1216](https://github.com/alibaba/loongcollector/pull/1216)
+* 修复因字符串内存重用导致Prometheus插件发送错误数据 [#1201](https://github.com/alibaba/loongcollector/pull/1201)
+* 修复采集多个SkyWalking实例时丢失JVM指标的问题 [#1163](https://github.com/alibaba/loongcollector/pull/1163)
+* 修复 Elasticsearch Flusher 开启 TLS 后启动失败的问题 [#1157](https://github.com/alibaba/loongcollector/issues/1157)
+* 修复Profiling在相同Java/Go堆栈下类型错误问题 [#1187](https://github.com/alibaba/loongcollector/pull/1187)
+* 修复从1.3之前的版本升级时本地send buffer丢失的问题 [#1199](https://github.com/alibaba/loongcollector/pull/1199)
+* 修复strptime_ns解析%c与原有 strptime存在差异的问题 [#1204](https://github.com/alibaba/loongcollector/pull/1204)
+* 修复topic提取命名不支持带下划线的问题 [#1205](https://github.com/alibaba/loongcollector/pull/1205)
+* 修复存在多个jmxfetch配置时jmxfetch状态异常 [#1210](https://github.com/alibaba/loongcollector/pull/1210)
+* 修复被采集容器内存WSS增长的问题 [#1216](https://github.com/alibaba/loongcollector/pull/1216)
 * 修复采集路径黑名单配置错误没有日志提示的问题 [#1218](https://github.com/alibaba/loongcollector/pull/1218)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.8.1.md)
@@ -117,39 +119,39 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-10-11
+发版日期：2023 年 10 月 10 日
 
 新功能
 
-* 重构 C++ 流水线，将处理阶段插件化 [#995](https://github.com/alibaba/loongcollector/pull/995)
-* 多行切分新增 `continue` 和 `end` 模式，支持组合多种模式 [#978](https://github.com/alibaba/loongcollector/pull/978)
-* 支持在读取超时后切分日志行 [#1067](https://github.com/alibaba/loongcollector/pull/1067)
-* SLS 输出插件支持纳秒级日志时间 [#1097](https://github.com/alibaba/loongcollector/issues/1097)
+* C++流水线重构，处理流程插件化 [#995](https://github.com/alibaba/loongcollector/pull/995)
+* 多行切分新增continue/end模式，支持多个模式组合 [#978](https://github.com/alibaba/loongcollector/pull/978)
+* 支持超时切分行 [#1067](https://github.com/alibaba/loongcollector/pull/1067)
+* SLS Flusher 支持纳秒级日志时间 [#1097](https://github.com/alibaba/loongcollector/issues/1097)
 * 新增全局主机路径黑名单 [#1073](https://github.com/alibaba/loongcollector/pull/1073)
 * 新增 OpenTelemetry 指标解析插件 `processor_otel_metric` [#1130](https://github.com/alibaba/loongcollector/pull/1130)
-* 通过环境变量创建采集配置时支持添加资源标签
+* 环境变量方式创建采集配置时添加资源标签 [#1147](https://github.com/alibaba/loongcollector/commit/0a93461c595d1381f45bb8393da474cb6aaafd16)
 
 优化
 
-* 构建镜像中的 GCC 升级到 9.3.1 [#1108](https://github.com/alibaba/loongcollector/pull/1108)
-* Kafka V2 输出插件支持为消息添加消息头 [#1065](https://github.com/alibaba/loongcollector/issues/1065)
-* 缓存未构成完整行的日志，减少读取文件时的系统调用 [#1142](https://github.com/alibaba/loongcollector/pull/1142)
+* 编译镜像GCC升级到9.3.1 [#1108](https://github.com/alibaba/loongcollector/pull/1108)
+* Kafka V2插件支持写数据时增加header [#1065](https://github.com/alibaba/loongcollector/issues/1065)
+* 缓存未构成完整行的日志，减少读文件系统调用 [#1142](https://github.com/alibaba/loongcollector/pull/1142)
 * 支持使用环境变量控制日志打印级别 [#959](https://github.com/alibaba/loongcollector/issues/959)
-* 输出插件支持将数据展开为扁平结构 [#1112](https://github.com/alibaba/loongcollector/pull/1112)
-* SkyWalking 插件支持采集 `db.connection_string` 标签 [#1131](https://github.com/alibaba/loongcollector/pull/1131)
-* 统一 V1 指标模型的格式化方式 [#1060](https://github.com/alibaba/loongcollector/pull/1060)
-* 校验网卡 IP，提高主机 IP 的识别准确性 [#1019](https://github.com/alibaba/loongcollector/pull/1019)
+* 支持flusher输出时使用扁平格式 [#1112](https://github.com/alibaba/loongcollector/pull/1112)
+* skywalking插件支持捕获`db.connection_string`标签 [#1131](https://github.com/alibaba/loongcollector/pull/1131)
+* 统一对metrics V1模型的格式化处理 [#1060](https://github.com/alibaba/loongcollector/pull/1060)
+* 校验网卡IP以获取更精确地主机IP [#1019](https://github.com/alibaba/loongcollector/pull/1019)
 
 问题修复
 
-* 修复挂载卷的 StatefulSet 迁移到其他节点时重复采集的问题 [#1081](https://github.com/alibaba/loongcollector/issues/1081)
-* 修复 JSON 处理插件支持数组解析后引入的兼容性问题 [#1088](https://github.com/alibaba/loongcollector/issues/1088)
-* 修复空文件复用 inode 后采集结果中的文件名错误的问题 [#1102](https://github.com/alibaba/loongcollector/issues/1102)
-* 修复根据检查点重新打开文件导致容器无法退出的问题 [#1109](https://github.com/alibaba/loongcollector/pull/1109)
-* 修复标准输出文件路径为符号链接时无法采集容器标准输出的问题 [#1037](https://github.com/alibaba/loongcollector/issues/1037)
+* 解决采集有挂载卷的statefulset漂移到不同节点时数据重复采集的问题 [#1081](https://github.com/alibaba/loongcollector/issues/1081)
+* 修复json processor支持array解析后的兼容性问题 [#1088](https://github.com/alibaba/loongcollector/issues/1088)
+* 修复空文件inode复用后导致采集到的日志文件名错误的问题 [#1102](https://github.com/alibaba/loongcollector/issues/1102)
+* 修复因checkpoint重新打开文件导致容器无法退出的问题 [#1109](https://github.com/alibaba/loongcollector/pull/1109)
+* 修复stdout文件路径为软链时无法采集容器stdout的问题 [#1037](https://github.com/alibaba/loongcollector/issues/1037)
 * 修复飞天日志时间无法调整时区的问题 [#1123](https://github.com/alibaba/loongcollector/pull/1123)
-* 修复 JSON 日志末尾没有换行符时可能解析错误的问题 [#1126](https://github.com/alibaba/loongcollector/issues/1126)
-* 修复数据开头包含无效 JSON 时解析异常的问题 [#1161](https://github.com/alibaba/loongcollector/issues/1161)
+* 修复json模式日志最后没有回车可能解析不正确的问题 [#1126](https://github.com/alibaba/loongcollector/issues/1126)
+* 修复读取到的数据开头含有非法 JSON 时 JSON解析异常的问题 [#1161](https://github.com/alibaba/loongcollector/issues/1161)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.8.0.md)
 
@@ -172,36 +174,37 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-08-21
+发版日期：2023 年 8 月 20 日
 
 新功能
 
-* 新增命令输出采集插件 `input_command` [#925](https://github.com/alibaba/loongcollector/pull/925)
-* 新增将日志转成 SLS 指标的插件 `processor_log_to_sls_metric` [#955](https://github.com/alibaba/loongcollector/pull/955)
+* 新增命令执行结果采集插件 input_command [#925](https://github.com/alibaba/loongcollector/pull/925)
+* 新增log转sls metric插件 processor_log_to_sls_metric [#955](https://github.com/alibaba/loongcollector/pull/955)
 * 新增 OpenTelemetry 链路解析插件 `processor_otel_trace` [#1028](https://github.com/alibaba/loongcollector/pull/1028)
-* Elasticsearch 输出插件支持批量写入和动态索引 [#979](https://github.com/alibaba/loongcollector/pull/979)
-* HTTP 服务输入插件支持接收原始文本 [#976](https://github.com/alibaba/loongcollector/issues/976)
-* JSON 处理插件支持解析数组 [#972](https://github.com/alibaba/loongcollector/pull/972)
+* Elasticsearch flusher支持动态索引 [#979](https://github.com/alibaba/loongcollector/pull/979)
+* HTTP Server支持接收原始文本 [#976](https://github.com/alibaba/loongcollector/issues/976)
+* Json processor支持解析数组 [#972](https://github.com/alibaba/loongcollector/pull/972)
 
 优化
 
-* `service_prometheus` 支持在 Kubernetes 中扩缩容 [#932](https://github.com/alibaba/loongcollector/pull/932)
-* containerd 容器采集支持自定义和自动发现根文件系统路径 [#985](https://github.com/alibaba/loongcollector/pull/985)
-* 优化纳秒时间戳解析性能，并支持 Windows [#1026](https://github.com/alibaba/loongcollector/pull/1026)
-* 避免文件连续 30 天未更新后重新写入时触发重复采集
-* 新增 C++ 核心单元测试的持续集成流程 [#951](https://github.com/alibaba/loongcollector/pull/951)
+* service_prometheus支持K8s中自动伸缩 [#932](https://github.com/alibaba/loongcollector/pull/932)
+* containerd容器采集支持自定义rootfs路径和自动发现路径 [#985](https://github.com/alibaba/loongcollector/pull/985)
+* 纳秒级高精度时间性能优化和windows支持 [#1026](https://github.com/alibaba/loongcollector/pull/1026)
+* 避免文件30天无更新后写入导致的重复采集问题 [#1039](https://github.com/alibaba/loongcollector/commit/f50c7a8175b9593d7bcddc4854366d9358288d61)
+* 添加C++ Core UT流水线 [#951](https://github.com/alibaba/loongcollector/pull/951)
 
 问题修复
 
-* 修复 `service_go_profile` 可能发生 panic 的问题 [#1036](https://github.com/alibaba/loongcollector/pull/1036)
-* 修复使用 Zstandard 压缩时批量发送失败的问题 [#1006](https://github.com/alibaba/loongcollector/pull/1006)
-* 修复 `service_otlp` 插件无法退出的问题
-* 修复通过环境变量创建配置时 TTL 值非法与留空的处理方式不一致的问题 [#1045](https://github.com/alibaba/loongcollector/issues/1045)
-* 修复仅收到容器删除事件时，文件描述符未释放导致容器无法退出的问题 [#986](https://github.com/alibaba/loongcollector/issues/986)
-* 为 `metric_system_v2` 采集磁盘指标设置超时，防止阻塞其他指标的采集 [#933](https://github.com/alibaba/loongcollector/pull/933)
-* 修复存在 `apsara_log_conf.json` 时未创建 `snapshot` 目录的问题 [#944](https://github.com/alibaba/loongcollector/issues/944)
-* 修复 OTLP 输出插件发送的时间戳始终对应 1970-01-01 的问题 [#1031](https://github.com/alibaba/loongcollector/issues/1031)
-* 修复配置更新后 ConfigServer 误发删除指令的问题 [#1023](https://github.com/alibaba/loongcollector/pull/1023)
+* 修复 service_go_profile可能panic的问题 [#1036](https://github.com/alibaba/loongcollector/pull/1036)
+* 修复zstd批量发送问题 [#1006](https://github.com/alibaba/loongcollector/pull/1006)
+* 修复service_otlp插件无法退出的问题 [#1040](https://github.com/alibaba/loongcollector/commit/5eb99e8a2b5417116569437813705beda40872aa)
+* 修复env创建配置时ttl值非法与空行为不一致的问题 [#1045](https://github.com/alibaba/loongcollector/issues/1045)
+* 修复当只有容器删除事件时容器因fd所得无法退出的问题 [#986](https://github.com/alibaba/loongcollector/issues/986)
+* 为 `metric_system_v2` 插件采集disk metrics增加超时避免卡死 [#933](https://github.com/alibaba/loongcollector/pull/933)
+* 修复profile中相同的容器内文件路径数据互相覆盖的问题 [#1034](https://github.com/alibaba/loongcollector/issues/1034)
+* 修复apsara_log_conf.json文件存在时不创建snapshot目录的问题 [#944](https://github.com/alibaba/loongcollector/issues/944)
+* 修复otlp flusher时间戳总为1970-01-01的问题 [#1031](https://github.com/alibaba/loongcollector/issues/1031)
+* 修复config更新后config server下发为删除的问题 [#1023](https://github.com/alibaba/loongcollector/pull/1023)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.7.1.md)
 
@@ -225,17 +228,17 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-07-03
+发版日期：2023 年 7 月 2 日
 
 新功能
 
-* 写入 SLS 时支持纳秒级时间戳 [#952](https://github.com/alibaba/loongcollector/pull/952)
+* 写入SLS支持纳秒级高精度时间 [#952](https://github.com/alibaba/loongcollector/pull/952)
 
 优化
 
-* Go 版本升级到 1.19 [#936](https://github.com/alibaba/loongcollector/pull/936)
-* 为 `metric_system_v2` 采集磁盘指标设置超时，防止阻塞其他指标的采集 [#933](https://github.com/alibaba/loongcollector/pull/933)
-* 新增超长日志切分失败告警 [#915](https://github.com/alibaba/loongcollector/pull/915)
+* Go版本升级到1.19 [#936](https://github.com/alibaba/loongcollector/pull/936)
+* 为metric_system_v2收集磁盘指标添加超时，避免影响其他指标采集 [#933](https://github.com/alibaba/loongcollector/pull/933)
+* 增加日志超长切分失败告警 [#915](https://github.com/alibaba/loongcollector/pull/915)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.7.0.md)
 
@@ -258,36 +261,40 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-06-09
+发版日期：2023 年 6 月 8 日
 
 新功能
 
-* 支持将 `service_otlp` 和 `service_http_server` 采集的 OpenTelemetry 指标转换为 SLS 指标并写入时序库
-* 新增 InfluxDB 格式的 `DecodeV2` 解码方法 [#846](https://github.com/alibaba/loongcollector/pull/846)
-* 纯 Go 模式支持从文件读取并将结果写入文件的测试
-* `metric_meta_kubernetes` 支持采集 [Kruise](https://github.com/openkruise/kruise) 自定义资源的元数据 [#878](https://github.com/alibaba/loongcollector/pull/878)
-* 新增 ConfigServer UI 使用说明，将浏览器传递请求体的接口从 GET 改为 POST [#894](https://github.com/alibaba/loongcollector/pull/894)
-* `service_otlp` 支持 gzip 解压缩 [#875](https://github.com/alibaba/loongcollector/issues/875)
-* 为 Prometheus 增加更多服务发现方式 [#890](https://github.com/alibaba/loongcollector/pull/890)
+* 新增OpenTelemetry指标格式转换SLS指标格式，支持将service_otlp和service_http_server插件采集的OpenTelemetry指标数据写入SLS时序库 [#827](https://github.com/alibaba/loongcollector/commit/9cb373bb755fdcb5a455a9f472466dc4d0afb815)
+* 新增InfluxDB格式DecodeV2解码方法 [#846](https://github.com/alibaba/loongcollector/pull/846)
+* 纯Go运行模式支持文件输入到文件文件输出测试 [#869](https://github.com/alibaba/loongcollector/commit/5f664c348e8a7ef215b24136784830e2b4baf6a2)
+* `metric_meta_kubernetes`插件支持采集[Kruise](https://github.com/openkruise/kruise) CRD元数据 [#878](https://github.com/alibaba/loongcollector/pull/878)
+* ConfigServer UI支持和协议使用POST方式替代GET方式传递数据 [#894](https://github.com/alibaba/loongcollector/pull/894)
+* `service_otlp`插件支持gzip解压缩 [#875](https://github.com/alibaba/loongcollector/issues/875)
+* 支持Prometheus更多服务发现 [#890](https://github.com/alibaba/loongcollector/pull/890)
 
 优化
 
-* 改善 `flusher_pulsar` 和 `flusher_kafka_v2` 使用固定 Topic 时的性能 [#824](https://github.com/alibaba/loongcollector/pull/824)
-* 将 Kafka 客户端 Sarama 升级到 1.38.1，并适配相关插件 [#600](https://github.com/alibaba/loongcollector/issues/600)
-* 优化 Prometheus 协议解析，原版本测试报告的性能提升约为 20% [#866](https://github.com/alibaba/loongcollector/pull/866)
-* 改进 `processor_desensitize` 的处理性能
+* 优化`flusher_pulsar`、`flusher_kafka_v2`在静态topic下场景性能 [#824](https://github.com/alibaba/loongcollector/pull/824)
+* 升级Kafka客户端sarama版本到1.38.1，并对Kafka相关插件进行匹配改造 [#600](https://github.com/alibaba/loongcollector/issues/600)
+* 优化Prometheus协议解析性能约20% [#866](https://github.com/alibaba/loongcollector/pull/866)
+* 优化`processor_desensitize`性能 20-80% [#891](https://github.com/alibaba/loongcollector/commit/00d6e7e6b515c17571948b75ca1f6d610012e1ef)
+* SLS监控统计日志中增加ConfigName和Tag，以区分不同配置和容器 [#905](https://github.com/alibaba/loongcollector/pull/905) [#840](https://github.com/alibaba/loongcollector/pull/840)
 
 问题修复
 
-* 修复 `metric_system_v2` 在多分区场景下重复计算磁盘容量的问题 [#835](https://github.com/alibaba/loongcollector/pull/835)
-* 修复读取已退出容器的环境变量并应用其采集配置的问题 [#825](https://github.com/alibaba/loongcollector/pull/825)
-* 修复将日志转换为 JSON 时意外进行 HTML 转义的问题 [#857](https://github.com/alibaba/loongcollector/pull/857)
-* 修复可能导致 ConfigServer 崩溃的多个问题
-* 修复多份采集配置监控同一容器目录时，文件描述符未关闭导致容器无法退出的问题 [#872](https://github.com/alibaba/loongcollector/issues/872)
-* 修复 `processor_gotime` 无法将目标时区设为 UTC 的问题 [#829](https://github.com/alibaba/loongcollector/issues/829)
-* 修复多行正则加速模式下开头不匹配的日志行丢失的问题 [#902](https://github.com/alibaba/loongcollector/issues/902)
-* 修复多行正则切分后行尾多出换行符的问题 [#896](https://github.com/alibaba/loongcollector/issues/896)
-* 修复 `processor_string_replace` 正则表达式未匹配时字段丢失的问题
+* 修复网络异常时，异常高频访问ECS Meta的问题 [#851](https://github.com/alibaba/loongcollector/issues/851)
+* 修复`metric_system_v2`插件在多分区情况下采集磁盘容量重复计算的问题 [#835](https://github.com/alibaba/loongcollector/pull/835)
+* 修复会应用已退出容器env采集配置的问题 [#825](https://github.com/alibaba/loongcollector/pull/825)
+* 修复Converter将日志转为JSON时，误将字符HTML转义的问题 [#857](https://github.com/alibaba/loongcollector/pull/857)
+* 修复ConfigServer Bug [#876](https://github.com/alibaba/loongcollector/commit/22fa8ae8cbdba0b7e63f75fb352b99e02fc50b71)
+* 修复多个容器文件采集配置指向同一个目录时，容器无法退出的问题 [#872](https://github.com/alibaba/loongcollector/issues/872)
+* 修复`processor_gotime`插件无法表达0时区的问题 [#829](https://github.com/alibaba/loongcollector/issues/829)
+* 修复env采集配置缓存无法过期的问题 [#845](https://github.com/alibaba/loongcollector/issues/845)
+* 修复多行正则加速模式下，读取到的起始行无法匹配时被抛弃的问题 [#902](https://github.com/alibaba/loongcollector/issues/902)
+* 修复多行正则模式下，行尾多余回车的问题 [#896](https://github.com/alibaba/loongcollector/issues/896)
+* 修复通过文件获取容器信息时，文件更新导致容器Label丢失的问题 [#906](https://github.com/alibaba/loongcollector/pull/906)
+* 修复`processor_string_replace`正则不匹配时字段丢失问题 [#892](https://github.com/alibaba/loongcollector/commit/db20a02fee4a619f770b891546083b7435273c7b)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.6.0.md)
 
@@ -311,31 +318,31 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-05-02
+发版日期：2023 年 5 月 1 日
 
 新功能
 
-* 新增扩展插件机制 [#648](https://github.com/alibaba/loongcollector/pull/648)
-* `flusher_http` 支持通过扩展插件自定义鉴权、过滤和熔断策略 [#648](https://github.com/alibaba/loongcollector/pull/648)
-* 新增 Loki 输出插件 `flusher_loki` [#259](https://github.com/alibaba/loongcollector/issues/259)
-* 新增字符串替换插件 `processor_string_replace` [#757](https://github.com/alibaba/loongcollector/pull/757)
-* C++ 加速模式支持从文件读取标签并添加到数据中 [#812](https://github.com/alibaba/loongcollector/issues/812)
-* 新增 SLS 数据服务地址的切换策略 [#802](https://github.com/alibaba/loongcollector/issues/802)
-* 支持通过网络代理获取配置和发送数据 [#806](https://github.com/alibaba/loongcollector/issues/806)
-* 新增 Windows 构建脚本，支持 x86 和 x86-64 架构 [#327](https://github.com/alibaba/loongcollector/issues/327)
-* 支持通过拉取 Go pprof 数据进行性能剖析 [#730](https://github.com/alibaba/loongcollector/issues/730)
-* V2 流水线支持 OTLP 日志模型 [#779](https://github.com/alibaba/loongcollector/issues/779)
+* 新增插件Extension机制 [#648](https://github.com/alibaba/loongcollector/pull/648)
+* flusher\_http插件通过Extension机制支持自定义鉴权、过滤、熔断 [#648](https://github.com/alibaba/loongcollector/pull/648)
+* 新增 Flusher插件: flusher\_loki [#259](https://github.com/alibaba/loongcollector/issues/259)
+* 新增Processor插件: processor\_string\_replace [#757](https://github.com/alibaba/loongcollector/pull/757)
+* 支持在C++加速模式下通过文件为数据自动添加Tag [#812](https://github.com/alibaba/loongcollector/issues/812)
+* 为SLS Data Server Endpoint添加受控的切换策略 [#802](https://github.com/alibaba/loongcollector/issues/802)
+* 支持iLogtail通过网络代理管控和发送数据 [#806](https://github.com/alibaba/loongcollector/issues/806)
+* 添加Windows编译脚本支持编译x86和x86-64版本 [#327](https://github.com/alibaba/loongcollector/issues/327)
+* Profiling功能支持goprofile拉取模式 [#730](https://github.com/alibaba/loongcollector/issues/730)
+* V2流水线完整支持OTLP Log模型 [#779](https://github.com/alibaba/loongcollector/issues/779)
 
 优化
 
-* 默认启用 `enable_env_ref_in_config`，支持在配置中引用环境变量 [#746](https://github.com/alibaba/loongcollector/pull/746)
-* 优化 `processor_split_key_value` 性能，支持解析带引号的值 [#762](https://github.com/alibaba/loongcollector/issues/762)
+* 默认打开enable\_env\_ref\_in\_config选项以支持配置中环境变量替换 [#746](https://github.com/alibaba/loongcollector/pull/746)
+* processor\_split\_key\_value插件性能优化，支持解析带引号的值 [#762](https://github.com/alibaba/loongcollector/issues/762)
 
 问题修复
 
-* 修复 `flusher_kafka_v2` 和 `flusher_pulsar` 中 `TagFieldsRename` 无法重命名部分标签的问题 [#744](https://github.com/alibaba/loongcollector/issues/744)
-* 修复创建查询模式的 Logstore 时无法自动创建索引的问题 [#798](https://github.com/alibaba/loongcollector/issues/798)
-* 修复 `processor_filter_key` 指定多个键时误过滤已匹配日志的问题 [#816](https://github.com/alibaba/loongcollector/issues/816)
+* 修复使用flusher\_kafka\_v2/flusher\_pulsar插件时，TagFieldsRename选项中部分Tag字段无法被重命名的问题 [#744](https://github.com/alibaba/loongcollector/issues/744)
+* 修复创建query模式的logstore时，无法自动创建索引的问题 [#798](https://github.com/alibaba/loongcollector/issues/798)
+* 修复processor\_filter\_key有多个key时即使匹配也过滤日志的问题 [#816](https://github.com/alibaba/loongcollector/issues/816)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.5.0.md)
 
@@ -359,32 +366,33 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2023-03-22
+发版日期：2023 年 3 月 21 日
 
 新功能
 
-* 新增 Pulsar 输出插件 `flusher_pulsar` [#540](https://github.com/alibaba/loongcollector/issues/540)
-* 新增 ClickHouse 输出插件 `flusher_clickhouse` [#112](https://github.com/alibaba/loongcollector/issues/112)
-* 新增 Elasticsearch 输出插件 `flusher_elasticsearch` [#202](https://github.com/alibaba/loongcollector/issues/202)
-* 新增 OpenTelemetry 输入插件 `service_otlp` [#637](https://github.com/alibaba/loongcollector/issues/637)
-* 支持使用 `plugins.yml` 裁剪插件，使用 `external_plugins.yml` 引入外部插件库 [#625](https://github.com/alibaba/loongcollector/issues/625)
-* 新增云主机实例元数据处理插件 `processor_cloud_meta` [#692](https://github.com/alibaba/loongcollector/pull/692)
-* OpenTelemetry 输出插件更名为 `flusher_otlp`，新增指标和链路支持 [#646](https://github.com/alibaba/loongcollector/pull/646)
-* HTTP 输入服务支持 Pyroscope 协议 [#653](https://github.com/alibaba/loongcollector/issues/653)
+* 新增Pulsar输出插件flusher\_pulsar [#540](https://github.com/alibaba/loongcollector/issues/540)
+* 新增ClickHouse输出插件flusher\_clickhouse [#112](https://github.com/alibaba/loongcollector/issues/112)
+* 新增Elasticsearch输出插件flusher\_elasticsearch [#202](https://github.com/alibaba/loongcollector/issues/202)
+* 新增 OpenTelemetry输入插件service\_otlp [#637](https://github.com/alibaba/loongcollector/issues/637)
+* 新增使用plugins.yml裁剪插件和external\_plugins.yml引入外部插件库 [#625](https://github.com/alibaba/loongcollector/issues/625)
+* 新增云主机实例元信息处理插件processor\_cloud\_meta [#692](https://github.com/alibaba/loongcollector/pull/692)
+* 更新OpenTelemetry输出插件新增Metric/Trace支持，同时重命名为flusher\_otlp [#646](https://github.com/alibaba/loongcollector/pull/646)
+* 更新HTTP输入服务新增Pyroscope协议支持 [#653](https://github.com/alibaba/loongcollector/issues/653)
 
 优化
 
-* Kafka V2 输出插件支持 TLS 和 Kerberos 认证 [#601](https://github.com/alibaba/loongcollector/issues/601)
-* HTTP 输出插件支持动态请求头 [#643](https://github.com/alibaba/loongcollector/pull/643)
-* 通过环境变量配置 SLS 时支持设置冷存储等 Logstore 参数 [#687](https://github.com/alibaba/loongcollector/issues/687)
+* 更新Kafka V2 flusher支持TLS和Kerberos认证 [#601](https://github.com/alibaba/loongcollector/issues/601)
+* 更新HTTP输出支持添加动态Header [#643](https://github.com/alibaba/loongcollector/pull/643)
+* 更新通过ENV配置SLS Config新增冷存等Logstore参数支持 [#687](https://github.com/alibaba/loongcollector/issues/687)
 
 问题修复
 
-* 修复使用系统时间或日志时间解析失败时仍调整时区的问题 [#550](https://github.com/alibaba/loongcollector/issues/550)
-* 修复 inode 复用导致重复采集或文件名错乱的问题 [#597](https://github.com/alibaba/loongcollector/issues/597)
+* 修复时区相关问题，使用系统时间和解析日志时间失败时忽略时区调整选项 [#550](https://github.com/alibaba/loongcollector/issues/550)
+* 修复因inode复用导致的日志重复采集或文件名错乱问题 [#597](https://github.com/alibaba/loongcollector/issues/597)
+* 修复Prometheus输入插件自动切换到streaming模式卡死的问题 [#607](https://github.com/alibaba/loongcollector/pull/607)
 * Prometheus 输入插件支持 Prometheus 2.x 的序列失效标记 [#684](https://github.com/alibaba/loongcollector/pull/684)
-* 修复 Grok 插件解析中文时可能卡住的问题 [1.4.0 变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.4.0.md)
-* 修复 1.2.1 引入的容器发现内存占用过高的问题 [#661](https://github.com/alibaba/loongcollector/issues/661)
+* 修复 Grok 插件解析中文时可能卡死的问题 [1.4.0 变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.4.0.md)
+* 修复1.2.1版本中引入的容器发现内存使用过高的问题 [#661](https://github.com/alibaba/loongcollector/issues/661)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.4.0.md)
 
@@ -407,7 +415,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2022-12-14
+发版日期：2022 年 12 月 13 日
 
 新功能
 
@@ -415,8 +423,8 @@ GitHub 发布日期（UTC）：2022-12-14
 
 问题修复
 
-* 修复获取 IP 失败时可能崩溃的问题 [#576](https://github.com/alibaba/loongcollector/issues/576)
-* 修复 ARM 版本无法在 Ubuntu 20.04 上运行的问题 [#570](https://github.com/alibaba/loongcollector/issues/570)
+* 获取IP可能失败并引发崩溃的问题 [#576](https://github.com/alibaba/loongcollector/issues/576)
+* ARM版本无法在Ubuntu 20.04上运行的问题 [#570](https://github.com/alibaba/loongcollector/issues/570)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.3.1.md)
 
@@ -439,31 +447,31 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2022-12-02
+发版日期：2022 年 11 月 30 日
 
 新功能
 
-* 新增支持自定义输出格式的 Kafka 输出插件 [#218](https://github.com/alibaba/loongcollector/issues/218)
-* 支持通过 gRPC 输出 OpenTelemetry 日志 [#418](https://github.com/alibaba/loongcollector/pull/418)
-* 支持通过 HTTP 接收 OpenTelemetry 日志 [#421](https://github.com/alibaba/loongcollector/issues/421)
-* 新增脱敏插件 `processor_desensitize`
-* 写入 SLS 时支持 Zstandard 压缩 [#526](https://github.com/alibaba/loongcollector/issues/526)
+* 新增Kafka新版本输出插件，支持自定义输出格式 [#218](https://github.com/alibaba/loongcollector/issues/218)
+* 支持通过grpc输出OpenTelemetry协议日志 [#418](https://github.com/alibaba/loongcollector/pull/418)
+* 支持通过HTTP接入OpenTelemetry协议日志 [#421](https://github.com/alibaba/loongcollector/issues/421)
+* 新增脱敏插件processor\_desensitize [#525](https://github.com/alibaba/loongcollector/commit/22d4315f6b73667273719572fe96a1f798377a73)
+* 支持写入SLS时使用zstd压缩编码 [#526](https://github.com/alibaba/loongcollector/issues/526)
 
 优化
 
-* 减小发布包中可执行文件的体积 [#433](https://github.com/alibaba/loongcollector/pull/433)
-* 通过环境变量创建 SLS 资源时支持 HTTPS [#505](https://github.com/alibaba/loongcollector/pull/505)
-* 创建 SLS Logstore 时可选择查询模式 [#502](https://github.com/alibaba/loongcollector/pull/502)
-* 使用插件处理日志时支持输出日志在文件中的偏移量 [#395](https://github.com/alibaba/loongcollector/issues/395)
-* 采集容器标准输出时默认保持上下文连续 [#522](https://github.com/alibaba/loongcollector/pull/522)
-* 降低接入 Prometheus 数据时的内存开销 [#524](https://github.com/alibaba/loongcollector/pull/524)
+* 减小发布二进制包大小 [#433](https://github.com/alibaba/loongcollector/pull/433)
+* 使用ENV方式创建SLS资源时支持使用HTTPS协议 [#505](https://github.com/alibaba/loongcollector/pull/505)
+* 支持创建SLS Logstore时选择query mode [#502](https://github.com/alibaba/loongcollector/pull/502)
+* 使用插件处理时也支持输出内容在文件内偏移量 [#395](https://github.com/alibaba/loongcollector/issues/395)
+* 默认支持采集容器标准输出时上下文保持连续 [#522](https://github.com/alibaba/loongcollector/pull/522)
+* Prometheus数据接入内存优化 [#524](https://github.com/alibaba/loongcollector/pull/524)
 
 问题修复
 
-* 修复 Docker 环境下可能的文件描述符泄漏和事件遗漏问题 [#529](https://github.com/alibaba/loongcollector/issues/529)
-* 修复更新配置时文件句柄泄漏的问题 [#420](https://github.com/alibaba/loongcollector/issues/420)
-* 修复某些主机名导致 IP 解析错误的问题 [#517](https://github.com/alibaba/loongcollector/pull/517)
-* 修复多份配置的路径存在父子目录关系时重复采集的问题 [#533](https://github.com/alibaba/loongcollector/issues/533)
+* 修复Docker环境下潜在的FD泄露和事件遗漏问题 [#529](https://github.com/alibaba/loongcollector/issues/529)
+* 修复配置更新时文件句柄泄露的问题 [#420](https://github.com/alibaba/loongcollector/issues/420)
+* IP在特殊主机名下解析错误 [#517](https://github.com/alibaba/loongcollector/pull/517)
+* 修复多个配置路径存在父子目录关系时文件重复采集的问题 [#533](https://github.com/alibaba/loongcollector/issues/533)
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.3.0.md)
 
@@ -486,24 +494,24 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2022-10-13
+发版日期：2022 年 9 月 28 日
 
 新功能
 
-* 新增 PostgreSQL 采集插件
-* 新增 SQL Server 采集插件
-* 新增 Grok 处理插件
-* 支持采集 JMX 性能指标
-* 新增日志上下文聚合插件，支持在处理后浏览上下文和提取日志主题
+* 新增PostgreSQL采集插件。
+* 新增SQL Server采集插件。
+* 新增Grok处理插件。
+* 支持JMX性能指标采集。
+* 新增日志上下文聚合插件，可支持插件处理后的上下文浏览和日志topic提取。
 
 优化
 
-* 支持采集启动后很快退出的容器的标准输出
-* 缩短已退出容器的文件句柄释放时间
+* 支持采集秒退容器的标准输出采集。
+* 缩短已退出容器句柄释放时间。
 
 问题修复
 
-* 修复飞天日志中微秒时间戳的时区处理问题
+* 飞天日志格式微秒时间戳解析。
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.2.1.md)
 
@@ -526,12 +534,12 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2022-08-22
+发版日期：2022 年 8 月 22 日
 
 新功能
 
-* 新增 Logtail CSV 处理插件
-* 支持使用 eBPF 分析四层和七层网络流量，覆盖 HTTP、MySQL、PostgreSQL、Redis 和 DNS 协议
+* 新增Logtail CSV处理插件。
+* 支持通过eBPF进行四层、七层网络流量分析，支持HTTP、MySQL、PgSQL、Redis、DNS协议。
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.1.1.md)
 
@@ -553,12 +561,12 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### 发布记录
 
-GitHub 发布日期（UTC）：2022-07-14
+发版日期：2022 年 6 月 29 日
 
 新功能
 
-* 开源 C++ 核心模块代码
-* `netping` 插件支持 HTTP 探测和 DNS 解析耗时统计
+* 开源C++核心模块代码
+* netping插件支持httping和DNS解析耗时。
 
 [详细变更记录](https://github.com/alibaba/loongcollector/blob/main/changes/v1.1.0.md)
 

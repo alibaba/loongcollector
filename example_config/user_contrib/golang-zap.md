@@ -8,6 +8,8 @@
 
 ## 描述
 
+`zap` 是一个高性能的 Go 语言日志库，支持输出 JSON 格式的日志，并提供 Debug、Info、Warn、Error、Fatal、Panic 等日志级别。
+
 以下示例适用于每行输出一个 JSON 对象的 zap 配置。发生 panic 时，运行时可能在 JSON 后追加纯文本堆栈。使用 `Multiline` 合并续行，先提取首行和可选堆栈，再用 `processor_json` 展开首行。
 
 每个对象必须从行首的 `{` 开始，堆栈中的续行不能以相同的起始标记开头。为避免与事件属性重名，示例为 JSON 键添加 `zap.` 前缀。

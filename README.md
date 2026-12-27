@@ -22,24 +22,41 @@
 
 ## Why LoongCollector?
 
-LoongCollector collects logs, metrics, traces, and profiles from hosts, containers, and applications. It parses and filters events before forwarding them to one or more destinations. To try it without a backend, [collect a single line from a local file](docs/en/installation/quick-start.md).
+LoongCollector is a high-performance, lightweight observability data collector designed for modern cloud-native environments. Born from Alibaba's 15-year journey handling exponential traffic growth and powering tens of millions of deployments, LoongCollector achieved over **10x the throughput** and used over **80% less CPU** than Vector in the [single-line benchmarks below](#-performance-benchmarks). The tests measured peak throughput and CPU usage at a fixed input rate separately.
 
-LoongCollector is the node agent in LoongSuite, Alibaba's observability suite. Choose the components that match your data sources.
+LoongCollector is a key component of LoongSuite (Alibaba's unified observability data collection suite). LoongSuite includes the following key components:
 
-* [LoongCollector](https://github.com/alibaba/loongcollector) collects node and container data, scrapes Prometheus metrics, and supports eBPF network and security monitoring on compatible hosts.
-* [LoongSuite Python Agent](https://github.com/alibaba/loongsuite-python-agent) instruments Python applications.
-* [LoongSuite Go Agent](https://github.com/alibaba/loongsuite-go-agent) instruments Go applications at compile time.
-* [LoongSuite Java Agent](https://github.com/alibaba/loongsuite-java-agent) instruments Java applications.
+* [LoongCollector](https://github.com/alibaba/loongcollector): universal node agent, which provides log collection, Prometheus metric collection, and eBPF-based network and security monitoring.
+* [LoongSuite Python Agent](https://github.com/alibaba/loongsuite-python-agent): a process agent providing instrumentation for Python applications.
+* [LoongSuite Go Agent](https://github.com/alibaba/loongsuite-go-agent): a process agent for Go with compile-time instrumentation.
+* [LoongSuite Java Agent](https://github.com/alibaba/loongsuite-java-agent): a process agent for Java applications.
+* More language agents are planned.
 
-Check [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions) for community meetings and [Bilibili](https://space.bilibili.com/630680534/lists/1530630) for past recordings.
+The LoongSuite open-source community hosts monthly online sharing meetings. The meeting access link for each meeting will be posted to [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions) and shared in the DingTalk and WeChat groups within one week prior to the event. Recordings of past meetings are available on [Bilibili](https://space.bilibili.com/630680534/lists/1530630).
 
 ### 🚀 Core Advantages
 
-- **⚡ Performance**. Native inputs and processors handle file reading, parsing, and batching in C++. Measure throughput with your own data using the [performance test guide](docs/en/developer-guide/test/benchmark.md).
-- **🛡️ Recovery**. File checkpoints track read positions. Persist the [data directory](docs/en/installation/loongcollector-dir.md) across restarts and test your log rotation policy.
-- **🔧 Data sources**. Collect multiple types of telemetry with one agent. Use [Kubernetes discovery](docs/en/installation/start-with-k8s.md) to select workloads by namespace and labels.
-- **🎯 Plugins**. Combine [native and Go plugins](docs/en/plugins/overview.md), or use [SPL](docs/en/plugins/processor/spl/processor-spl-native.md) on supported Linux builds.
-- **⚙️ Management**. Manage configurations locally or through [ConfigServer](docs/en/config-server/usage-instructions.md). Collect internal metrics and alarms to monitor the agent itself.
+- **⚡ High Performance**
+  - Over 10x the peak throughput of Vector in the single-line test, with over 80% less CPU at 10 MB/s
+  - Designed for linear scaling and predictable performance growth
+
+- **🛡️ Production-Ready**
+  - Built on 15+ years of production experience at Alibaba
+  - Powers tens of millions of deployments, collecting hundreds of petabytes daily
+
+- **🔧 All-in-One Collection**
+  - Unified agent for logs, metrics, traces, events, and profiles
+  - Native [Kubernetes support](docs/en/installation/start-with-k8s.md)
+  - eBPF-powered network monitoring and security event collection
+
+- **🎯 Pluggable Architecture**
+  - 100+ [built-in plugins](docs/en/plugins/overview.md) with multi-language development (C++, Go)
+  - Powerful [SPL engine](docs/en/plugins/processor/spl/processor-spl-native.md) for flexible data processing
+
+- **⚙️ Advanced Management**
+  - Remote configuration management via the SLS console, SDK, and Kubernetes Operator in the commercial edition
+  - [ConfigServer integration](docs/en/config-server/usage-instructions.md) for self-managed deployments
+  - Self-monitoring, flow control, resource control, alarms, and statistics collection.
 
 ### 📊 Performance Benchmarks
 
@@ -87,9 +104,15 @@ The processing queue manager uses pipeline priorities to select work. Test compe
 
 The [concurrency limiter](core/collection_pipeline/limiter/ConcurrencyLimiter.cpp) adjusts concurrent sends based on successes and failures. Delivery during outages depends on the flusher, available buffer space, retry limits, and source retention.
 
-## 🏭 Production Validation at Scale
+## 🏭 Production Validation: Battle-Tested at Scale
 
-LoongCollector grew out of the log collector used in Alibaba's Apsara clusters. The [project history](docs/en/about/brief-history.md) describes how the team handled file rotation, network interruptions, bursts of traffic, and the move to containerized workloads. For deployment planning, compare [benchmark results](https://alibaba.github.io/loongcollector/dev/bench/record.html) with measurements under your own workload.
+LoongCollector has been battle-tested in some of the world's most demanding production environments:
+
+- **Alibaba Group**: Powers the entire Alibaba ecosystem including the Double 11 shopping festival
+- **Alibaba Cloud**: Serves tens of thousands of enterprise customers
+- **Ant Group**: Handles financial transaction observability at massive scale
+- **Daily Data Volume**: Hundreds of petabytes of observability data
+- **Deployment Scale**: Tens of millions of active deployments
 
 ## 🚀 Quick Start
 
@@ -183,22 +206,23 @@ To collect logs from another container, follow [Running with Docker](docs/en/ins
 
 ## 🤝 Contributing
 
-Read the [contribution guide](docs/en/contributing/CONTRIBUTING.md) to get started.
+We welcome contributions from the community! Read the [contribution guide](docs/en/contributing/CONTRIBUTING.md) to get started.
 
-- [Report a bug](https://github.com/alibaba/loongcollector/issues) with the version, sanitized configuration, sample input, and expected output.
-- [Improve the documentation](https://github.com/alibaba/loongcollector/labels/documentation) and keep both language versions in sync.
-- [Review pull requests](https://github.com/alibaba/loongcollector/pulls) or [develop a plugin](docs/en/developer-guide/plugin-development/plugin-development-guide.md).
+- **[Report Bugs](https://github.com/alibaba/loongcollector/issues)** - Help us identify and fix issues by including the version, sanitized configuration, input, and expected output
+- **[Improve Documentation](https://github.com/alibaba/loongcollector/labels/documentation)** - Enhance our docs and keep both language versions in sync
+- **[Review Code](https://github.com/alibaba/loongcollector/pulls)** - Review feature proposals and PRs
+- **[Contribute Plugins](docs/en/developer-guide/plugin-development/plugin-development-guide.md)** - Develop new input, processor, or flusher plugins
 
 ## 📞 Contact Us
 
-- [Report bugs and feature requests on GitHub](https://github.com/alibaba/loongcollector/issues)
-- [Join GitHub Discussions](https://github.com/alibaba/loongcollector/discussions)
+- **GitHub Issues**: [Report bugs and feature requests](https://github.com/alibaba/loongcollector/issues)
+- **GitHub Discussions**: [Join community discussions](https://github.com/alibaba/loongcollector/discussions)
 
 ### Community Channels
 
-- [阿里云 SLS on Bilibili](https://space.bilibili.com/630680534)
-- [LoongCollector on Zhihu](https://www.zhihu.com/column/c_1533139823409270785)
-- Scan the code for the LoongCollector community on WeChat or DingTalk.
+- **Bilibili**: [阿里云SLS](https://space.bilibili.com/630680534)
+- **Zhihu**: [LoongCollector社区](https://www.zhihu.com/column/c_1533139823409270785)
+- **WeChat/DingTalk**: LoongCollector社区
 
 <div align="center">
 <img src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/chatgroup/chatgroup_20260203.png" alt="Community QR Code" width="80%"/>
@@ -206,7 +230,7 @@ Read the [contribution guide](docs/en/contributing/CONTRIBUTING.md) to get start
 
 ### Other LoongSuite communities
 
-Scan the QR code for the language community you want to join.
+We are looking forward to your feedback and suggestions. You can scan the QR code below to engage with us.
 
 | LoongSuite Python SIG | LoongSuite Go SIG | LoongSuite Java SIG |
 |----|----|----|

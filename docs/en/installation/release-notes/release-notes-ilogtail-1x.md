@@ -4,11 +4,13 @@ These notes preserve the names, settings and download information for each relea
 
 For a later release in this series, see [v1.8.8](https://github.com/alibaba/loongcollector/releases/tag/v1.8.8).
 
+Release dates follow the original project records and may differ from the dates on GitHub.
+
 ## 1.8.4
 
 ### Release history
 
-Released on GitHub on 2024-01-02 (UTC)
+Release date — 2024-01-02
 
 Improvements
 
@@ -48,7 +50,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-12-07 (UTC)
+Release date — 2023-12-07
 
 Bug fixes
 
@@ -81,7 +83,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-11-08 (UTC)
+Release date — 2023-11-08
 
 Bug fixes
 
@@ -117,7 +119,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-10-11 (UTC)
+Release date — 2023-10-10
 
 New features
 
@@ -127,7 +129,7 @@ New features
 * Added nanosecond log timestamps to the SLS flusher. [#1097](https://github.com/alibaba/loongcollector/issues/1097)
 * Added global host path exclusions. [#1073](https://github.com/alibaba/loongcollector/pull/1073)
 * Added `processor_otel_metric` for parsing OpenTelemetry metrics. [#1130](https://github.com/alibaba/loongcollector/pull/1130)
-* Added support for resource tags when creating collection configurations through environment variables.
+* Added support for resource tags when creating collection configurations through environment variables. [#1147](https://github.com/alibaba/loongcollector/commit/0a93461c595d1381f45bb8393da474cb6aaafd16)
 
 Improvements
 
@@ -172,7 +174,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-08-21 (UTC)
+Release date — 2023-08-20
 
 New features
 
@@ -188,17 +190,18 @@ Improvements
 * Added Kubernetes scaling support to `service_prometheus`. [#932](https://github.com/alibaba/loongcollector/pull/932)
 * Added automatic discovery and manual configuration of root filesystem paths for containerd. [#985](https://github.com/alibaba/loongcollector/pull/985)
 * Improved nanosecond timestamp parsing performance and added Windows support. [#1026](https://github.com/alibaba/loongcollector/pull/1026)
-* Prevented duplicate collection when writes resumed after 30 days of inactivity.
+* Prevented duplicate collection when writes resumed after 30 days of inactivity. [#1039](https://github.com/alibaba/loongcollector/commit/f50c7a8175b9593d7bcddc4854366d9358288d61)
 * Added continuous integration for C++ core unit tests. [#951](https://github.com/alibaba/loongcollector/pull/951)
 
 Bug fixes
 
 * Fixed a potential panic in `service_go_profile`. [#1036](https://github.com/alibaba/loongcollector/pull/1036)
 * Fixed batch delivery failures with Zstandard compression. [#1006](https://github.com/alibaba/loongcollector/pull/1006)
-* Fixed an issue that prevented `service_otlp` from stopping.
+* Fixed an issue that prevented `service_otlp` from stopping. [#1040](https://github.com/alibaba/loongcollector/commit/5eb99e8a2b5417116569437813705beda40872aa)
 * Made handling of invalid and empty TTL values consistent when creating configurations from environment variables. [#1045](https://github.com/alibaba/loongcollector/issues/1045)
 * Fixed a file descriptor leak that prevented containers from exiting when the collector received only a container deletion event. [#986](https://github.com/alibaba/loongcollector/issues/986)
 * Added a timeout to disk metric collection in `metric_system_v2` so it cannot block other metrics. [#933](https://github.com/alibaba/loongcollector/pull/933)
+* Fixed an issue where profiles for files with the same path in different containers overwrote each other. [#1034](https://github.com/alibaba/loongcollector/issues/1034)
 * Fixed a failure to create the `snapshot` directory when `apsara_log_conf.json` existed. [#944](https://github.com/alibaba/loongcollector/issues/944)
 * Fixed timestamps in the OTLP flusher that always fell on 1970-01-01. [#1031](https://github.com/alibaba/loongcollector/issues/1031)
 * Fixed spurious deletion commands sent by ConfigServer after configuration updates. [#1023](https://github.com/alibaba/loongcollector/pull/1023)
@@ -225,7 +228,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-07-03 (UTC)
+Release date — 2023-07-02
 
 New features
 
@@ -258,13 +261,13 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-06-09 (UTC)
+Release date — 2023-06-08
 
 New features
 
-* Added conversion of OpenTelemetry metrics from `service_otlp` and `service_http_server` to SLS metrics for storage in a Metricstore.
+* Added conversion of OpenTelemetry metrics from `service_otlp` and `service_http_server` to SLS metrics for storage in a Metricstore. [#827](https://github.com/alibaba/loongcollector/commit/9cb373bb755fdcb5a455a9f472466dc4d0afb815)
 * Added `DecodeV2` decoding for InfluxDB data. [#846](https://github.com/alibaba/loongcollector/pull/846)
-* Added file-to-file tests in pure Go mode.
+* Added file-to-file tests in pure Go mode. [#869](https://github.com/alibaba/loongcollector/commit/5f664c348e8a7ef215b24136784830e2b4baf6a2)
 * Added support in `metric_meta_kubernetes` for metadata from [Kruise](https://github.com/openkruise/kruise) custom resources. [#878](https://github.com/alibaba/loongcollector/pull/878)
 * Added ConfigServer UI instructions and changed browser APIs that send request bodies from GET to POST. [#894](https://github.com/alibaba/loongcollector/pull/894)
 * Added gzip decompression to `service_otlp`. [#875](https://github.com/alibaba/loongcollector/issues/875)
@@ -275,19 +278,23 @@ Improvements
 * Improved the performance of `flusher_pulsar` and `flusher_kafka_v2` with fixed topics. [#824](https://github.com/alibaba/loongcollector/pull/824)
 * Upgraded the Sarama Kafka client to 1.38.1 and updated the related plugins. [#600](https://github.com/alibaba/loongcollector/issues/600)
 * Optimized Prometheus protocol parsing. The original release reported a performance increase of about 20% in its tests. [#866](https://github.com/alibaba/loongcollector/pull/866)
-* Improved `processor_desensitize` performance.
+* Improved the performance of `processor_desensitize` by 20–80%. [#891](https://github.com/alibaba/loongcollector/commit/00d6e7e6b515c17571948b75ca1f6d610012e1ef)
+* Added ConfigName and Tag to SLS monitoring statistics logs to distinguish configurations and containers. [#905](https://github.com/alibaba/loongcollector/pull/905) [#840](https://github.com/alibaba/loongcollector/pull/840)
 
 Bug fixes
 
+* Fixed excessive requests to the ECS metadata service during network failures. [#851](https://github.com/alibaba/loongcollector/issues/851)
 * Fixed double counting of disk capacity across partitions in `metric_system_v2`. [#835](https://github.com/alibaba/loongcollector/pull/835)
 * Stopped reading environment variables from exited containers and applying their collection configurations. [#825](https://github.com/alibaba/loongcollector/pull/825)
 * Fixed unintended HTML escaping during log conversion to JSON. [#857](https://github.com/alibaba/loongcollector/pull/857)
-* Fixed several potential ConfigServer crashes.
+* Fixed several potential ConfigServer crashes. [#876](https://github.com/alibaba/loongcollector/commit/22fa8ae8cbdba0b7e63f75fb352b99e02fc50b71)
 * Fixed a file descriptor leak that prevented containers from exiting when multiple collection configurations monitored the same container directory. [#872](https://github.com/alibaba/loongcollector/issues/872)
 * Fixed support for UTC as the target time zone in `processor_gotime`. [#829](https://github.com/alibaba/loongcollector/issues/829)
+* Fixed a cache expiration issue for collection configurations defined through environment variables. [#845](https://github.com/alibaba/loongcollector/issues/845)
 * Fixed loss of leading nonmatching lines in accelerated multiline regex mode. [#902](https://github.com/alibaba/loongcollector/issues/902)
 * Removed extra trailing newlines after multiline regex splitting. [#896](https://github.com/alibaba/loongcollector/issues/896)
-* Fixed field loss in `processor_string_replace` when the regular expression did not match.
+* Fixed lost container labels when a file providing container information was updated. [#906](https://github.com/alibaba/loongcollector/pull/906)
+* Fixed field loss in `processor_string_replace` when the regular expression did not match. [#892](https://github.com/alibaba/loongcollector/commit/db20a02fee4a619f770b891546083b7435273c7b)
 
 [Full changelog](https://github.com/alibaba/loongcollector/blob/main/changes/v1.6.0.md)
 
@@ -311,7 +318,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-05-02 (UTC)
+Release date — 2023-05-01
 
 New features
 
@@ -359,7 +366,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2023-03-22 (UTC)
+Release date — 2023-03-21
 
 New features
 
@@ -382,6 +389,7 @@ Bug fixes
 
 * Fixed unwanted time zone adjustments when using system time or when log timestamp parsing failed. [#550](https://github.com/alibaba/loongcollector/issues/550)
 * Fixed duplicate collection and incorrect file names caused by inode reuse. [#597](https://github.com/alibaba/loongcollector/issues/597)
+* Fixed a hang when the Prometheus input automatically switched to streaming mode. [#607](https://github.com/alibaba/loongcollector/pull/607)
 * Added support for Prometheus 2.x staleness markers to the Prometheus input. [#684](https://github.com/alibaba/loongcollector/pull/684)
 * Fixed a potential hang in the Grok plugin when parsing Chinese text. [1.4.0 changelog](https://github.com/alibaba/loongcollector/blob/main/changes/v1.4.0.md)
 * Fixed excessive memory usage in container discovery introduced in 1.2.1. [#661](https://github.com/alibaba/loongcollector/issues/661)
@@ -407,7 +415,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2022-12-14 (UTC)
+Release date — 2022-12-13
 
 New features
 
@@ -439,14 +447,14 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2022-12-02 (UTC)
+Release date — 2022-11-30
 
 New features
 
 * Added a Kafka flusher with customizable output formats. [#218](https://github.com/alibaba/loongcollector/issues/218)
 * Added support for sending OpenTelemetry logs over gRPC. [#418](https://github.com/alibaba/loongcollector/pull/418)
 * Added support for receiving OpenTelemetry logs over HTTP. [#421](https://github.com/alibaba/loongcollector/issues/421)
-* Added the data masking processor `processor_desensitize`.
+* Added the data masking processor `processor_desensitize`. [#525](https://github.com/alibaba/loongcollector/commit/22d4315f6b73667273719572fe96a1f798377a73)
 * Added Zstandard compression for writes to SLS. [#526](https://github.com/alibaba/loongcollector/issues/526)
 
 Improvements
@@ -486,7 +494,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2022-10-13 (UTC)
+Release date — 2022-09-28
 
 New features
 
@@ -526,7 +534,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2022-08-22 (UTC)
+Release date — 2022-08-22
 
 New features
 
@@ -553,7 +561,7 @@ docker pull sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/ilogtail-communi
 
 ### Release history
 
-Released on GitHub on 2022-07-14 (UTC)
+Release date — 2022-06-29
 
 New features
 

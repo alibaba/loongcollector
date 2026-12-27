@@ -4,22 +4,26 @@
 
 ## About the program
 
-The [Open Source Promotion Plan (OSPP)](https://summer-ospp.ac.cn/) is a summer program launched and supported by the Institute of Software, Chinese Academy of Sciences as part of its initiative to strengthen the open source software supply chain. It encourages students to develop and maintain open source software, helps new developers gain experience and supports the growth of open source communities. Participating communities offer development and maintenance projects to university students worldwide.
+The Institute of Software at the Chinese Academy of Sciences launched and continues to support the [Open Source Promotion Plan](https://summer-ospp.ac.cn/) as part of its initiative to strengthen the open source software supply chain. The summer program encourages students to develop and maintain open source software, helps new developers build their skills, and supports the growth of open source communities. Participating communities propose development and maintenance projects for important open source software. University students worldwide can apply.
 
-Visit the [iLogtail community page](https://summer-ospp.ac.cn/org/orgdetail/6eba80a6-81a9-4999-8c3b-70796665f622?lang=zh) on the OSPP website.
+Visit the [iLogtail community page for the program](https://summer-ospp.ac.cn/org/orgdetail/6eba80a6-81a9-4999-8c3b-70796665f622?lang=zh).
 
 ## How to participate
 
-Applications and reviews for 2024 have closed. Students worked with mentors on the projects listed in [Community projects](projects/summer-ospp-2024-projects.md). See the [OSPP website](https://summer-ospp.ac.cn/) for the current schedule.
+We invited students in the iLogtail community to apply. See the [community projects for that year](projects/summer-ospp-2024-projects.md).
 
-The 2024 program followed this schedule.
+Students could choose a project that interested them and submit an application. Selected applicants worked with a developer from the community as their mentor. Students who completed the program received a certificate and an award based on the difficulty of their project and the work they completed.
 
-* April 30–June 4 Students registered, selected projects, contacted mentors and prepared and submitted applications.
-* June 5–25 Application review
-* June 26 Selection results announced
-* June 26–30 Project orientation
-* July 1–September 30 Development
-* October 1–31 Final review by mentors and PR or MR merges
-* November 1–8 Final review of deliverables by the organizing committee
-* November 9 Announcement of completed projects
-* November Selection of outstanding students of the year
+The [student guide](https://summer-ospp.ac.cn/2024/help/student/) and [project application advice](https://summer-ospp.ac.cn/2024/help/proj_apply/) covered registration and project selection.
+
+The following dates were especially important for applicants.
+
+* 04/30–06/04 — Register, select a project, contact mentors, prepare application materials, and apply.
+* 06/05–06/25 — Application review
+* 06/26 — Announcement of selected applicants
+* 06/26–06/30 — Project preparation
+* 07/01–09/30 — Development
+* 10/01–10/31 — Mentor review and merging of pull or merge requests
+* 11/01–11/08 — Final review of deliverables by the organizing committee
+* 11/09 — Announcement of completed projects
+* November — Selection of outstanding students for the year

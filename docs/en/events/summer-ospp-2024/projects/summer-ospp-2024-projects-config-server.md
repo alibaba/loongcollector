@@ -10,12 +10,12 @@
 
 ### About iLogtail
 
-iLogtail (now LoongCollector) collects logs, metrics and traces on physical machines, virtual machines and Kubernetes clusters.
+We designed iLogtail for observability. Its low resource requirements, high throughput, and automatic configuration made it suitable for production at Alibaba and tens of thousands of Alibaba Cloud customers. It could collect logs, traces, and metrics on physical servers, virtual machines, and Kubernetes clusters. Contributors to the iLogtail community included colleagues from Alibaba Cloud, Shimo, Tongcheng Travel, Xiaohongshu, ByteDance, Bilibili, and Dida Chuxing. The iLogtail repository is at <https://github.com/alibaba/loongcollector>
 
 ### About ConfigServer
 
-At the time, iLogtail relied mainly on local files for collection configuration. As the number of instances grew, updating configurations and checking status on each machine became costly. ConfigServer centralized these tasks.
-When the project was proposed, ConfigServer already supported the following features.
+At the time, observability agents such as the open source edition of iLogtail relied mainly on local collection configurations. Updating each configuration separately was cumbersome in a large fleet. Operators also lacked a central view of agent versions and runtime status. We started ConfigServer to address these problems.
+ConfigServer was a tool for managing observability agents. It already supported the following functions.
 
 * Register agents with ConfigServer
 * Manage agents in groups
@@ -25,7 +25,7 @@ When the project was proposed, ConfigServer already supported the following feat
 
 ### Project requirements
 
-At the time of the proposal, ConfigServer offered limited deployment options and management features. The project called for full-stack development to improve the user experience in three areas.
+We wanted to make ConfigServer easier to deploy, expand its management capabilities, and improve the experience for operators. This full-stack project covered the following tasks.
 
 * Manage multiple agent groups and let agents report alarms.
 * Support distributed deployments and ready-to-use container deployments.
@@ -33,7 +33,7 @@ At the time of the proposal, ConfigServer offered limited deployment options and
 
 ## Project mentor
 
-Xuanyang. For questions about the current version, visit [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions).
+[Xuanyang](../../../../cn/events/summer-ospp-2024/projects/summer-ospp-2024-projects-config-server.md#项目导师)
 
 ## Difficulty
 
@@ -70,4 +70,4 @@ Go, JavaScript, C++
 
 ## References
 
-[Using ConfigServer](../../../config-server/usage-instructions.md)
+Introduction to ConfigServer <https://ilogtail.gitbook.io/ilogtail-docs/config-server/quick-start>

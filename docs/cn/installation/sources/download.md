@@ -26,3 +26,5 @@ git submodule update --init --recursive
 ```
 
 `main` 包含尚未发布的变更。复现某个版本时先执行 `git checkout v3.4.4` 等命令切换到目标标签，再更新子模块。接下来参见[编译](build.md)。
+
+我们欢迎更多开发者参与测试或者开发，您的贡献将使 LoongCollector 更加出色。

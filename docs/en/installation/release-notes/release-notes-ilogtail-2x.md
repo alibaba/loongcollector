@@ -4,11 +4,13 @@ This page preserves historical changes and configuration details. For new deploy
 
 For later releases in this series, see [v2.0.4](https://github.com/alibaba/loongcollector/releases/tag/v2.0.4) and [v2.0.7](https://github.com/alibaba/loongcollector/releases/tag/v2.0.7).
 
+Release dates follow the original project records and may differ from the dates on GitHub.
+
 ## 2.0.0
 
 ### Release history
 
-Released on GitHub on 2024-01-12 (UTC)
+Release date — 2024-01-12
 
 iLogtail 2.0 changed the collection architecture. Some 1.x configurations require changes. See the upgrade guide in [#1294](https://github.com/alibaba/loongcollector/discussions/1294)
 

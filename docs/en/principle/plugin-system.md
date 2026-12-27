@@ -4,7 +4,9 @@ LoongCollector supports native C++ plugins and Go plugins. This page describes h
 
 ## Background
 
-Reading files, receiving HTTP requests, and subscribing to database changes require different input logic. They can share field parsing, batching, and delivery. A collection configuration combines these stages into a pipeline. Each plugin implements the interface for its stage.
+As the collection agent for Simple Log Service, LoongCollector has run on more than a million machines serving tens of thousands of applications. We began developing the plugin system in **iLogtail (2.x and earlier)** to work with the open source ecosystem and meet growing demand for integrations. Today, **LoongCollector** brings data from sources such as HTTP, MySQL queries, and MySQL binary logs into a common data model for processing. Available plugins depend on the release.
+
+This page explains how the plugin system works, describes its components, and discusses key design decisions.
 
 ## How it works
 

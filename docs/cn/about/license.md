@@ -1,6 +1,6 @@
 # 开源协议
 
-LoongCollector 采用 [Apache License 2.0](https://github.com/alibaba/loongcollector/blob/main/LICENSE)。下文摘录仓库中的许可证全文。第三方依赖的许可信息请查阅对应项目。
+[LoongCollector](https://github.com/alibaba/loongcollector)，包括内核、插件和工具，均遵循 [Apache License 2.0](https://github.com/alibaba/loongcollector/blob/main/LICENSE) 分发。第三方依赖的许可信息请查阅对应项目。
 
 ```plain
                                  Apache License

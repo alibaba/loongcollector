@@ -8,7 +8,9 @@
 
 ## Description
 
-`git log` generates text from the commit history of a repository. The following `post-commit` hook appends new commits in the current repository to a dedicated file for collection. It skips existing commits and does not propagate to other clones.
+Each Git repository has a commit history that you can view with `git log`. A new commit updates that history, but Git does not automatically write a text log for a collector to read.
+
+The following `post-commit` hook appends new commits in the current repository to a dedicated file for collection. It skips existing commits and does not propagate to other clones.
 
 Check `core.hooksPath` in a test repository first. If you use the default hooks directory, run `git rev-parse --git-path hooks/post-commit` to find the hook. Integrate the following logic into any existing hook and make the file executable. For a real deployment, set `log_file` in the hook and `FilePaths` in the YAML to the same absolute path and create the parent directory in advance. With `umask 077`, only the creator can read and write new files. If the hook and the collector run under different accounts, grant the collector account permission to traverse the directory and read the file. Restrict access to the log because author names and commit subjects can contain sensitive information.
 

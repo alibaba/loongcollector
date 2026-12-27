@@ -1,6 +1,6 @@
 # Open source license
 
-LoongCollector is licensed under the [Apache License 2.0](https://github.com/alibaba/loongcollector/blob/main/LICENSE). The full license from the repository appears below. Consult each third-party project for its own license terms.
+[LoongCollector](https://github.com/alibaba/loongcollector), including its core, plugins, and tools, is distributed under the [Apache License 2.0](https://github.com/alibaba/loongcollector/blob/main/LICENSE). For third-party dependencies, see the license of each project.
 
 ```plain
                                  Apache License

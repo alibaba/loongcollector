@@ -8,6 +8,10 @@
 
 ## Description
 
+The **Vivado**® Design Suite from Xilinx supports hardware description language (HDL) design. In an FPGA development workflow, engineers use Vivado tools to run **synthesis** after completing the HDL design. Synthesis analyzes the HDL code and can convert register-transfer level (RTL) descriptions into gate-level circuits.
+
+During synthesis, Vivado reports progress, warnings, and errors to hardware developers. It usually writes these messages to `runme.log` in the synthesis directory.
+
 Select synthesis messages with a `[Synth …]` identifier from the Vivado `runme.log` file. Parse the severity, identifier, message, and optional source location. Some messages omit the file path, and some paths contain spaces.
 
 Export the log as UTF-8 without a BOM. The following rules accept LF and CRLF line endings.

@@ -8,6 +8,8 @@
 
 ## 描述
 
+Java Spring Boot 项目大多使用 Logback 日志框架写日志。Logback 配置比较灵活，可通过配置文件自定义日志路径和字段内容。有些字段（如异常信息）在日志中会占用多行。
+
 本例将应用日志和告警日志写入两个文件。LoongCollector 在[文件输入](../../docs/cn/plugins/input/native/input-file.md)阶段合并异常堆栈，提取字段并添加服务名。先用标准输出验证，再按需投递到 Kafka。
 
 ## 项目配置

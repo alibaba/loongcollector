@@ -8,6 +8,8 @@
 
 ## Description
 
+Django applications can produce framework debug logs, custom debug messages, and access logs for RESTful APIs. This example shows how to collect custom application logs with LoongCollector.
+
 This example handles single-line messages whose formatter encloses the timestamp and severity in separate pairs of square brackets. It selects messages at the `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL` levels before extracting fields. HTTP access lines do not match this format.
 
 ## Sample input

@@ -2,7 +2,7 @@
 
 ## <img alt="Junior Developer" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Jr.Dev.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Junior Developer</span>
 
-至少有 1 个 PR 被社区接受。
+成功提交1次任意 PR，并被社区接受。
 
 ---
 
@@ -33,7 +33,7 @@
 
 ## <img alt="Senior Developer" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Dev.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Developer</span>
 
-至少有 10 个 PR 或 2 个重大 PR 被社区接受。按合入的 PR 数量统计。
+解决至少10个PR或2个重大PR，并被社区接受（统计commit对应PR数量）。
 
 ---
 
@@ -49,7 +49,7 @@
 
 ## <img alt="Junior Ambassador" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Jr.Amb.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Junior Ambassador</span>
 
-至少宣传过 1 次 iLogtail 项目。
+为iLogtail做出至少1次宣传。
 
 ---
 
@@ -60,7 +60,7 @@
 
 ## <img alt="Senior Ambassador" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Amb.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Ambassador</span>
 
-至少宣传过 5 次 iLogtail 项目。按带有 `awesome ilogtail` 标签的 Issue 统计。
+为iLogtail做出至少5次宣传（统计awesome ilogtail tag的issue）。
 
 ---
 
@@ -70,7 +70,7 @@
 
 ## <img alt="Junior Moderator" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Jr.Mod.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Junior Moderator</span>
 
-在社区讨论中至少有 1 条回答被采纳。
+在论坛中回答问题，并获得至少1个被接受答案。
 
 ---
 
@@ -88,7 +88,7 @@
 
 ## <img alt="Senior Moderator" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Mod.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Moderator</span>
 
-在社区讨论中至少有 10 条回答被采纳。
+在论坛中回答问题，并获得至少10个被接受答案（统计accepted的answer数量）。
 
 ---
 
@@ -96,11 +96,11 @@
 
 ## 证书展示
 
-可以在 GitHub 个人资料页展示已获得的徽章。
+您可以在 GitHub 的个人档案中展示所获得的证书，向您的小伙伴展示您所取得的成就。就像这样：
 
 ![image](https://user-images.githubusercontent.com/1827594/186176496-6f434cea-a78a-4117-9476-4c882b90185a.png)
 
-从下方 6 种徽章的 HTML 代码中选取已获得的徽章。
+全部6种徽章的代码如下，请自行裁剪：
 
 ```html
 <p align="center">

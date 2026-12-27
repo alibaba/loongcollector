@@ -1,5 +1,7 @@
 # Communication protocol
 
+The LoongCollector community and Bilibili developed this protocol together.
+
 This page covers the V1 API of the community ConfigServer and the V2 agent protocol supported by LoongCollector. Check your [instance configuration](usage-instructions.md) before connecting.
 
 ## Common parameters

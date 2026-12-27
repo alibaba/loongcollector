@@ -8,6 +8,8 @@
 
 ## Description
 
+`dpkg` is one of the main **package management tools** on Debian and Debian-based systems. It installs, builds, removes, and manages `deb` packages. The `dpkg.log` file records those operations.
+
 Entries in `/var/log/dpkg.log` follow several formats. This example processes action and status lines that include a package name and version. The state after `status` can contain hyphens. If both old and new versions are present, the second version goes in `extra`.
 
 ## Sample input

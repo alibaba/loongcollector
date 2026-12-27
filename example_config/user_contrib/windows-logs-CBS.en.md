@@ -8,6 +8,8 @@
 
 ## Description
 
+`CBS.log` records details of Windows Component-Based Servicing. It helps diagnose problems with Windows updates, offline image servicing, and related operations.
+
 Windows usually writes Component-Based Servicing logs to `C:\Windows\Logs\CBS\CBS.log`. This example parses exported UTF-8 text and extracts the time before the comma, severity, component, and message. Multiple spaces can separate the severity and component.
 
 Export the log as UTF-8 without a BOM. The following rules accept LF and CRLF line endings.

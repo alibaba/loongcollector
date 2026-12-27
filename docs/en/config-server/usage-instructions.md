@@ -2,7 +2,18 @@
 
 ## Overview
 
-By default, LoongCollector loads pipelines from local configuration directories. To manage multiple instances centrally, deploy ConfigServer separately. The collector uses heartbeats to report instance information and receive configuration changes. V1 reports only the version recorded by the client. To track whether the configuration was applied, use V2 and verify the actual output.
+By default, the open source edition of LoongCollector manages collection configurations locally. As the number of instances grows, changing the configuration on each machine becomes increasingly difficult.
+
+It is also hard to monitor software versions and runtime status across many instances. A central management service can bring collection configurations, version information, and status reports together.
+
+The community's [ConfigServer](https://github.com/iLogtail/ConfigServer) provides the following capabilities.
+
+* Register LoongCollector instances with ConfigServer.
+* Organize instances into agent groups and manage them together.
+* Update collection configurations remotely in batches.
+* Monitor the status of LoongCollector instances.
+
+The collector uses heartbeats to report instance information and receive configuration changes. V1 reports only the version recorded by the client. To track whether the configuration was applied, use V2 and verify the actual output.
 
 Check the server protocol first. The community [ConfigServer routes](https://github.com/iLogtail/ConfigServer/blob/fd64f6c98c137ac1e57391788bc423f53c32804a/router/router.go) implement V1 and use `/Agent/HeartBeat`. V2 servers use `/Agent/Heartbeat`. Request structures, tag semantics, and configuration file formats differ. See the [communication protocol](communication-protocol.md).
 

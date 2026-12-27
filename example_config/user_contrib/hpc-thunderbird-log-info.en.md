@@ -8,6 +8,10 @@
 
 ## Description
 
+Supercomputers receive requests from around the world every day for complex computations and simulations in fields such as physics, weather forecasting, materials science, and computational biology. They generate large volumes of logs about job status, user activity, and other events. Analyzing these logs helps researchers study the data and improve job scheduling.
+
+These logs come from Sandia National Laboratories in New Mexico, USA. Sandia participates in the US National Nuclear Security Administration's [Advanced Simulation and Computing (ASC) program](https://www.sandia.gov/asc/). Thunderbird was one of Sandia's supercomputers. Its logs are part of the [USENIX collection of high-performance computing system logs](https://www.usenix.org/cfdr-data#hpc4).
+
 This example uses the format of the Thunderbird logs in [Loghub](https://github.com/logpai/loghub). The sample contains a timestamp, date, host, local time, source, and message. The first column retains the timestamp as text. The third column is the hostname. Because messages can contain colons, the first colon and space after the source separate the message from the prefix.
 
 ## Sample input

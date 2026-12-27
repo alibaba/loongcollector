@@ -8,6 +8,8 @@
 
 ## 描述
 
+`com.west2online.ClashX.log` 记录了使用 ClashX 连接网络节点时的访问日志，包括本机的 IP 地址和端口、访问域名以及使用的节点。日志文件可在用户主目录的 `Library/Logs/ClashX` 下查找。
+
 从已导出的 `com.west2online.ClashX.log` 样本提取连接时间、源 IPv4 地址和端口、目标主机和端口、匹配规则与节点。示例只处理带 `[info] [TCP]` 前缀且包含 `match` 和 `using` 的记录。请先脱敏访问域名和节点名称。
 
 ## 日志输入样例

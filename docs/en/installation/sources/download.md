@@ -26,3 +26,5 @@ git submodule update --init --recursive
 ```
 
 `main` includes unreleased changes. To reproduce a release, check out its tag with a command such as `git checkout v3.4.4` before updating the submodules. Then see [Build](build.md).
+
+We welcome more developers to help with testing and development. Your contributions will make LoongCollector even better.

@@ -10,15 +10,17 @@
 
 ### About iLogtail
 
-iLogtail (now LoongCollector) collects logs, metrics and traces on physical machines, virtual machines and Kubernetes clusters.
+We designed iLogtail for observability. Its low resource requirements, high throughput, and automatic configuration made it suitable for production at Alibaba and tens of thousands of Alibaba Cloud customers. It could collect logs, traces, and metrics on physical servers, virtual machines, and Kubernetes clusters. Contributors to the iLogtail community included colleagues from Alibaba Cloud, Shimo, Tongcheng Travel, Xiaohongshu, ByteDance, Bilibili, and Dida Chuxing. The iLogtail repository is at <https://github.com/alibaba/ilogtail>
 
 ### How iLogtail integrates with data sources and destinations
 
-iLogtail uses Go plugins to integrate with a range of sources and destinations. iLogtail 2.0 introduced a native C++ processing pipeline for high-throughput workloads.
+Alibaba Cloud Simple Log Service (SLS) provided iLogtail to collect telemetry on servers, in containers and Kubernetes, and on embedded devices. With tens of millions of installations, it supported hundreds of kinds of data, including logs, monitoring data, traces, and events. We introduced a Go plugin system to integrate with the open source ecosystem and meet the growing demand for new data sources. By then it supported Kafka, OTLP, HTTP, MySQL queries, MySQL binary logs, and more.
 
 ### Project requirements
 
-The project proposed implementing a Syslog input, an Nginx parser and a Kafka flusher in C++ and comparing throughput and memory usage across implementations. The original acceptance criteria were as follows.
+Our Go implementations for reading, processing, and sending data still lagged behind C++ in efficiency. In iLogtail 2.0, we introduced a C++ pipeline. We wanted to move frequently used inputs, parsers, and outputs to C++ to increase throughput.
+
+This project focused on high-performance C++ implementations of the Syslog input, Nginx parser, and Kafka output. We set the following requirements.
 
 * Improve performance
   * Achieve higher read and send rates for Syslog input and Kafka output respectively than the existing Go plugins.
@@ -29,7 +31,7 @@ The project proposed implementing a Syslog input, an Nginx parser and a Kafka fl
 
 ## Project mentor
 
-Abing. For questions about the current version, visit [GitHub Discussions](https://github.com/alibaba/loongcollector/discussions).
+[Abing](../../../../cn/events/summer-ospp-2024/projects/summer-ospp-2024-projects-ilogtail-io.md#项目导师)
 
 ## Difficulty
 
@@ -60,6 +62,6 @@ C++, Go
 
 ## References
 
-[Introduction to LoongCollector](../../../README.md)
+What is iLogtail? <https://ilogtail.gitbook.io/ilogtail-docs>
 
 Hello, iLogtail 2.0! <https://developer.aliyun.com/article/1441630>

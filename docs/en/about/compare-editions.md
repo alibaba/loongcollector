@@ -1,15 +1,40 @@
-# Community and Enterprise editions
+# Community and commercial editions
 
-This guide calls the open source distribution on GitHub the Community Edition and the distribution integrated with Alibaba Cloud Simple Log Service (SLS) the Enterprise Edition. Release schedules, available plugins, and management interfaces can change. Check the [Community Edition release notes](../installation/release-notes/release-notes.md) and [SLS documentation](https://help.aliyun.com/zh/sls/what-is-sls-loongcollector) for your version.
+For production environments that need centralized management at scale, machine group heartbeat monitoring, or expert support, we recommend the [commercial edition provided by Alibaba Cloud Simple Log Service (SLS)](https://help.aliyun.com/zh/sls/what-is-sls-loongcollector).
 
-| Category | Feature | Community Edition | Enterprise Edition |
-| --- | --- | --- | --- |
-| Deployment | Hosts | [Linux and Windows packages](../installation/os.md) are available. Plugin availability depends on the operating system and CPU architecture. | Use the SLS installation workflow. See [Windows installation](https://help.aliyun.com/zh/sls/loongcollector-installation-windows) and [host log collection](https://help.aliyun.com/zh/sls/host-text-log-collection/). |
-| Deployment | Kubernetes | Manage your own container images, volume mounts, and [DaemonSet](../installation/start-with-k8s.md) manifests. | Choose a [DaemonSet or sidecar deployment](https://help.aliyun.com/zh/sls/loongcollector-installation-kubernetes-1). |
-| Collection | Sources and destinations | Use [plugins](../plugins/overview.md) to collect logs, metrics, and traces. You can build and extend the plugins yourself. | Select a collection scenario and configuration in SLS, then choose a destination that meets the service requirements. |
-| Configuration management | Local and centralized configuration | Use [local configuration](../configuration/collection-config.md) or deploy [ConfigServer](../config-server/usage-instructions.md) separately. | Manage collection configurations and their associated machine groups in SLS. |
-| Reliability | Checkpoints and recovery | Keep `data/` writable for file collection. Check each input and output plugin for retry, recovery, and delivery guarantees. | Check the reliability options for your collection method and SLS service configuration. |
-| Self-monitoring | Runtime status and alarms | Review [local logs](../configuration/logging.md) and send [internal metrics](../developer-guide/self-monitor/metrics/how-to-collect-internal-metrics.md) to your monitoring system. | Set up monitoring and alarms with [CloudLens for SLS](https://help.aliyun.com/zh/sls/configure-alerts-1). |
-| Service and support | Report an issue | Use [GitHub Issues](https://github.com/alibaba/loongcollector/issues) or the community discussion forum. | Use the Alibaba Cloud Help Center or your active support channels. |
+| **Category** | **Feature** | **Community edition** | **Commercial edition** |
+| ------ | -------------------- | ---------------- | ------------------------------------------------------------------------- |
+| Deployment options | Linux | Supported | Supported |
+| | Windows | Supported ([x86-64](../installation/os.md)) | Supported |
+| | Kubernetes DaemonSet | Supported | Supported |
+| | Kubernetes sidecar | Supported | Supported |
+| | Kubernetes Operator | Not yet supported | Supported |
+| Data collection | Logs | Supported | Supported |
+| | Traces | Supported | Supported |
+| | Metrics | Supported | Supported |
+| | Data processing | Supported | Supported |
+| Performance | Throughput per core | 100 MB/s in minimal mode, 20 MB/s with regular expressions | 100 MB/s in minimal mode, 20 MB/s with regular expressions |
+| | Number of configurations | 2000+ | 2000+ |
+| Installation | Automation | Install on individual hosts or use third-party tools | Built-in deployment automation on Alibaba Cloud |
+| | Third-party agent integration | Data exchange only | Automatic installation of third-party agents |
+| Configuration management | Configuration UI | Not yet supported | Supported |
+| | Local configuration | Supported | Supported |
+| | Centralized configuration | No managed service yet. You can host a [ConfigServer](../config-server/usage-instructions.md) yourself. | Supported |
+| | Management through SDKs and APIs | Not supported | Supported |
+| Reliability | Self-monitoring | Supported | [CloudLens for SLS](https://help.aliyun.com/zh/sls/cloudlens-for-sls/) |
+| | Checkpoints | Supported | Supported |
+| | Log context | Not supported | Supported |
+| | Exactly-once writes | Not supported | Supported when enabled manually |
+| Advanced management | Historical data import | Supported | Supported |
+| | Tenant isolation | Supported | Supported |
+| | Collection throttling and recovery | Supported | Supported |
+| | Automatic installation and upgrades | Not supported | Supported |
+| Agent observability | Runtime status | Local logs | Server-side dashboard |
+| | Collection statistics | Local logs | Server-side dashboard |
+| | Error messages | Local logs | Server-side dashboard |
+| | Machine group heartbeat monitoring | Not supported | Supported |
+| | Custom alerts | Not supported | Supported |
+| Service and support | Documentation | Basic usage guides | Comprehensive, up-to-date documentation and best practices for enterprise use cases from the SLS team |
+| | Service | Community support | Timely expert support through tickets and chat groups, feature requests, and guidance for complex deployments such as short-lived Kubernetes jobs, high log volumes on a single node, and thousands of log directories |
 
-Throughput and the number of configurations a host can handle depend on data content, processing rules, downstream latency, and resource limits. Run a load test under comparable conditions before sizing your deployment.
+The per-core throughput and configuration counts reflect the original test workloads. Actual capacity depends on log size, processing rules, and the environment.

@@ -8,6 +8,8 @@
 
 ## 描述
 
+`Apache ErrorLog` 记录 Apache HTTP Server 运行时的错误、警告等诊断信息。错误日志中的消息有不同的严重级别。
+
 本例用 [Grok](../../docs/cn/plugins/processor/extended/processor-grok.md) 解析含 `pid`、`tid` 和客户端信息的错误记录。`client` 保留地址和端口，避免按冒号切分 IPv6 地址。若实际日志缺少线程号或客户端信息，需要调整匹配模式。
 
 ## 日志输入样例

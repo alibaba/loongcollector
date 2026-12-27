@@ -1,19 +1,28 @@
-# Plugin stability
+# Plugin maturity
 
-Plugin reference pages use Alpha, Beta, Stable, and Deprecated to indicate maturity. When choosing a plugin, also check its version requirements, supported event types, and runtime prerequisites.
+LoongCollector plugins are at different stages of development. To help you choose a plugin, we classify plugins into 4 stages. Look for Alpha, Beta, Stable, or Deprecated on the plugin's documentation page.
 
 ## Alpha
 
-The plugin is new and intended for evaluation in noncritical workloads. Its configuration may change incompatibly, and its functionality and performance still need testing. When reporting issues, include the version, a sanitized configuration, sample input, and expected output.
+Every plugin starts in Alpha with its first pull request. You can use an Alpha plugin for noncritical workloads, with the following caveats.
+
+1. Configuration options may change. Backward compatibility is not guaranteed.
+2. The plugin may have bugs or performance issues. We welcome reports from users, though the community may not be able to respond immediately.
 
 ## Beta
 
-The plugin has run reliably in some noncritical workloads. Future configuration changes should preserve backward compatibility. Before deploying to production, test resource usage, failure recovery, and output at your expected data volume.
+A plugin moves from Alpha to Beta after it has run reliably for some time in noncritical scenarios. At this stage it is nearly ready for stable use.
+
+1. Configuration options may still change slightly, but will remain backward compatible.
+2. Minor bugs and performance issues may remain. Plugin maintainers will respond to reports as soon as possible.
 
 ## Stable
 
-The plugin is feature complete, has been tested in production, and is under stable maintenance. When upgrading, check the release notes and compatibility with downstream services.
+A Beta plugin becomes Stable once it meets both conditions.
+
+1. A number of community users have run it reliably in production without reporting problems.
+2. Its features are complete, the community has reported no new issues, and there are no unresolved bugs.
 
 ## Deprecated
 
-The plugin is deprecated and may be removed in a future release. Avoid it in new configurations. Check its reference page and release notes for alternatives and migration timelines.
+When we mark a plugin as Deprecated, we plan to remove it in an upcoming release. The community will no longer respond to new issues about the plugin. See its documentation for details.

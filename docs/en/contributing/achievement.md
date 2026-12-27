@@ -2,7 +2,7 @@
 
 ## <img alt="Junior Developer" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Jr.Dev.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Junior Developer</span>
 
-Have at least one pull request accepted by the community.
+Have at least 1 pull request of any kind accepted by the community.
 
 ---
 
@@ -33,7 +33,7 @@ Have at least one pull request accepted by the community.
 
 ## <img alt="Senior Developer" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Dev.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Developer</span>
 
-Have at least ten pull requests or two major pull requests accepted. Only merged pull requests count.
+Have at least 10 pull requests or 2 major pull requests accepted by the community. We count the PRs associated with commits.
 
 ---
 
@@ -60,7 +60,7 @@ Promote iLogtail at least once.
 
 ## <img alt="Senior Ambassador" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Amb.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Ambassador</span>
 
-Promote iLogtail at least five times, as recorded in issues labeled `awesome ilogtail`.
+Promote iLogtail at least 5 times. We count issues with the “awesome ilogtail” label.
 
 ---
 
@@ -70,7 +70,7 @@ Promote iLogtail at least five times, as recorded in issues labeled `awesome ilo
 
 ## <img alt="Junior Moderator" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Jr.Mod.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Junior Moderator</span>
 
-Have at least one answer accepted in a community discussion.
+Answer questions in the forum and have at least 1 answer accepted.
 
 ---
 
@@ -88,7 +88,7 @@ Have at least one answer accepted in a community discussion.
 
 ## <img alt="Senior Moderator" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Mod.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Moderator</span>
 
-Have at least ten answers accepted in community discussions.
+Have at least 10 answers accepted in the forum. We count answers marked as accepted.
 
 ---
 
@@ -96,11 +96,11 @@ Have at least ten answers accepted in community discussions.
 
 ## Display your badges
 
-You can display earned badges on your GitHub profile.
+Show your friends what you have achieved by displaying the badges you earned on your GitHub profile. Here is an example.
 
 ![image](https://user-images.githubusercontent.com/1827594/186176496-6f434cea-a78a-4117-9476-4c882b90185a.png)
 
-Choose the HTML for each badge you have earned from the six options below.
+The following snippet contains all 6 badges. Keep the ones you have earned.
 
 ```html
 <p align="center">

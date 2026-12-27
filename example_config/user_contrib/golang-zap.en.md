@@ -8,6 +8,8 @@
 
 ## Description
 
+`zap` is a high-performance logging library for Go. It can write JSON logs and supports levels such as Debug, Info, Warn, Error, Fatal, and Panic.
+
 This example assumes that zap writes one JSON object per line. After a panic, the runtime may append a plain-text stack trace. Use `Multiline` to group continuation lines, extract the first line and the optional stack trace, then use `processor_json` to parse the first line into fields.
 
 Each object must start with `{` at the beginning of a line. Continuation lines in a stack trace must not start with the same marker. The example prefixes JSON keys with `zap.` to avoid conflicts with event attributes.

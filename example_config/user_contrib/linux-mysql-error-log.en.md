@@ -8,6 +8,8 @@
 
 ## Description
 
+The error log is one of the most commonly used MySQL logs. It records server startup and shutdown, failures, and exceptions. For example, mysqld may write a message when it detects that a table needs checking or repair.
+
 The following rules handle MySQL text logs with UTC time, thread ID, priority, error code, and subsystem. After parsing, the filter excludes only messages whose extracted `priority` is `System`. Unmatched lines lack that field and retain their original text by default. Adjust the parser before using another log format.
 
 ## Sample input

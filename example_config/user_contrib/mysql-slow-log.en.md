@@ -4,6 +4,8 @@
 
 ## Description
 
+The MySQL slow query log records long-running SQL statements and related performance metrics. By analyzing these statements, database administrators and developers can identify bottlenecks and improve query plans, indexes, and database settings to reduce response times and use resources more efficiently.
+
 This example uses `# Time:` to identify the start of each entry, groups multiline text, and extracts query time, lock wait time, rows sent, and rows examined. `query_sql` retains all text after the statistics line, including `SET timestamp` and multiline SQL statements.
 
 The example matches the three-line header shown below and allows an empty hostname. Adjust the pattern if you enable extended statistics or change the log format. Slow query logs can contain application data. Redact sensitive information before deployment.

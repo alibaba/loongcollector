@@ -8,6 +8,8 @@
 
 ## Description
 
+Many Java Spring Boot projects use Logback. Its configuration files let you customize the log location and the fields in each record. Some fields, such as exception details, can span several lines.
+
 This example writes application logs and warnings to separate files. LoongCollector groups exception stack traces in the [file input](../../docs/en/plugins/input/native/input-file.md), extracts fields, and adds the service name. Verify the results on standard output before optionally sending them to Kafka.
 
 ## Project configuration

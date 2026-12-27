@@ -8,7 +8,9 @@
 
 ## Description
 
-Some Linux systems write kernel messages to `/var/log/kern.log`. This example parses a traditional syslog prefix and the kernel time in brackets. `uptime_seconds` is relative to boot time. Do not interpret it as a Unix timestamp. On hosts that use only the systemd journal, see [Collect journal entries](../../docs/en/plugins/input/extended/service-journal.md).
+The kernel manages system resources at the core of the operating system. On Ubuntu and similar systems, the system logging service can write kernel messages to `/var/log/kern.log`.
+
+This example parses a traditional syslog prefix and the kernel time in brackets. `uptime_seconds` is relative to boot time. Do not interpret it as a Unix timestamp. On hosts that use only the systemd journal, see [Collect journal entries](../../docs/en/plugins/input/extended/service-journal.md).
 
 ## Sample input
 

@@ -8,6 +8,8 @@
 
 ## Description
 
+Many Python developers use `loguru.logger` for logging. This example uses a Flask web application deployed with Supervisor.
+
 This example uses a timestamp prefix to group Python exception stack traces and extracts the timestamp, severity, module, function, line number, and message. If you use Supervisor, check the actual path of `stdout_logfile` or `stderr_logfile`. If the process writes directly to a file, avoid collecting the same entries from redirected output.
 
 The Python code below illustrates the log format. Install `loguru` in an isolated test environment and create `samples/` first. If you run this code, run it from the test directory and configure the collector to read the file there. You can also skip this step and use the fixed sample below.

@@ -8,6 +8,8 @@
 
 ## Description
 
+Google's `glog` is a C++ logging library with a stream-based API.
+
 This example parses glog entries with a full year, month, and day. The first character indicates severity, followed by the date, time, thread ID, source file, line number, and message. If your prefix includes only the month and day, adjust the number of date digits in both `StartPattern` and `Regex`.
 
 The [file input](../../docs/en/plugins/input/native/input-file.md) uses the log prefix to group stack trace lines into a single event. The regular expression uses `[\s\S]` to match line breaks and stores the entire stack trace in `Message`.

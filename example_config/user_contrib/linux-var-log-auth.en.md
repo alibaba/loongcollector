@@ -8,6 +8,18 @@
 
 ## Description
 
+On Linux systems that use `/var/log/auth.log`, the file typically contains several kinds of authentication records.
+
+- Login events record successful and failed logins.
+- The su command records switches between accounts.
+- The sudo command records the use of elevated privileges.
+- SSH logs cover successful and failed connections.
+- PAM (Pluggable Authentication Modules) logs cover user authentication, account management, and related events.
+- Authentication errors include incorrect passwords and locked accounts.
+- Successful authentication records show when users authenticated.
+
+The `auth.log` file is valuable for auditing and security analysis. It can help operators trace unusual access and identify intrusions.
+
 This example processes sanitized text exported from `/var/log/auth.log`. Each line must include a full date, hostname, program tag, and message. The example interprets the time as UTC+8. For traditional syslog dates with only a month and day, see [Linux secure logs](linux-secure-log.en.md).
 
 Check the time format and time zone first. `SourceLocation` specifies the source offset from UTC in hours. Set `DestLocation` to 0 to generate a UTC time string.

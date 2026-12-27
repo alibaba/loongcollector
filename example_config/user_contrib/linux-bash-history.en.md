@@ -8,6 +8,8 @@
 
 ## Description
 
+When a user exits an interactive shell, Bash typically saves the command history to `.bash_history` in the user's home directory.
+
 Use this example only with a sanitized test copy. Session settings determine whether and when Bash writes history to a file and whether it includes timestamps. Bash can rewrite the history file, so it cannot provide a complete command audit trail.
 
 History can contain passwords, tokens, and command arguments. Do not point this example at a user's history file. The examples below use fictitious commands. Each entry starts with a `#` followed by a 10-digit Unix timestamp in seconds. Subsequent lines form the command text.
