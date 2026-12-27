@@ -1,8 +1,8 @@
-# ElasticSearch
+# Elasticsearch
 
 ## 简介
 
-`flusher_elasticsearch` `flusher`插件可以实现将采集到的数据，经过处理后，发送到 ElasticSearch，需要 ElasticSearch 版本至少为 `8`。
+`flusher_elasticsearch` 使用 Elasticsearch 8 客户端，通过 [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) 批量写入文档。请先创建目标索引并授予写权限，或为采集账号配置与目标索引匹配的自动创建权限。
 
 ## 事件能力
 
@@ -22,156 +22,160 @@
 
 ## 配置参数
 
-| 参数                                | 类型       | 是否必选 | 说明                                                                                                                 |
-|-----------------------------------|----------|------|--------------------------------------------------------------------------------------------------------------------|
-| Type                              | string   | 是    | 插件类型，固定为`flusher_elasticsearch`                                                                                    |
-| Addresses                         | String数组 | 是    | ElasticSearch 地址                                                                                                   |
-| Convert                           | Struct   | 否    | LoongCollector 数据转换协议配置                                                                                                   |
-| Convert.Protocol                  | string   | 否    | 数据转换协议。支持 `custom_single` 和 `custom_single_flatten`，默认值为 `custom_single`。 |
-| Convert.Encoding                  | string   | 否    | 数据转换编码，使用 `json`。 |
-| Convert.TagFieldsRename           | Map      | 否    | 对日志中tags中的json字段重命名                                                                                                |
-| Convert.ProtocolFieldsRename      | Map      | 否    | LoongCollector 日志协议字段重命名，可当前可重命名的字段：`contents`,`tags`和`time`                                                              |
-| Index                             | string   | 是    | 插入数据目标索引 |
-| Authentication                    | Struct   | 是    | ElasticSearch 连接访问认证配置                                                                                             |
-| Authentication.PlainText.Username | string   | 是    | ElasticSearch 用户名                                                                                                  |
-| Authentication.PlainText.Password | string   | 是    | ElasticSearch 密码                                                                                                   |
-| Authentication.TLS.Enabled        | bool  | 否    | 是否启用 TLS 安全连接,                                                                                                     |
-| Authentication.TLS.CAFile         | string   | 否    | TLS CA 根证书文件路径                                                                                                     |
-| Authentication.TLS.CertFile       | string   | 否    | TLS 连接证书文件路径                                                                                                       |
-| Authentication.TLS.KeyFile        | string   | 否    | TLS 连接私钥文件路径                                                                                                       |
-| Authentication.TLS.MinVersion     | string   | 否    | TLS 支持协议最小版本，可选配置：`1.0, 1.1, 1.2, 1.3`,默认：`1.2`                                                                    |
-| Authentication.TLS.MaxVersion     | string   | 否    | TLS 支持协议最大版本,可选配置：`1.0, 1.1, 1.2, 1.3`,默认采用：`crypto/tls`支持的版本，当前`1.3`                                              |
-| HTTPConfig.MaxIdleConnsPerHost    | int      | 否    | 每个host的连接池最大空闲连接数                                                                                                  |
-| HTTPConfig.ResponseHeaderTimeout  | string   | 否    | 读取头部的时间限制，可选配置`Nanosecond`，`Microsecond`，`Millisecond`，`Second`，`Minute`，`Hour`                                    |
+| 参数 | 类型 | 是否必填 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `flusher_elasticsearch`。 |
+| Addresses | []string | 是 | 非空的节点 URL 列表，包含协议、主机名和端口。 |
+| Index | string | 是 | 目标索引名或动态索引表达式。 |
+| Convert | object | 否 | 单条文档的转换配置。 |
+| Convert.Protocol | string | 否 | `custom_single`（默认）或 `custom_single_flatten`。 |
+| Convert.Encoding | string | 否 | 使用默认值 `json`。 |
+| Convert.TagFieldsRename | map[string]string | 否 | 将原始标签名映射为新名称，空字符串表示删除该标签。 |
+| Convert.ProtocolFieldsRename | map[string]string | 否 | 重命名 `contents`、`tags`、`time`。平铺模式下仅 `time` 生效。 |
+| Authentication | object | 是 | 连接身份和 TLS 配置。 |
+| Authentication.PlainText.Username | string | 是 | 非空用户名。 |
+| Authentication.PlainText.Password | string | 是 | 非空密码。建议通过环境变量注入。 |
+| Authentication.TLS.Enabled | bool | 否 | 加载自定义 TLS 配置，默认为 `false`。启用时应同时使用 `https://` 地址。 |
+| Authentication.TLS.CAFile | string | 否 | 验证服务端的 CA 证书文件路径。 |
+| Authentication.TLS.CertFile | string | 否 | 客户端证书路径，必须与 `KeyFile` 成对提供。 |
+| Authentication.TLS.KeyFile | string | 否 | 客户端私钥路径。 |
+| Authentication.TLS.InsecureSkipVerify | bool | 否 | 跳过服务端证书验证。请保留默认值 `false`。 |
+| Authentication.TLS.MinVersion | string | 否 | 最低 TLS 版本，默认 `"1.2"`。 |
+| Authentication.TLS.MaxVersion | string | 否 | 最高 TLS 版本，默认由 Go `crypto/tls` 决定。版本字符串可取 `"1.0"`、`"1.1"`、`"1.2"`、`"1.3"`。 |
+| HTTPConfig.MaxIdleConnsPerHost | int | 否 | 每个主机可保留的最大空闲连接数。默认使用 Go HTTP 客户端的设置。 |
+| HTTPConfig.ResponseHeaderTimeout | string | 否 | 等待响应头的最长时间，默认为无限制。只接受 `Nanosecond`、`Microsecond`、`Millisecond`、`Second`、`Minute`、`Hour`，值为对应的一个时间单位。 |
 
-## Elasticsearch动态索引格式化
+## Elasticsearch 动态索引格式化
 
-开发插件往`Elasticsearch`写入数据时。用户往往存在一些动态索引的需求，动态索引和kafka的动态topic稍微有些区别。
-动态索引常见的使用场景如下：
+`Index` 可以组合以下表达式。将用于索引的业务字段限定为少量、已验证的小写值，避免生成非法索引名或过多索引。
 
-* 按照业务字段标识动态创建索引，和`Kafka`的动态`topic`一样。
-* 基于时间的索引创建，按天、按周、按月等。在`ELK`社区例常见的案例：`%{+yyyy.MM.dd}`基于天创建，`%{+yyyy.ww}`基于周创建
+* `%{content.application}` 读取正文中的 `application` 字段。
+* `%{tag.env}` 读取标签 `env`。字段不存在时，格式化函数可能将 `content.application` 或 `tag.env` 等键名直接写入索引名。
+* `${APP_ENV}` 在加载配置时替换为进程环境变量。
+* `%{+yyyy.MM.dd}` 按天格式化。发送插件对同一批次使用发送时的本地时间，补采旧日志也会写入发送日期对应的索引。
 
-结合两种需求，动态索引的创建规则如下：
-
-* `%{content.fieldname}`。`content`代表从`contents`中取指定字段值
-* `%{tag.fieldname}`,`tag`表示从`tags`中取指定字段值，例如：`%{tag.k8s.namespace.name}`
-* `${env_name}`, 使用`$`符直接从环境变量中获取，从`1.5.0`版本支持
-* `%{+yyyy.MM.dd}`,按天创建，注意表达式前面时间格式前面的`+`符号不能缺少。
-* `%{+yyyy.ww}`，按周创建，还有其他时间格式就不一一举例。由于`golang`时间格式看起来不是非常人性化， 表达式使用上直接参考`ELK`社区的格式。
-
-格式化动态索引的函数如下：
+[发送插件](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/elasticsearch/flusher_elasticsearch.go) 将提取的字段、索引模板和当前时间戳（秒）传给 [FormatIndex](https://github.com/alibaba/loongcollector/blob/main/pkg/fmtstr/format_index.go)。
 
 ```go
 func FormatIndex(targetValues map[string]string, indexPattern string, indexTimestamp uint32) (*string, error)
 ```
 
-* `targetValues`使用Convert协议转换处理后需要替换的键值对。可参考`flusher_kafka_v2`中的对`ToByteStreamWithSelectedFields`的使用。
-* `indexPattern`动态索引表达式。
-* `indexTimestamp`和`Log`这个pb中的time字段类型一致方便可以使用日志中的时间来格式化动态索引。
-
 ## 样例
+
+以下示例分别加载，假定本机 `127.0.0.1:9200` 提供仅供测试的 HTTP 服务。启动 LoongCollector 前，请在其进程环境中设置 `ES_USERNAME` 和 `ES_PASSWORD`。远程连接请改用 HTTPS 并验证服务端证书。加载配置后执行对应的追加命令。
 
 ### 常规索引
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果发送到 ElasticSearch。
+将 JSON 日志写入固定索引 `orders-logs`。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /tmp/loongcollector-es-fixed.log
+processors:
+  - Type: processor_parse_json_native
+    SourceKey: content
 flushers:
   - Type: flusher_elasticsearch
-    Addresses: 
-      - http://192.XX.XX.1:9092
-      - http://192.XX.XX.2:9092
-    Index: default
+    Addresses:
+      - http://127.0.0.1:9200
+    Index: "orders-logs"
     Authentication:
       PlainText:
-        Username: user
-        Password: 123456
+        Username: "${ES_USERNAME}"
+        Password: "${ES_PASSWORD}"
     HTTPConfig:
-        MaxIdleConnsPerHost: 10
-        ResponseHeaderTimeout: Second
+      MaxIdleConnsPerHost: 10
+      ResponseHeaderTimeout: Minute
+```
+
+```bash
+printf '%s\n' '{"application":"orders","level":"info","message":"order accepted"}' >> /tmp/loongcollector-es-fixed.log
 ```
 
 ### 动态索引
 
-采集结果支持写入`ElasticSearch`动态索引，例如，数据写入到一个名字包含当前日期的索引，可以这样写（只提供`flushers`）。
-
-```yaml
-flushers:
-  - Type: flusher_elasticsearch
-    Addresses:
-      - http://192.XX.XX.1:9092
-      - http://192.XX.XX.2:9092
-    Index: log_%{+yyyyMMdd}
-    Authentication:
-      PlainText:
-        Username: user
-        Password: 123456
-```
-
-### 数据平铺写入
-
-自 **1.8.0** 起（同仓历史版本号，旧文档常写作 iLogtail）新增数据平铺协议 `custom_single_flatten`，对 `contents`、`tags` 和 `time` 三个 `convert` 层协议字段中的数据做一级打平。
-当前`convert`协议在单条数据处理仅支持`json`编码，因此`custom_single_flatten`需要配合`json`编码一起使用。
+若采集进程在本地时间 2026 年 6 月 1 日发送这条日志，目标索引为 `logs-orders-2026.06.01`。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /tmp/loongcollector-es-dynamic.log
+processors:
+  - Type: processor_parse_json_native
+    SourceKey: content
 flushers:
   - Type: flusher_elasticsearch
     Addresses:
-      - http://192.XX.XX.1:9092
-      - http://192.XX.XX.2:9092
+      - http://127.0.0.1:9200
+    Index: "logs-%{content.application}-%{+yyyy.MM.dd}"
+    Authentication:
+      PlainText:
+        Username: "${ES_USERNAME}"
+        Password: "${ES_PASSWORD}"
+```
+
+```bash
+printf '%s\n' '{"application":"orders","level":"info","message":"order accepted"}' >> /tmp/loongcollector-es-dynamic.log
+```
+
+### 数据平铺写入
+
+平铺模式按正文、标签、时间的顺序写入同一个对象。后写入的同名字段会覆盖前面的值。可用 `Convert.ProtocolFieldsRename` 重命名时间字段以避免冲突。
+
+```yaml
+enable: true
+inputs:
+  - Type: input_file
+    FilePaths:
+      - /tmp/loongcollector-es-flat.log
+processors:
+  - Type: processor_parse_json_native
+    SourceKey: content
+flushers:
+  - Type: flusher_elasticsearch
+    Addresses:
+      - http://127.0.0.1:9200
+    Index: "orders-flat"
+    Authentication:
+      PlainText:
+        Username: "${ES_USERNAME}"
+        Password: "${ES_PASSWORD}"
     Convert:
       Protocol: custom_single_flatten
       Encoding: json
-    Index: default
+      ProtocolFieldsRename:
+        time: collected_at
 ```
 
-非平铺前写入`ElasticSearch`的数据格式
+```bash
+printf '%s\n' '{"application":"orders","level":"info","message":"order accepted"}' >> /tmp/loongcollector-es-flat.log
+```
+
+常规索引示例的文档结构如下，仅展示部分标签和示例时间。
 
 ```json
 {
-  "contents": {
-    "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-    "application": "springboot-docker",
-    "level": "ERROR",
-    "message": "Completed initialization in 9 ms",
-    "thread": "http-nio-8080-exec-10",
-    "@time": "2022-07-20 16:55:05.415"
-  },
-  "tags": {
-    "k8s.namespace.name":"java_app",
-    "host.ip": "192.168.6.128",
-    "host.name": "master",
-    "log.file.path": "/data/test.log"
-  },
-  "time": 1664435098
+  "contents": {"application": "orders", "level": "info", "message": "order accepted"},
+  "tags": {"__hostname__": "demo-host"},
+  "time": 1780272000
 }
 ```
 
-使用平铺协议后`custom_single_flatten`，`json`全部被一级平铺。
+平铺后的对应文档如下。
 
 ```json
 {
-    "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-    "application": "springboot-docker",
-    "level": "ERROR",
-    "message": "Completed initialization in 9 ms",
-    "thread": "http-nio-8080-exec-10",
-    "@time": "2022-07-20 16:55:05.415",
-    "k8s.namespace.name":"java_app",
-    "host.ip": "192.168.6.128",
-    "host.name": "master",
-    "log.file.path": "/data/test.log",
-    "time": 1664435098
+  "application": "orders",
+  "level": "info",
+  "message": "order accepted",
+  "__hostname__": "demo-host",
+  "collected_at": 1780272000
 }
 ```
+
+请在目标索引中核对写入条数。前两个示例查询 `contents.message`，平铺示例查询 `message`。Bulk 请求即使返回 HTTP 200，也可能有单条写入失败。当前插件检查 HTTP 错误状态，未逐项检查响应中的 `items`。

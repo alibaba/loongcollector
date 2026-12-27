@@ -1,33 +1,37 @@
-# 如何编写Subscriber插件
+# 如何编写 Subscriber 插件
 
-订阅器（Subscribe）插件是测试引擎中用于接收数据的组件，在接收到数据后，订阅器会进一步将数据发送至验证器（Validator）进行校验。如果您为 LoongCollector 开发了新的输出插件，则您必须为该输出插件编写一个对应的订阅器，用于从您输出插件对应的存储单元中拉取 LoongCollector 写入的数据，并在集成测试中使用该订阅器。
+订阅器（Subscriber）在端到端测试中读取 LoongCollector 发送的数据，供断言步骤验证。测试新输出插件时，先检查[现有订阅器](https://github.com/alibaba/loongcollector/tree/main/test/engine/setup/subscriber)是否能从目标后端读取数据。
 
-## Subscriber接口定义
+## Subscriber 接口定义
 
-- `Name()`：返回订阅器的名字；
-- `Start()`：启动订阅器，不断地从目标存储单元中拉取所需要的数据，在对数据进行转换后，将数据发送至`SubscribeChan()`返回的通道；
-- `Stop()`：停止订阅器；
-- `SubscribeChan()`：返回用于向验证器发送接收到的数据的通道，其中通道的数据类型所对应协议的具体信息可参见 [Golang 侧数据模型](../data-model-golang.md)；
-- `FlusherConfig()`：返回与该订阅器相对应的 LoongCollector 输出插件的默认配置，可直接返回空字符串。
+[接口定义](https://github.com/alibaba/loongcollector/blob/main/test/engine/setup/subscriber/subscriber.go)如下。
 
 ```go
 type Subscriber interface {
     doc.Doc
-    // Name returns the name of the subscriber
     Name() string
-    // Start starts the subscriber
-    Start() error
-    // Stop stops the subscriber
-    Stop()
-    // SubscribeChan returns the channel used to transmit received data to validator
-    SubscribeChan() <-chan *protocol.LogGroup
-    // FlusherConfig returns the default flusher config for LoongCollector container correspoding to this subscriber
+    Stop() error
+    GetData(sql string, startTime int32) ([]*Batch, error)
     FlusherConfig() string
 }
 ```
 
-## Subscriber开发流程
+- `doc.Doc` 要求实现 `Description() string`。`Name` 返回订阅器名。
+- `GetData` 执行查询并返回观测结果。每个 [`Batch`](https://github.com/alibaba/loongcollector/blob/main/test/engine/setup/subscriber/observation.go) 包含标签和多条记录。用 `[]Field` 保存字段顺序和重复键。后端提供时间戳时，将其转换成 Unix 纳秒。gRPC 订阅器还实现了 `GetEventData`，供直接检查事件模型的步骤使用。
+- `FlusherConfig` 返回对应的 `flushers` 配置片段。地址必须能从运行 LoongCollector 的容器中访问。
+- `Stop` 停止接收数据并释放连接和监听端口。需要主动监听的订阅器可在创建函数中启动服务。
 
-1. 在./test/engine/subscriber文件下新建一个<subscriber_name>.go文件，并在该文件中实现Subscriber接口，样例可参考默认订阅器[grpc](../engine/subscriber/grpc.go)。
-2. 在该文件的`init()`函数中，使用`RegisterCreator(name string, creator Creator)`函数对插件进行注册，其中`Creator`是函数原型`func(spec map[string]interface{}) (Subscriber, error)`的简称，样例可参考默认订阅器[grpc](../engine/subscriber/grpc.go)。
-3. 在引擎配置文件ilogtail-e2e.yaml的subscriber块中配置相关参数。
+## Subscriber 开发流程
+
+1. 在 `test/engine/setup/subscriber/` 下新建 Go 文件，实现上述接口。参考 [gRPC 订阅器](https://github.com/alibaba/loongcollector/blob/main/test/engine/setup/subscriber/grpc.go)的默认值、服务启动和清理逻辑。
+2. 在 `init` 中调用 `RegisterCreator(name, creator)`。`Creator` 的签名是 `func(spec map[string]interface{}) (Subscriber, error)`。解析传入的 YAML 配置、检查必填字段并返回可用的实例。通过 `doc.Register` 注册说明。
+3. 在测试用例的 `case.feature` 中引用注册名。下例使用内置 gRPC 订阅器，`subcribe` 的拼写与[步骤注册](https://github.com/alibaba/loongcollector/blob/main/test/engine/steps.go)一致。
+
+    ```gherkin
+    Given subcribe data from {grpc} with config
+    """
+    Address: ":9000"
+    """
+    ```
+
+4. 添加采集配置、数据生成和断言步骤，按 [E2E 测试](e2e-test.md)运行该用例，确认能读到预期字段且测试退出后端口已释放。

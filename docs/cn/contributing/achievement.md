@@ -9,7 +9,7 @@
 - Cheng Zhang([@shabicheng](https://github.com/shabicheng))
 - Goclis Yao([@Goclis](https://github.com/Goclis))
 - Qian Sheng([@qiansheng91](https://github.com/qiansheng91))
-- Yonghua Sun([@yonghua-sun](https://github.com/yonghua-sun))
+- Yonghua Sun(@yonghua-sun)
 - Weilong Pan([@panawala](https://github.com/panawala))
 - Haorui([@haoruilee](https://github.com/haoruilee))
 - Chao Lee([@chaolee50](https://github.com/chaolee50))
@@ -42,7 +42,7 @@
 - Jiapeng Liu([@EvanLjp](https://github.com/EvanLjp))
 - Haoxiang Zhang([@henryzhx8](https://github.com/henryzhx8))
 - Haoyang Liu([@liuhaoyang](https://github.com/liuhaoyang))
-- Zehua Yang([@Takuka0311](https://github.com/Takuka0311))
+- Zehua Yang(@Takuka0311)
 - Runqi Lin([@linrunqi08](https://github.com/linrunqi08))
 - Gangping Guo([@snakorse](https://github.com/snakorse))
 - Yu Sun([@shalousun](https://github.com/shalousun))
@@ -81,10 +81,10 @@
 - Jiapeng Liu([@EvanLjp](https://github.com/EvanLjp))
 - Weilong Pan([@panawala](https://github.com/panawala))
 - Yu Sun([@shalousun](https://github.com/shalousun))
-- Zehua Yang([@Takuka0311](https://github.com/Takuka0311))
+- Zehua Yang(@Takuka0311)
 - bad-youngster([@bad-youngster](https://github.com/bad-youngster))
 - Shiyao Liu([@hanzoi](https://github.com/hanzoi))
-- mcy567([@mcy567](https://github.com/mcy567))
+- mcy567(@mcy567)
 
 ## <img alt="Senior Moderator" width="100" height="100" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/contributing/achievement/Sr.Mod.png?x-oss-process=image/resize,h_100" align="left" style="vertical-align: middle;"/> <span style="vertical-align: middle;">Senior Moderator</span>
 
@@ -96,7 +96,7 @@
 
 ## 证书展示
 
-您可以在GitHub的个人档案档案中展示所获得的证书，向您的小伙伴展示您所取得的成就。就像这样：
+您可以在 GitHub 的个人档案中展示所获得的证书，向您的小伙伴展示您所取得的成就。就像这样：
 
 ![image](https://user-images.githubusercontent.com/1827594/186176496-6f434cea-a78a-4117-9476-4c882b90185a.png)
 

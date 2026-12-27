@@ -1,78 +1,56 @@
-# Nginx JSON Access log
+# Nginx JSON 访问日志
 
-## Description
+[English version](nginx-json-access-log.en.md)
 
-Nginx可以将access log配置为JSON格式以打印结构化日志。结构化日志会将内层嵌套的JSON序列化为JSON字符串，可以通过下列配置进行展开。
+## 描述
 
-``` nginx
-log_format user_log_format escape=json '{"@timestamp":"$time_iso8601",'
-                      '"server_addr":"$server_addr",'
-                      '"remote_addr":"$remote_addr",'
-                      '"scheme":"$scheme",'
-                      '"request_method":"$request_method",'
-                      '"request_uri": "$request_uri",'
-                      '"request_length": "$request_length",'
-                      '"uri": "$uri", '
-                      '"request_time":$request_time,'
-                      '"body_bytes_sent":$body_bytes_sent,'
-                      '"bytes_sent":$bytes_sent,'
-                      '"status":"$status",'
-                      '"upstream_time":"$upstream_response_time",'
-                      '"upstream_host":"$upstream_addr",'
-                      '"upstream_status":"$upstream_status",'
-                      '"host":"$host",'
-                      '"http_referer":"$http_referer",'
-                      '"http_user_agent":"$http_user_agent",'
-                      '"data": "$data"'
-                      '}';
+Nginx 可以将访问日志配置为 JSON 格式以输出结构化日志。如果内层的 JSON 对象被序列化为字符串，可以通过下列配置进行展开。
+
+本例在访问日志中保存一个包含 JSON 字符串的 `data` 字段。第一次解析外层对象，第二次展开 `data`，为子字段添加 `data.` 前缀。
+
+以下指令放在 Nginx 的 `http` 块中。用 `map` 生成固定的测试字段，`escape=json` 负责转义该字段中的双引号。实际接入时，将 YAML 的 `FilePaths` 改为 `access_log` 指定的同一绝对路径，确认目标目录存在、Nginx 可写且采集器可读。下方固定样本可独立使用，无需启动 Nginx。不要直接记录可能含凭证的请求头或请求正文。
+
+```nginx
+map $request_method $sample_data {
+    default '{"route":"other"}';
+    GET     '{"route":"read"}';
+}
+log_format sample_json escape=json
+    '{"@timestamp":"$time_iso8601","method":"$request_method",'
+    '"status":"$status","data":"$sample_data"}';
+access_log /var/log/nginx/example-access.log sample_json;
 ```
 
-### Example Input
+### 日志输入样例
 
-``` json
-{"@timestamp":"2023-08-24T21:31:52+08:00","server_addr":"172.0.0.10","remote_addr":"111.111.111.111","scheme":"https","request_method":"POST","request_uri": "/x.gif","request_length": "1024","uri": "/x.gif", "request_time":0.003,"body_bytes_sent":11,"bytes_sent":443,"status":"200","upstream_time":"","upstream_host":"","upstream_status":"","host":"api.lemonttt.com","http_referer":"https://xxx.com/","http_user_agent":"Mozilla/5.0 (Linux; U; Android 12; zh-cn) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/100.0.4896.58","data": "{\"url\":\"https://xxx.com/\",\"token\":\"xxx\",\"font_list\":[\"Calibri\",\"Century\",\"Century Gothic\"],\"contrast_preference\":\"no-preference\",\"colors_inverted\":null}"}
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/nginx-access.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+{"@timestamp":"2023-08-24T21:31:52+08:00","method":"GET","status":"200","data":"{\"route\":\"read\"}"}
 ```
 
-### Example Output
+### 日志输出样例
 
-``` json
-[{
-  "__path__": "./access.log",
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。
+
+```json
+{
   "@timestamp": "2023-08-24T21:31:52+08:00",
-  "server_addr": "172.0.0.10",
-  "remote_addr": "111.111.111.111",
-  "scheme": "https",
-  "request_method": "POST",
-  "request_uri": "/x.gif",
-  "request_length": "1024",
-  "uri": "/x.gif",
-  "request_time": "0.003",
-  "body_bytes_sent": "11",
-  "bytes_sent": "443",
+  "method": "GET",
   "status": "200",
-  "upstream_time": "",
-  "upstream_host": "",
-  "upstream_status": "",
-  "host": "api.lemonttt.com",
-  "http_referer": "https://xxx.com/",
-  "http_user_agent": "Mozilla/5.0 (Linux; U; Android 12; zh-cn) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/100.0.4896.58",
-  "data.url": "https://xxx.com/",
-  "data.token": "xxx",
-  "data.font_list": "[\"Calibri\",\"Century\",\"Century Gothic\"]",
-  "data.contrast_preference": "no-preference",
-  "data.colors_inverted": "null",
-  "__time__": "1692883912"
-}]
+  "data.route": "read",
+  "utc_time": "2023-08-24T13:31:52Z"
+}
 ```
 
-## Configuration
+## 采集配置
 
-``` YAML
+```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - ./access.log
+    FilePaths:
+      - ./samples/nginx-access.log
 processors:
   - Type: processor_json
     SourceKey: content
@@ -85,9 +63,13 @@ processors:
     UseSourceKeyAsPrefix: true
     ExpandDepth: 1
     ExpandConnector: "."
-  - Type: processor_strptime
+  - Type: processor_gotime
     SourceKey: "@timestamp"
-    Format: "%Y-%m-%dT%H:%M:%S+08:00"
+    SourceFormat: "2006-01-02T15:04:05Z07:00"
+    DestKey: utc_time
+    DestFormat: "2006-01-02T15:04:05Z07:00"
+    DestLocation: 0
+    SetTime: true
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true

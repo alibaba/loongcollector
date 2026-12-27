@@ -2,15 +2,15 @@
 
 ## 简介
 
-`processor_rename processor`插件可以将日志字段重命名。
+`processor_rename` 将日志字段重命名。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传未知 | 透传未知 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 事件标签 | 事件标签 |
 
 ## 版本
 
@@ -22,16 +22,20 @@
 
 ## 配置参数
 
-| 参数       | 类型     | 是否必选 | 说明                                                                  |
+| 参数 | 类型 | 是否必选 | 说明 |
 | ---------- | -------- | -------- | --------------------------------------------------------------------- |
-| Type       | string   | 是       | 插件类型。                                                            |
-| NoKeyError | bool  | 否       | 无匹配字段时是否报错。如果未添加该参数，则默认使用false，表示不报错。 |
-| SourceKeys | string[] | 是       | 待重命名的原始字段。                                                  |
-| DestKeys   | string[] | 是       | 重命名后的字段。                                                      |
+| Type | string | 是 | 插件类型。 |
+| NoKeyError | bool | 否 | 无匹配字段时是否报错。如果未添加该参数，则默认使用 false，表示不报错。 |
+| SourceKeys | string[] | 是 | 待重命名的原始字段。 |
+| DestKeys | string[] | 是 | 重命名后的字段。 |
+
+`SourceKeys` 与 `DestKeys` 必须非空且长度相同，按下标一一对应。日志事件会重命名正文字段，其他事件会重命名事件标签。避免将目标键同时用作另一条规则的源键。
 
 ## 样例
 
-采集`/home/test-log/`路径下的`json.log`文件，并按照`Json`格式进行日志解析，然后对解析后的字段进行重命名。
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
+采集 `/home/test-log/` 路径下的 `json.log` 文件，并按 JSON 格式解析，然后对解析后的字段进行重命名。
 
 * 输入
 
@@ -45,8 +49,8 @@ echo '{"key1": 123456, "key2": "abcd"}' >> /home/test-log/json.log
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/json.log
 processors:
   - Type: processor_json
     SourceKey: content
@@ -54,7 +58,7 @@ processors:
     ExpandDepth: 1
     ExpandConnector: ""
   - Type: processor_rename
-    SourceKeys: 
+    SourceKeys:
       - key1
     DestKeys:
       - new_key1
@@ -67,9 +71,7 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test_log/key_value.log",
     "new_key1": "123456",
-    "key2": "abcd",
-    "__time__": "1657354602"
+    "key2": "abcd"
 }
 ```

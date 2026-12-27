@@ -2,7 +2,9 @@
 
 ## 简介
 
-`input_process_security`插件可以实现利用ebpf探针采集进程安全相关动作。
+`input_process_security` 使用 eBPF 探针记录进程启动、退出等事件。命令行参数可能包含敏感信息，请限制日志访问权限。
+
+请使用支持 eBPF 的 Linux x86-64 主机。默认环境检查要求内核版本至少为 4.19。请确认 BTF、驱动和运行权限可用，并检查采集器日志。实例开关 `enable_ebpf_process_secure` 默认开启。该输入是全局单例，请单独配置。
 
 ## 事件能力
 
@@ -22,43 +24,48 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为input\_process\_security  |
+| Type | string | 是 | / | 插件类型，固定为 `input_process_security`。 |
 
 ## 输出格式
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| exec\_id | string | 执行id。一个进程内的所有触发事件使用同一个exec\_id，记录进程内所有关联的活动。 |
-| pid | string | 进程id |
-| uid | string | 账号id |
+| exec\_id | string | 由主机名、内核时间和 PID [生成的执行标识](https://github.com/alibaba/loongcollector/blob/main/core/common/ProcParser.cpp)。用 `exec_id` 关联同一次执行的事件，避免混淆被复用的 PID。 |
+| pid | string | 进程 ID |
+| uid | string | 账号 ID |
 | user | string | 进程运行的用户信息 |
-| call\_name | string | 系统调用函数名，可选值：execve（进程执行）、exit（进程退出）等 |
-| binary | string | 执行的命令，二进制可执行文件路径，如/usr/bin/python3等 |
+| call\_name | string | 事件名称，包括 `execve`（执行）、`clone`（克隆）和 `exit`（退出）。 |
+| binary | string | 可执行文件路径，例如 `/usr/bin/python3`。 |
 | arguments | string | 进程参数 |
-| cwd | string | 当前工作路径 |
-| cap.permitted | string | 许可能力集（capabilities），定义进程可执行的权限集合 |
-| cap.effective | string | 有效能力集，进程当前拥有的有效权限集合 |
-| cap.inheritable | string | 可继承能力集，子进程可继承的权限集合 |
-| parent.exec\_id | string | 父进程执行id |
-| parent.pid | string | 父进程id |
-| parent.uid | string | 父进程账号id |
+| cwd | string | 当前工作目录 |
+| ktime | string | 用于关联进程的内核时间值，不能直接当作 Unix 时间戳。 |
+| cap.permitted | string | 许可能力集，限定线程可启用的 [Linux 能力](https://man7.org/linux/man-pages/man7/capabilities.7.html)。 |
+| cap.effective | string | 有效能力集，内核检查线程权限时使用。 |
+| cap.inheritable | string | 可继承能力集，在 `execve` 时保留，与可执行文件的能力设置共同影响执行后的许可能力集。 |
+| parent.exec\_id | string | 父进程执行 ID。仅在[进程缓存](https://github.com/alibaba/loongcollector/blob/main/core/ebpf/plugin/ProcessCacheManager.cpp)命中父进程时填充 `parent.*` 字段。 |
+| parent.ktime | string | 父进程的内核时间值。 |
+| parent.container.id | string | 父进程所在容器的 ID，已知时输出。 |
+| parent.pid | string | 父进程 ID |
+| parent.uid | string | 父进程账号 ID |
 | parent.user | string | 父进程运行的用户信息 |
 | parent.binary | string | 父进程可执行文件路径 |
 | parent.arguments | string | 父进程参数 |
 | parent.cwd | string | 父进程工作路径 |
-| exit\_code | string | 进程退出码（仅在exit事件中出现） |
-| exit\_tid | string | 退出线程id（仅在exit事件中出现） |
-| \_\_time\_\_ | int64 | 事件发生时间戳 |
+| exit\_code | string | 进程退出码（仅在 exit 事件中出现） |
+| exit\_tid | string | 退出线程 ID（仅在 exit 事件中出现） |
+| event_type | string | 事件类型，如 `kprobe`。 |
 
 ### K8s
 
+以下字段取决于可用的容器和 Kubernetes 元数据。
+
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| k8s.namespace | string | K8s命名空间 |
-| k8s.pod.name | string | K8s Pod名称 |
-| k8s.container.name | string | K8s资源配置中的容器名称 |
+| k8s.namespace | string | K8s 命名空间 |
+| k8s.pod.name | string | K8s Pod 名称 |
+| k8s.container.name | string | 从容器元数据中获取的容器名称。 |
 | k8s.workload.name | string | K8s 负载名称 |
 | k8s.workload.kind | string | K8s 负载类型 |
 
@@ -66,10 +73,8 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| container.id | string | 容器id |
-| container.name | string | 本地容器名 |
-| container.image.id | string | 镜像id |
-| container.image.name | string | 镜像name |
+| container.id | string | 容器 ID |
+| container.image.name | string | 镜像名称 |
 
 ## 样例
 
@@ -77,8 +82,10 @@
 
 * 输入
 
-``` shell
-python3 -m http.server 8000
+加载配置后，运行一个短时间内自动退出的进程。
+
+```bash
+python3 -c 'import time; time.sleep(2)'
 ```
 
 * 采集配置
@@ -95,52 +102,9 @@ flushers:
 
 * 输出
 
-```json
-{
-    "exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYzOTcwNzQ4MDA2ODI4MDoxNDg3NDk=",
-    "pid": "148749",
-    "uid": "3000",
-    "user": "user",
-    "binary": "/usr/bin/python3",
-    "arguments": "-m http.server 8000",
-    "cwd": "/workspace/loongcollector_community_test",
-    "cap.permitted": "",
-    "cap.effective": "",
-    "cap.inheritable": "",
-    "parent.exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYxODUyNzQ4MDAwMDAwMDozNDE2MTM2",
-    "parent.pid": "3416136",
-    "parent.uid": "3000",
-    "parent.user": "user",
-    "parent.binary": "/usr/bin/bash",
-    "parent.arguments": "",
-    "parent.cwd": "/workspace/loongcollector_community_test",
-    "call_name": "execve",
-    "event_type": "kprobe",
-    "__time__": "1758701451"
-}
+按 `pid` 和 `exec_id` 关联启动与退出事件。以下为两条事件的部分字段，示例主机名为 `demo`。执行标识、进程号、内核时间和路径以实际输出为准。
 
-{
-    "exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYzOTcwNzQ4MDA2ODI4MDoxNDg3NDk=",
-    "pid": "148749",
-    "uid": "3000",
-    "user": "user",
-    "binary": "/usr/bin/python3",
-    "arguments": "-m http.server 8000",
-    "cwd": "/workspace/loongcollector_community_test",
-    "cap.permitted": "",
-    "cap.effective": "",
-    "cap.inheritable": "",
-    "parent.exec_id": "djQzYzExMjA0LnNxYS5uYTEzMTozNDYxODUyNzQ4MDAwMDAwMDozNDE2MTM2",
-    "parent.pid": "3416136",
-    "parent.uid": "3000",
-    "parent.user": "user",
-    "parent.binary": "/usr/bin/bash",
-    "parent.arguments": "",
-    "parent.cwd": "/workspace/loongcollector_community_test",
-    "call_name": "exit",
-    "event_type": "kprobe",
-    "exit_code": "0",
-    "exit_tid": "148749",
-    "__time__": "1758701453"
-}
+```jsonl
+{"pid":"12345","ktime":"1234567890000","exec_id":"ZGVtbzoxMjM0NTY3ODkwMDAwOjEyMzQ1","binary":"/usr/bin/python3","call_name":"execve"}
+{"pid":"12345","ktime":"1234567890000","exec_id":"ZGVtbzoxMjM0NTY3ODkwMDAwOjEyMzQ1","binary":"/usr/bin/python3","call_name":"exit","exit_code":"0","exit_tid":"12345"}
 ```

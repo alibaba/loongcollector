@@ -1,10 +1,12 @@
 # 产品优势
 
-在可观测领域，Fluent Bit、OpenTelemetry Collector 及 Vector 都是备受推崇的可观测数据采集器。其中，FluentBit 小巧精悍，以性能著称；OpenTelemetry Collector 背靠 CNCF，借助 Opentelemetry 概念构建了丰富的生态体系；而 Vector 在 Datadog 加持下，则通过 Observability Pipelines 与 VRL 的组合，为数据处理提供了新的选择。
+在可观测领域，Fluent Bit、OpenTelemetry Collector 及 Vector 都是备受推崇的可观测数据采集器。其中，Fluent Bit 小巧精悍，以性能著称；OpenTelemetry Collector 背靠 CNCF，借助 OpenTelemetry 概念构建了丰富的生态体系；而 Vector 在 Datadog 加持下，则通过 Observability Pipelines 与 VRL 的组合，为数据处理提供了新的选择。
 
-LoongCollector 则立足日志场景，通过持续完善指标、跟踪等场景实现更全面的 OneAgent 采集能力；依托性能、稳定性、采集配置灵活性、可编程性优势，打造核心能力的差异化；同时，借助强大的管控能力，提供了大规模采集配置管理能力。更多详见下表，绿色部分为优势项。
+LoongCollector 则立足日志场景，通过持续完善指标、跟踪等场景实现更全面的 OneAgent 采集能力；依托性能、稳定性、采集配置灵活性、可编程性优势，打造核心能力的差异化；同时，借助强大的管控能力，提供了大规模采集配置管理能力。更多详见下表。
 
-| 大类 | 子类 | LoongCollector | FluentBit | OpenTelemetry Collector | Vector |
+> 下表保留了社区撰写本文时对各款采集器的比较。性能数据与当时的测试场景有关，各项目的功能也会随版本演进。
+
+| 大类 | 子类 | LoongCollector | Fluent Bit | OpenTelemetry Collector | Vector |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 采集能力 | 日志 | 强。<br/>采集、处理插件丰富。尤其是K8s友好，在Stdout采集、AutoTagging方面表现优异。 | 强 | 中 | 中 |
 | | 指标 | 较强。<br/>主机等场景原生支持、Prometheus抓取。<br/>后续通过eBPF能力持续增强。 | 中。刚起步。 | 较强。<br/>数据源较全，但是较多处于Alpha阶段。 | 中 |

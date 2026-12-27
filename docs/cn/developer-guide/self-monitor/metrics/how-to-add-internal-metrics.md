@@ -1,6 +1,6 @@
 # 如何添加自监控指标
 
-本文说明如何在 **C++ Core** 或 **Golang 插件**中新增自监控指标，以及如何与 `input_internal_metrics` 等采集路径衔接。
+为原生模块和 Go 插件添加指标后，可通过 `input_internal_metrics` 采集。请先确定指标类别、标签、计量单位和聚合方式，尽量复用已有的[指标和标签常量](../selfmonitor-cross-reference.md)。
 
 ## C++ 添加自监控指标
 
@@ -17,7 +17,7 @@
 [`Plugin`](https://github.com/alibaba/loongcollector/blob/main/core/collection_pipeline/plugin/interface/Plugin.h) 已封装 **插件级**记录的创建与提交：
 
 - 在 **`InputInstance::Init` / `ProcessorInstance::Init` / `FlusherInstance::Init`** 中，框架会**先于** `Plugin::Init` 调用 `CreateMetricsRecordRef(插件名, PluginID)`，为当前插件绑定 `MetricCategory::METRIC_CATEGORY_PLUGIN`，并注入 `project`、`pipeline_name`、`logstore`、`plugin_type`、`plugin_id` 等标签。
-- 插件在 **`Init` 内**通过 `GetMetricsRecordRef()` 创建具体指标；`Init` 返回前框架会调用 **`CommitMetricsRecordRef()`**。
+- 在插件的 `Init` 中通过 `GetMetricsRecordRef()` 创建指标。插件初始化成功后，外层实例调用 `CommitMetricsRecordRef()` 提交记录，插件无需重复提交。
 
 参考实现：[`InputFile::Init`](https://github.com/alibaba/loongcollector/blob/main/core/plugin/input/InputFile.cpp) 中在 `GetMetricsRecordRef()` 上 `CreateIntGauge(METRIC_PLUGIN_MONITOR_FILE_TOTAL)`，并结合 `PluginMetricManager`（见下）。
 
@@ -31,22 +31,24 @@
 
 文件类等输入往往对**每个文件（或类似维度）**需要独立 labels。此时可使用 **`PluginMetricManager`** + **`ReentrantMetricsRecord`**（[`ReentrantMetricsRecord.h`](https://github.com/alibaba/loongcollector/blob/main/core/monitor/metric_models/ReentrantMetricsRecord.h)）：
 
-- 在插件 `Init` 中构造 `PluginMetricManager`，传入默认 labels（一般来自 `GetMetricsRecordRef()->GetLabels()`）、指标名到 `MetricType` 的映射，以及 category（常为 `METRIC_CATEGORY_PLUGIN_SOURCE`）。
-- 运行期通过 `GetOrCreateReentrantMetricsRecordRef(额外 labels)` 获取可重入记录，再 `GetCounter` 等打点；不用时 `ReleaseReentrantMetricsRecordRef`。
+- 在 `Init` 中创建 `PluginMetricManager`，传入默认标签、指标名到 `MetricType` 的映射和类别。默认标签可从 `GetMetricsRecordRef()->GetLabels()` 获取。
+- 使用 `GetOrCreateReentrantMetricsRecordRef` 按附加标签获取记录，再用 `GetCounter` 等接口更新指标。数据源不再使用时，使用相同的标签调用 `ReleaseReentrantMetricsRecordRef`。避免用无界的请求 ID 作为标签。
 
 `InputFile` / `InputStaticFile` 与 `FileServer::GetOrCreateReentrantMetricsRecordRef` 的配合即此类模式。
 
 ### Pipeline、组件、Runner、Agent 等非「单插件」场景
 
-不继承 `Plugin` 的模块（如 [`CollectionPipeline`](https://github.com/alibaba/loongcollector/blob/main/core/collection_pipeline/CollectionPipeline.cpp)）可**直接使用**：
+不继承 `Plugin` 的模块需要自行创建并提交记录。以下示例取自 [CollectionPipeline](https://github.com/alibaba/loongcollector/blob/main/core/collection_pipeline/CollectionPipeline.cpp) 的初始化逻辑，省略其他指标。请在模块生命周期内保留 `mMetricsRecordRef` 和指标指针。
 
 ```cpp
 WriteMetrics::GetInstance()->CreateMetricsRecordRef(
     mMetricsRecordRef,
-    MetricCategory::METRIC_CATEGORY_PIPELINE,  // 或 COMPONENT / AGENT / RUNNER 等
-    {{METRIC_LABEL_KEY_PROJECT, ...}, ...});
-auto c = mMetricsRecordRef.CreateCounter(METRIC_PIPELINE_PROCESSORS_IN_EVENTS_TOTAL);
-// ...
+    MetricCategory::METRIC_CATEGORY_PIPELINE,
+    {{METRIC_LABEL_KEY_PROJECT, mContext.GetProjectName()},
+     {METRIC_LABEL_KEY_PIPELINE_NAME, mName},
+     {METRIC_LABEL_KEY_LOGSTORE, mContext.GetLogstoreName()}});
+mProcessorsInEventsTotal =
+    mMetricsRecordRef.CreateCounter(METRIC_PIPELINE_PROCESSORS_IN_EVENTS_TOTAL);
 WriteMetrics::GetInstance()->CommitMetricsRecordRef(mMetricsRecordRef);
 ```
 
@@ -54,15 +56,15 @@ WriteMetrics::GetInstance()->CommitMetricsRecordRef(mMetricsRecordRef);
 
 ### 动态标签
 
-`WriteMetrics::CreateMetricsRecordRef` 支持 **`DynamicMetricLabels`**（`std::function<std::string()>`），用于采样时刻才确定的标签值；适用于少量需要惰性求值的场景。
+`WriteMetrics::CreateMetricsRecordRef` 支持 **`DynamicMetricLabels`**（`std::function<std::string()>`），用于采样时刻才确定的标签值；回调执行时，捕获的对象必须仍然有效。避免在采样路径中执行阻塞操作。
 
 ### 验证与采集
 
 - 指标是否进入快照，可由现有 **`input_internal_metrics`** 采集配置验证，步骤见 [如何收集自监控指标](how-to-collect-internal-metrics.md)。
-- **TimeCounter** 的 `Add` 接收 **`std::chrono::nanoseconds`**，对外聚合时按实现换算为毫秒等（见 `MetricTypes.h` 注释）。
+- **TimeCounter** 的 `Add` 接收 **`std::chrono::nanoseconds`**，`GetValue()` 将累计纳秒数除以 1000000，返回整数毫秒。
 
 ---
 
 ## Golang 添加自监控指标
 
-参见 [Golang 自监控指标接口](../../plugin-development/plugin-debug/plugin-self-monitor-guide.md)。
+Go 插件在 `Init` 中通过 `pipeline.Context` 获取或注册指标记录。使用 `pkg/selfmonitor` 的计数器、Gauge 或向量接口，并用单元测试核对标签与数值。参见 [Go 自监控指标接口](../../plugin-development/plugin-debug/plugin-self-monitor-guide.md)。

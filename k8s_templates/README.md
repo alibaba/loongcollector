@@ -1,17 +1,17 @@
-# The K8s Templates Directory
+# Kubernetes 部署模板
 
-## About
+[English version](README.en.md)
 
-This folder contains out-of-box example configuration templates for iLogtail K8s deployment. It highlights the usage of common input and flusher plugins in the K8s environment.
+## 目录说明
 
-Please feel free to add one if it doesn't cover your case.
+本目录保留 iLogtail 的历史部署示例，覆盖 DaemonSet、Sidecar 两种部署方式，以及文件或容器标准输出到 Kafka、SLS 的数据流。部署当前版本的 LoongCollector 请先参考 [Kubernetes 安装指南](../docs/cn/installation/start-with-k8s.md)。使用 containerd 测试 Nginx 日志采集时，请单独按[示例配置目录](../example_config/README.md#使用前检查)中的步骤操作。
+
+复用历史配置前，请固定镜像版本，检查插件名称，使用专用命名空间和标签限定采集范围，只挂载所需路径并限制写权限。不要直接应用包含占位符的清单。凭证通过受控的 Secret 引用，避免写入 ConfigMap 或提交到仓库。
 
 ## 贡献指南
 
-`k8s_templates`目录包含完整的K8s部署案例，从源到典型处理到输出，以input / flusher插件进行划分。模版以`k8s-<deploy_method>-<source>-to-<destination>.yaml`命名，其中`<deploy_method>`代表ilogtail的不同部署模式，可选值为`daemonset`和`sidecar`，命名典型示例如`k8s-daemonset-stdout-to-sls.yaml`，`k8s-daemonset-file-to-kafka.yaml`。
+本目录的文件名按 `ilogtail-<部署方式>-<来源>-to-<目标>.yaml` 组织。部署方式为 `daemonset` 或 `sidecar`，例如 [文件到 Kafka](ilogtail-daemonset-file-to-kafka.yaml) 和 [容器标准输出到 SLS](ilogtail-daemonset-stdout-to-sls.yaml)。
 
-模版内注释需要说明清楚适用场景和应用前需要替换的部分。
+每个模板应展示一条完整的数据流。在注释中写明适用版本、部署条件、需要替换的值和验证方法。突出输入插件时可选用常见的输出目标，突出输出插件时只需搭配一种有代表性的输入。提交前请在独立命名空间中验证数据能够送达，并说明清理步骤。
 
-原则上模版应经量全面精简正交，便于用户理解后查找，自由组合。source为主的模版除 `input_file` 和 `service_docker_stdout` 插件具备kafka和sls 2个flusher外，其余都统一使用 `flusher_sls` 作为flusher。flusher为主的模版除 `flusher_kafka_v2` 和 `flusher_sls` 外，应只选用1个配合最佳的插件作为input（容器场景通常是 `service_docker_stdout` ），避免意义不大的重复建设。
-
-提交模版时，Issue / PR 请打上标签`example config`。
+相关 Issue 或 PR 可使用 `config example` 标签。

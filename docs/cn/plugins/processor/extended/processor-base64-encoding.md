@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_base64_encoding`插件可以对指定字段的值进行 Base64 编码。当配置 `NewKey` 时，编码结果写入新字段；未配置时则原地覆盖 `SourceKey`。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/processor/base64/encoding/processor_base64_encoding.go)
+`processor_base64_encoding` 插件可以对指定字段的值进行 Base64 编码。当配置 `NewKey` 时，编码结果写入新字段；未配置时则原地覆盖 `SourceKey`。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/processor/base64/encoding/processor_base64_encoding.go)
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件的字段进行 Base64 编码（输入 Log 输出 Log），Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件的字段进行 Base64 编码，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -24,14 +24,16 @@
 
 ## 配置参数
 
-| 参数       | 类型   | 是否必选 | 说明                                                                        |
+| 参数 | 类型 | 是否必选 | 说明 |
 | ---------- | ------ | -------- | --------------------------------------------------------------------------- |
-| Type       | string | 是       | 插件类型，固定为 `processor_base64_encoding`。                              |
-| SourceKey  | string | 是       | 待编码的原始字段名。                                                        |
-| NewKey     | string | 否       | 存放编码结果的新字段名。为空时原地覆盖 `SourceKey`。                        |
-| NoKeyError | bool   | 否       | 找不到 SourceKey 时是否告警。默认 `false`，表示不告警。                     |
+| Type | string | 是 | 插件类型，固定为 `processor_base64_encoding`。 |
+| SourceKey | string | 是 | 待编码的原始字段名。 |
+| NewKey | string | 否 | 存放编码结果的新字段名。为空时原地覆盖 `SourceKey`。 |
+| NoKeyError | bool | 否 | 找不到 SourceKey 时是否告警。默认 `false`，表示不告警。 |
 
 ## 样例
+
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
 
 采集 `/home/test-log/` 路径下的 `test.log` 文件，将字段 `content` 的内容 Base64 编码到字段 `encoded`。
 
@@ -48,7 +50,7 @@ enable: true
 inputs:
   - Type: input_file
     FilePaths:
-      - /home/test-log/*.log
+      - /home/test-log/test.log
 processors:
   - Type: processor_base64_encoding
     SourceKey: content
@@ -62,9 +64,7 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/test.log",
     "content": "hello world",
-    "encoded": "aGVsbG8gd29ybGQ=",
-    "__time__": "1657354602"
+    "encoded": "aGVsbG8gd29ybGQ="
 }
 ```

@@ -1,39 +1,28 @@
 # 如何开发 Flusher 插件
 
-Flusher 插件将事件组发送到外部系统。事件结构见 [Golang 侧数据模型](../../data-model-golang.md)。
+Go 输出插件接收聚合后的事件组，并负责按目标协议编码和发送。接口定义见 [flusher.go](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/flusher.go)。
 
 ## Flusher 接口定义
 
-- `Init` 初始化插件并创建连接等资源。
-- `Description` 返回插件描述。
-- `IsReady` 检查目标是否能接收更多数据。插件系统在 `Export` 前调用此方法，返回 `false` 时等待后重试。
-- `Export` 接收一批 `models.PipelineGroupEvents` 及 `PipelineContext`，按目标协议发送数据。需要编码时，可参考 [协议转换](../../log-protocol/converter.md)。
-- `SetUrgent` 通知插件即将停止，以便调整就绪判断和发送策略。
-- `Stop` 发送尚未写出的缓存数据并释放资源。
-
-接口定义见 [`pkg/pipeline/flusher.go`](../../../../../pkg/pipeline/flusher.go)。
-
 ```go
-package pipeline
-
-import "github.com/alibaba/ilogtail/pkg/models"
-
 type Flusher interface {
-	Init(Context) error
-	Description() string
-	IsReady(projectName string, logstoreName string, logstoreKey int64) bool
-	SetUrgent(flag bool)
-	Stop() error
-	Export([]*models.PipelineGroupEvents, PipelineContext) error
+    Init(Context) error
+    Description() string
+    IsReady(projectName string, logstoreName string, logstoreKey int64) bool
+    SetUrgent(flag bool)
+    Stop() error
+    Export([]*models.PipelineGroupEvents, PipelineContext) error
 }
 ```
 
+* `Init` 校验目标地址和配置，初始化连接、编码器和鉴权扩展。`Description` 返回简短说明。
+* `IsReady` 检查能否接收下一批数据。正常运行时，[插件管理器](https://github.com/alibaba/loongcollector/blob/main/pluginmanager/plugin_runner_runtime.go) 等待同一流程中的所有 Go 输出都就绪，才依次调用各自的 `Export`。一个输出长期未就绪会阻塞其他输出。
+* `Export` 可能收到多个事件组。请遍历所有事件，避免改写其他输出也会读取的数据。返回错误会触发错误日志，框架不会仅凭这个错误自动重发整批数据。需要重试时，请明确超时、退避、次数上限和重复写入处理方式。
+* `SetUrgent` 表示当前实例即将停止。停止单条流水线时，参数 `true` 表示移除，`false` 可用于重载。停止全部流水线也可能传入 `true`，请勿据此判断进程是否退出。框架之后仍可能调用 `IsReady` 和 `Export` 发送剩余数据，请在 `Stop` 中完成刷新，再释放连接、计时器和后台协程。
+
 ## Flusher 开发
 
-1. **创建 Issue**：描述插件能力与使用场景，由社区讨论可行性与排期；review 通过后再进入实现。
-2. **实现接口**：实现 **Flusher**，在 `Export` 中按目标协议处理事件组。可从 [flusher/stdout](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/stdout/flusher_stdout.go) 或 [flusher/http](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/http/flusher_http.go) 对照阅读。
-3. **注册插件**：在 `init` 中通过 [`pipeline.AddFlusherCreator`](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go) 注册，或向 `pipeline.Flushers` 写入构造函数。采集配置里的 **Type** 必须以 **`flusher_`** 开头。
-4. **纳入构建**：将本插件所在包加入 [插件引用配置文件](https://github.com/alibaba/loongcollector/blob/main/plugins.yml) 的 **`common`** / **`linux`** / **`windows`** 等节，执行构建以更新 `plugins/all`。**请勿手改**生成文件。
-5. **测试**：编写或补充单元测试、E2E 场景，具体流程与约定见 [单元测试](../../test/unit-test.md) 与 [E2E测试](../../test/e2e-test.md)。
-6. **代码规范**：使用 `make lint` 检查代码风格与静态检查项。
-7. **提交变更**：提交 Pull Request，并在描述中说明行为、配置示例与测试结果（如有）。
+1. 选择[转换协议](../../log-protocol/converter.md)，说明支持的事件类型及不支持的类型如何处理。参考 [flusher_stdout](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/stdout/flusher_stdout.go) 和 [flusher_http](https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/http/flusher_http.go)。
+2. 在 `init` 中调用 [pipeline.AddFlusherCreator](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/plugin.go)，或向 `pipeline.Flushers` 注册返回新实例的构造函数。使用 `flusher_` 前缀命名插件，采集配置中的 `Type` 应与注册名一致。
+3. 用本地接收端核对请求头、编码、批次大小和数据内容，覆盖超时、部分失败、持续未就绪、停止和重启等情况。
+4. 将插件包加入[插件引用文件](how-to-custom-builtin-plugins.md)，执行 `make import_plugins` 并检查生成的导入。完成[单元测试](../../test/unit-test.md)、[E2E 测试](../../test/e2e-test.md)和 `make lint` 后，在 PR 中说明适用场景、配置方法和验证结果。

@@ -2,8 +2,7 @@
 
 ## 简介
 
-`metric_debug_file` 插件是一个用于调试的插件，它可以逐行读取指定文件的内容，并将其与指定的名称绑定在一起成为一个字段，用于模拟文件输入。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/debugfile/input_debug_file.go)
-
+`metric_debug_file` 在初始化时读取文件，用换行符拼接各行，每个采集周期重复发送一条日志。它不会跟踪后续追加的内容。需要持续采集文件时，请使用 [`input_file`](../native/input-file.md)。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/debugfile/input_debug_file.go)
 
 ## 事件能力
 
@@ -23,20 +22,25 @@
 
 ## 配置参数
 
-| 参数                | 类型      | 是否必选 | 说明                                                                         |
+| 参数 | 类型 | 是否必选 | 说明 |
 | ----------------- | ------- | ---- | -------------------------------------------------------------------------- |
-| Type              | string  | 是    | 插件类型，固定为`metric_debug_file`。                                           |
-| InputFilePath     | string  | 是    | 要读入的文件路径。                      |
-| FieldName         | string  | 否    | 生成的字段的字段名。默认取值为`content`。                   |
-| LineLimit         | Integer | 否    | 读取文件的前n行。默认取值为1000行。 |
+| Type | string | 是 | 插件类型，固定为 `metric_debug_file`。 |
+| InputFilePath | string | 是 | 要读入的文件路径。 |
+| FieldName | string | 否 | 保存拼接结果的字段名，默认为 `content`。 |
+| LineLimit | int | 否 | 读取文件开头的行数，默认 1000。小于或等于 0 时不限制行数。 |
+
+建议只用短行测试。插件使用 Go 的默认 `bufio.Scanner`，遇到约 64 KiB 或更长的单行时可能提前停止读取，后续各行也会缺失。调大 `LineLimit` 无法提高单行长度上限。
 
 ## 样例
 
 * 输入
 
-```shell
-echo "2022/07/26/14:25:47 hello world" >> /home/test-log/debug_file.log
-echo "2023/05/23/19:37:47 hello world" >> /home/test-log/debug_file.log
+在同一终端创建临时文件并启动测试实例，保持[环境变量替换](../../../configuration/collection-config.md)开启。文件创建或写入失败时请先排查。
+
+```bash
+DEMO_LOG=$(mktemp /tmp/loongcollector-debug.XXXXXXXX) &&
+  printf '%s\n' 'first line' 'second line' >"$DEMO_LOG" &&
+  export DEMO_LOG
 ```
 
 * 采集配置
@@ -45,23 +49,19 @@ echo "2023/05/23/19:37:47 hello world" >> /home/test-log/debug_file.log
 enable: true
 inputs:
   - Type: metric_debug_file
-    InputFilePath: /home/test-log/debug_file.log
+    InputFilePath: "${DEMO_LOG}"
     FieldName: HelloWorld
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
-* 输出
+* 输出中的 `HelloWorld` 字段
 
 ```json
 {
-    "HelloWorld": "2022/07/26/14:25:47 hello world",
-    "__time__": "1658814799"
-}
-
-{
-    "HelloWorld": "2023/05/23/19:37:47 hello world",
-    "__time__": "1658814799"
+  "HelloWorld": "first line\nsecond line"
 }
 ```
+
+测试完成并停止实例后，可在原终端运行 `rm -- "${DEMO_LOG:?}"` 删除本次创建的文件。

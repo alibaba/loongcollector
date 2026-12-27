@@ -2,8 +2,7 @@
 
 ## 简介
 
-`flusher_file` `flusher`插件将采集到的数据写入本地文件中。flusher\_file插件使用[spdlog](https://github.com/gabime/spdlog)库实现，所以写入的文件具有部分日志文件的特征，例如存在大小限制、会自动轮转。
-
+`flusher_file` 使用 [spdlog](https://github.com/gabime/spdlog) 将数据写入本地轮转文件。它仅支持纯原生流水线。需要从 Go 插件写入本地文件时，请配置 [`flusher_stdout`](../extended/flusher-stdout.md) 的 `FileName`。
 
 ## 事件能力
 
@@ -23,16 +22,17 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为flusher\_file。  |
-|  FilePath  |  string  |  是  |  /  |  目标文件路径。  |
-|  MaxFileSize  |  uint  |  是  |  10485760  |  单个文件最大字节数，超过后触发轮转（默认 10MB）。  |
-|  MaxFiles  |  uint  |  是  |  10  |  轮转文件最大个数（包含当前活跃文件），超出后最旧文件被删除。  |
+| Type | string | 是 | / | 插件类型，固定为 `flusher_file`。 |
+| FilePath | string | 是 | / | 目标文件路径。相对路径以进程工作目录为基准，建议指定采集范围以外的可写绝对路径。 |
+| MaxFileSize | uint | 否 | 10485760 | 单个文件最大字节数，超过后触发轮转（默认 10 MiB）。 |
+| MaxFiles | uint | 否 | 10 | 轮转文件最大个数（不含当前活跃文件），超出后最旧文件被删除。 |
+| Match | object | 否 | 无 | 按事件类型或组标签选择目标。配置多个输出时请遵循[路由规则](router.md)。 |
 
 ## 样例
 
-采集LoongCollector所有自监控指标，并将采集结果写到本地文件。
+本例将 LoongCollector 自监控指标写入本地文件。一个进程只允许启用一份 [`input_internal_metrics`](../../input/native/input-internal-metrics.md) 配置。若已启用，请在原配置上修改，避免重复加载。
 
 ```yaml
 enable: true
@@ -61,7 +61,7 @@ flushers:
     FilePath: self_monitor/self_metrics.log
 ```
 
-输出到 LoongCollector 的 `self_monitor/self_metrics.log` 文件中，每行多为 JSON 指标；下面将**单行**格式化展开便于阅读：
+在进程工作目录下查看 `self_monitor/self_metrics.log`。按上述间隔，启动约 1 分钟后可以查看 `agent` 指标，约 10 分钟后再查看 `component` 指标。如需缩短验证时间，可将 `Component.Interval` 设为 `1`。下面是一条格式化后的 `component` 记录。
 
 ```json
 {

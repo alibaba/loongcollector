@@ -2,7 +2,7 @@
 
 ## 简介
 
-`flusher_loki` `flusher`插件可以实现将采集到的数据，经过处理后，发送到 Loki。
+`flusher_loki` 将每条记录转成 JSON 日志行，使用 Snappy 压缩的 Protobuf 请求发送至 [Loki 的推送接口](https://grafana.com/docs/loki/latest/reference/loki-http-api/)。
 
 ## 事件能力
 
@@ -22,123 +22,128 @@
 
 ## 配置参数
 
-| 参数                           | 类型       | 是否必选          | 说明                                                                                            |
-|------------------------------|----------|---------------|-----------------------------------------------------------------------------------------------|
-| Type                         | string   | 是             | 插件类型                                                                                          |
-| Convert                      | Struct   | 否             | LoongCollector 数据转换协议配置                                                                              |
-| Convert.Protocol             | string   | 否             | 数据转换协议。支持 `custom_single` 和 `custom_single_flatten`，默认值为 `custom_single`。 |
-| Convert.Encoding             | string   | 否             | 数据转换编码，使用 `json`。 |
-| Convert.TagFieldsRename      | Map      | 否             | 对日志中tags中的json字段重命名                                                                           |
-| Convert.ProtocolFieldsRename | Map      | 否             | LoongCollector 日志协议字段重命名，可当前可重命名的字段：`contents`,`tags`和`time`                                         |
-| Convert.OnlyContents         | Bool     | 否             | 仅发送contents中的字段，目前只能和`custom_single_flatten`协议一起使用，默认值：`false`                                |
-| URL                          | string   | 是             | Loki 推送地址，例如：`http://localhost:3100/loki/api/v1/push`                                         |
-| TenantID                     | string   | 否             | Loki 的租户 ID（需要 Loki 开启该功能），默认为空，表示单租户模式                                                       |
-| MaxMessageWait               | int      | 否             | 发送 batch 前的最长等待时间，默认 `1` 秒                                                                    |
-| MaxMessageBytes              | int      | 否             | 发送积累的最大的 batch 大小，默认 `1024 * 1024` bytes                                                      |
-| Timeout                      | int      | 否             | 等待 Loki 响应的最大时间，默认 `10` 秒                                                                     |
-| MinBackoff                   | int      | 否             | 重试之间的最短退避时间，默认 `500`毫秒                                                                        |
-| MaxBackoff                   | int      | 否             | 重试的最长退避时间，默认 `5`分钟                                                                            |
-| MaxRetries                   | int      | 否             | 最大重试次数，默认 `10`                                                                                |
-| DynamicLabels                | String数组 | 两种Label至少选择一项 | 需要从日志中动态解析的标签列表，例如：`content.field1`                                                           |
-| StaticLabels                 | Map      | 两种Label至少选择一项 | 需要添加到**每条数据**上的静态标签                                                                               |
+| 参数 | 类型 | 是否必填 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `flusher_loki`。 |
+| URL | string | 是 | 完整的推送 URL，包括路径 `/loki/api/v1/push`。 |
+| TenantID | string | 否 | 租户 ID。单租户模式留空。 |
+| Convert | object | 否 | 日志行的转换配置。 |
+| Convert.Protocol | string | 否 | `custom_single`（默认）或 `custom_single_flatten`。 |
+| Convert.Encoding | string | 否 | 使用默认值 `json`。 |
+| Convert.TagFieldsRename | map[string]string | 否 | 将原始标签名映射为新名称，空字符串表示删除该标签。 |
+| Convert.ProtocolFieldsRename | map[string]string | 否 | 重命名 `contents`、`tags`、`time`。平铺模式下仅 `time` 生效。 |
+| Convert.OnlyContents | bool | 否 | 默认为 `false`。设为 `true` 时，`custom_single_flatten` 不写入标签，仍写入时间。 |
+| MaxMessageWait | int64 | 否 | 发送一个批次前的最长等待时间，默认 1000000000 纳秒（1 秒）。 |
+| MaxMessageBytes | int | 否 | 批次大小阈值，单位为字节，必须大于 0，默认 1048576。 |
+| Timeout | int64 | 否 | 请求超时时间，默认 10000000000 纳秒（10 秒）。 |
+| MinBackoff | int64 | 否 | 最短退避时间，默认 500000000 纳秒（500 毫秒）。 |
+| MaxBackoff | int64 | 否 | 最长退避时间，默认 300000000000 纳秒（5 分钟）。 |
+| MaxRetries | int | 否 | 最大重试次数，默认 10。 |
+| DynamicLabels | []string | 与 StaticLabels 至少选一项 | 从正文或标签提取的字段名列表。 |
+| StaticLabels | map[string]string | 与 DynamicLabels 至少选一项 | 应用于所有日志流的静态标签。 |
+
+`ClientConfig` 是保留字段，当前发送路径未读取该配置。不要依赖它设置认证信息或证书。时间参数使用整数纳秒。
 
 ## 样例
 
-本样例采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果发送到 Loki。在执行该任务之前，需要确保系统已经安装了Loki。
+以下示例假设本地单租户 Loki 在 `127.0.0.1:3100` 接收请求。每次只加载一份配置，再追加对应的测试行。远程服务请使用 HTTPS。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /tmp/loongcollector-loki-static.log
 flushers:
   - Type: flusher_loki
-    URL: http://<loki 服务的地址与端口>/loki/api/v1/push
-    TenantID: ilogtail
-    MaxMessageWait: 100000000
-    MaxMessageBytes: 16
-    Timeout: 1000000000000
-    MinBackoff: 100000000000
-    MaxBackoff: 1000000000000
-    MaxRetries: 10
+    URL: http://127.0.0.1:3100/loki/api/v1/push
     StaticLabels:
-      source: ilogtail
+      source: loongcollector
+    MaxMessageWait: 1000000000
+    Timeout: 10000000000
 ```
 
-运行 LoongCollector 并采集到日志后，在 `Grafana` 或 `Logcli` 中可以通过以下的命令查询日志：
+```bash
+printf '%s\n' 'loki test' >> /tmp/loongcollector-loki-static.log
+```
+
+在 Grafana 中选择对应的 Loki 数据源，将查询时间范围调整到采集时刻，执行以下 LogQL 查询。
 
 ```plain
-{ source="ilogtail" }
+{source="loongcollector"} |= "loki test"
 ```
 
 ## 进阶配置
 
-以下面的一段日志为例，后文将展开介绍 `flusher_loki` 的一些高阶配置
-
-```plain
-2022-07-22 10:19:23.684 ERROR [springboot-docker] [http-nio-8080-exec-10] com.benchmark.springboot.controller.LogController : error log
-```
-
-接下来，通过 LoongCollector 的 `processor_regex` 插件，将上面的日志提取为若干关键字段。
-
-* time
-* level
-* application
-* thread
-* class
-* message
-
-最后推送到`Loki`的数据样例如下：
+以下示例使用 `processor_regex` 提取日志时间、级别、应用、线程、类和消息。示例只将 `log_time` 保存为文本，事件时间仍为采集时间。写入 Loki 的日志行包含以下字段，省略了标签和采集时间。
 
 ```json
 {
   "contents": {
-    "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-    "application": "springboot-docker",
+    "log_time": "2026-06-01 10:19:23.684",
     "level": "ERROR",
-    "message": "error log",
-    "thread": "http-nio-8080-exec-10",
-    "time": "2022-07-20 16:55:05.415"
-  },
-  "tags": {
-    "k8s.namespace.name":"java_app",
-    "host.ip": "192.168.6.128",
-    "host.name": "master",
-    "log.file.path": "/home/test-log/test.log"
-  },
-  "time": 1664435098
+    "application": "orders",
+    "thread": "worker-1",
+    "class": "com.example.Controller",
+    "message": "order failed"
+  }
 }
 ```
 
 ### 动态 Label
 
-针对上面写入的这种日志格式，如果想在 Loki 中根据`application`名称进行查询，那么需要进行如下的配置。
+用 `content.application` 提取正文中的应用名。插件移除 `content.` 前缀后，使用 `application` 作为标签名。每组不同的标签值都会产生独立的日志流，建议选择应用名、部署环境等[取值较少的字段](https://grafana.com/docs/loki/latest/get-started/labels/cardinality/)，避免使用请求 ID。
 
 ```yaml
-DynamicLabels:
-  - content.application
+enable: true
+inputs:
+  - Type: input_file
+    FilePaths:
+      - /tmp/loongcollector-loki-dynamic.log
+processors:
+  - Type: processor_regex
+    SourceKey: content
+    Regex: '^(\S+ \S+) (\w+) \[([^\]]+)\] \[([^\]]+)\] (\S+) : (.*)$'
+    Keys: [log_time, level, application, thread, class, message]
+flushers:
+  - Type: flusher_loki
+    URL: http://127.0.0.1:3100/loki/api/v1/push
+    StaticLabels:
+      source: loongcollector
+    DynamicLabels:
+      - content.application
 ```
 
-`flusher_loki` 会将去除前缀后的字符串作为存入 Loki 的 label。之后，在 Loki 中即可以 `{application="springboot-docker"}` 进行查询。
-`DynamicLabels` 表达式规则：
+```bash
+printf '%s\n' '2026-06-01 10:19:23.684 ERROR [orders] [worker-1] com.example.Controller : order failed' >> /tmp/loongcollector-loki-dynamic.log
+```
 
-* `content.fieldname`：`content` 代表从 `contents` 中解析指定字段值。
-* `tag.fieldname`：`tag` 代表从 `tags` 中解析指定字段值。
+查询 `{source="loongcollector", application="orders"}` 应返回包含 `order failed` 的日志。
 
 ### tag 重命名
 
-LoongCollector 中的 `converter` 支持通过配置对 `tags` 中的字段进行重命名。在 `flusher_loki` 中进行如下配置，即可对写入 Loki 的动态 label 进行重命名：
+用 `tag.` 读取事件组标签。下面先把 `__hostname__` 重命名为 `collector_host`，再用新名称生成 Loki 标签。标签名建议只使用字母、数字和下划线，且不要以数字开头。
 
 ```yaml
+enable: true
+inputs:
+  - Type: input_file
+    FilePaths:
+      - /tmp/loongcollector-loki-rename.log
 flushers:
   - Type: flusher_loki
-    URL: http://<loki 服务的地址与端口>/loki/api/v1/push
+    URL: http://127.0.0.1:3100/loki/api/v1/push
+    StaticLabels:
+      source: loongcollector
     DynamicLabels:
-      - tag.my.host.name
+      - tag.collector_host
     Convert:
       TagFieldsRename:
-        host.name: my.host.name
+        __hostname__: collector_host
 ```
 
-之后在 Loki 中进行查询时，可以通过重命名后的 label， `{my.host.name="master"}` 进行查询。
+```bash
+printf '%s\n' 'loki test' >> /tmp/loongcollector-loki-rename.log
+```
+
+执行 `{source="loongcollector", collector_host=~".+"}` 查询，检查返回的主机名。若没有匹配结果，请先确认原始事件组中存在 `__hostname__`。

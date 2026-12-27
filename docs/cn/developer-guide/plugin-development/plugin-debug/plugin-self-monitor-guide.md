@@ -1,125 +1,75 @@
-# Golang 插件自监控接口
+# Go 插件自监控接口
 
-LoongCollector 提供了指标接口，可以方便地为插件增加一些自监控指标，目前支持Counter，Gauge，String，Latency等类型。
-
-接口：
-
-<https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/self_metric.go>
-
-实现：
-
-<https://github.com/alibaba/loongcollector/blob/main/pkg/helper/self_metrics_vector_imp.go>
-
-用户使用时需要引入pkg/helper包：
+Go 插件通过 `pkg/selfmonitor` 定义和注册指标。指标类型见[接口](https://github.com/alibaba/loongcollector/blob/main/pkg/selfmonitor/metrics_type.go)，构造函数见[指标向量实现](https://github.com/alibaba/loongcollector/blob/main/pkg/selfmonitor/metrics_vector_imp.go)。以下片段使用仓库 `go.mod` 中的模块路径。
 
 ```go
-import (
-    "github.com/alibaba/ilogtail/pkg/helper"
-)
+import "github.com/alibaba/ilogtail/pkg/selfmonitor"
 ```
 
 ## 创建指标
 
-指标必须先定义后使用，在插件的结构体内声明具体指标。
+在插件结构体中保存指标，在 `Init` 中通过 `pipeline.Context.GetMetricRecord()` 取得当前插件的指标记录并注册。例如，限流处理器需要统计丢弃的事件数。
 
 ```go
 type ProcessorRateLimit struct {
-    // other fields
-    context         pipeline.Context
-    limitMetric     selfmonitor.CounterMetric  // 第一个指标
-    processedMetric selfmonitor.CounterMetric   // 第二个指标
+    // 其他字段省略
+    limitMetric selfmonitor.CounterMetric
 }
 ```
 
-创建指标时，需要将其注册到 LoongCollector Context 的 MetricRecord 中，以便 LoongCollector 能够采集上报数据，在插件的Init方法中，调用context 的 GetMetricRecord()方法来获取MetricRecord，然后调用helper.New**XXX**MetricAndRegister函数去注册一个指标，例如：
+以下代码放在插件的 `Init` 方法中，`p` 为接收者，`context` 为传入的 `pipeline.Context`。
 
 ```go
-metricsRecord := p.context.GetMetricRecord()
-p.limitMetric = helper.NewCounterMetricAndRegister(metricsRecord, fmt.Sprintf("%v_limited", pluginType))
-p.processedMetric = helper.NewCounterMetricAndRegister(metricsRecord, fmt.Sprintf("%v_processed", pluginType))
-```
-
-用户在声明一个Metric时可以还额外注入一些插件级别的静态Label，这是一个可选参数，例如flusher_http就把RemoteURL等配置进行上报：
-
-```go
-metricsRecord := f.context.GetMetricRecord()
-metricLabels := f.buildLabels()
-f.matchedEvents = helper.NewCounterMetricAndRegister(metricsRecord, "http_flusher_matched_events", metricLabels...)
-```
-
-## 指标打点
-
-不同类型的指标有不同的打点方法，直接调用对应Metric类型的方法即可。
-Counter：
-
-```go
-p.processedMetric.Add(1)
-```
-
-Latency:
-
-```go
-tracker.ProcessLatency.Observe(float64(time.Since(startProcessTime)))
-```
-
-StringMetric:
-
-```go
-sc.lastBinLogMetric.Set(string(r.NextLogName))
-```
-
-## 指标上报
-
-LoongCollector 会自动采集所有注册的指标，默认采集间隔为60s，然后通过default_flusher上报，数据格式为LogGroup，格式如下：
-
-```json
-{"Logs":[{"Time":0,"Contents":[{"Key":"http_flusher_matched_events","Value":"2.0000"},{"Key":"__name__","Value":"http_flusher_matched_events"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]},{"Time":0,"Contents":[{"Key":"http_flusher_unmatched_events","Value":"0.0000"},{"Key":"__name__","Value":"http_flusher_unmatched_events"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]},{"Time":0,"Contents":[{"Key":"http_flusher_dropped_events","Value":"0.0000"},{"Key":"__name__","Value":"http_flusher_dropped_events"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]},{"Time":0,"Contents":[{"Key":"http_flusher_retry_count","Value":"2.0000"},{"Key":"__name__","Value":"http_flusher_retry_count"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]},{"Time":0,"Contents":[{"Key":"http_flusher_flush_failure_count","Value":"2.0000"},{"Key":"__name__","Value":"http_flusher_flush_failure_count"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]},{"Time":0,"Contents":[{"Key":"http_flusher_flush_latency_ns","Value":"2504448312.5000"},{"Key":"__name__","Value":"http_flusher_flush_latency_ns"},{"Key":"db","Value":"%{metadata.db}"},{"Key":"flusher_http_id","Value":"0"},{"Key":"RemoteURL","Value":"http://testeof.com/write"},{"Key":"project","Value":"p"},{"Key":"config_name","Value":"c"},{"Key":"plugins","Value":""},{"Key":"category","Value":"p"},{"Key":"source_ip","Value":"100.80.230.110"}]}],"Category":"","Topic":"","Source":"","MachineUUID":""}
-```
-
-一组LogGroup中会有多条Log，每一条Log都对应一条指标，其中`
-{"Key":"__name__","Value":"http_flusher_matched_events"}
-`是一个特殊的Label，代表指标的名字。
-
-## 高级功能
-
-### 动态Label
-
-和Prometheus SDK类似，LoongCollector 也允许用户在自监控时上报可变Label，对于这些带可变Label的指标集合，LoongCollector 称之为MetricVector，
-MetricVector同样也支持上述的指标类型，因此把上面的Metric看作是MetricVector不带动态Label的特殊实现。
-用例：
-
-```go
-type FlusherHTTP struct {
-    // other fields
-
-    context     pipeline.Context
-    statusCodeStatistics pipeline.MetricVector[selfmonitor.CounterMetric] // 带有动态Label的指标
-}
-```
-
-声明并注册MetricVector时，可以使用helper.New**XXX**MetricVectorAndRegister方法，
-需要将其带有哪些动态Label的Name也进行声明：
-
-```go
-f.statusCodeStatistics = helper.NewCounterMetricVectorAndRegister(metricsRecord,
-    "http_flusher_status_code_count",
-    map[string]string{"RemoteURL": f.RemoteURL},
-    []string{"status_code"},
+metricsRecord := context.GetMetricRecord()
+p.limitMetric = selfmonitor.NewCounterMetricAndRegister(
+    metricsRecord, selfmonitor.MetricPluginDiscardedEventsTotal,
 )
 ```
 
-打点时通过WithLabels API传入动态Label的值，拿到一个Metric对象，然后进行打点：
+优先复用[插件指标常量](https://github.com/alibaba/loongcollector/blob/main/pkg/selfmonitor/metrics_constants_plugin.go)。同一插件实例只需注册一次，避免在每次处理事件时重复注册。
+
+## 指标打点
+
+每丢弃一条事件调用一次 `p.limitMetric.Add(1)`。请按指标的含义选择更新方法。
+
+| 需要记录的值 | 接口 | 更新方法 |
+| --- | --- | --- |
+| 采集周期内的增量 | `CounterMetric` | `Add(int64)` |
+| 当前数值 | `GaugeMetric` | `Set(float64)` |
+| 耗时样本 | `LatencyMetric` | `Observe(float64)`，单位应与指标定义一致 |
+| 字符串状态 | `StringMetric` | `Set(string)` |
+
+## 指标上报
+
+指标注册后由自监控模块采集。按[如何收集自监控指标](../../self-monitor/metrics/how-to-collect-internal-metrics.md)配置 `input_internal_metrics` 和输出插件。触发一次限流，在插件维度核对 `discarded_events_total`、采集配置名和插件标识。输出格式及指标名称前缀取决于导出方式。
+
+## 高级功能
+
+### 动态标签
+
+用 `MetricVector` 按有限个标签值区分同一指标。例如，先声明一个字段，再在初始化时注册按 HTTP 状态码分组的计数器。
 
 ```go
-f.statusCodeStatistics.WithLabels(selfmonitor.LabelPair{Key: "status_code", Value: strconv.Itoa(response.StatusCode)}).Add(1)
+type RequestStats struct {
+    byStatus selfmonitor.CounterMetricVector
+}
+
+func (s *RequestStats) Init(record *selfmonitor.MetricsRecord) {
+    s.byStatus = selfmonitor.NewCounterMetricVectorAndRegister(
+        record, "responses_total", nil, []string{"status_code"},
+    )
+}
+
+func (s *RequestStats) Record(status string) {
+    s.byStatus.WithLabels(selfmonitor.LabelPair{
+        Key: "status_code", Value: status,
+    }).Add(1)
+}
 ```
+
+传入的标签名应与注册时一致。请避免用请求 ID、完整 URL 或原始日志作为标签值，防止指标序列随请求数增长。
 
 ## 示例
 
-可以参考内置的一些插件：
-
-限流插件：
-<https://github.com/alibaba/loongcollector/blob/main/plugins/processor/ratelimit/processor_rate_limit.go>
-
-http flusher插件：
-<https://github.com/alibaba/loongcollector/blob/main/plugins/flusher/http/flusher_http.go>
+- [限流处理器](https://github.com/alibaba/loongcollector/blob/main/plugins/processor/ratelimit/processor_rate_limit.go)统计丢弃的事件。
+- [Canal 输入插件](https://github.com/alibaba/loongcollector/blob/main/plugins/input/canal/input_canal.go)分别统计多种 Binlog 事件。

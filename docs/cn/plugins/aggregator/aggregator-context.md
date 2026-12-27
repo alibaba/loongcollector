@@ -2,8 +2,7 @@
 
 ## 简介
 
-`aggregator_context` `aggregator` 插件可以根据数据来源对**单条数据**进行聚合。
-
+`aggregator_context` 按来源对事件分组并分批提交，适用于需要保留来源信息的场景。
 
 ## 事件能力
 
@@ -25,25 +24,29 @@
 
 | 参数 | 类型 | 是否必选 | 说明 |
 | --- | --- | --- | --- |
-| Type | string | 是 | 插件类型，指定为`aggregator_context`。 |
+| Type | string | 是 | 插件类型，指定为 `aggregator_context`。 |
 | MaxLogGroupCount | int | 否 | 每个来源在单次提交前可缓存的最大事件组数，默认 2。 |
 | MaxLogCount | int | 否 | 每个事件组允许的最大事件数，默认 1024。 |
 | PackFlag | bool | 否 | 是否为事件组添加 `__pack_id__` Tag，默认开启。 |
+| ContextPreservationToleranceSize | int | 否 | 默认 10。来源数超过该值时，定期清理不活跃的来源打包序号，两次清理至少间隔 10 分钟。 |
 | Topic | string | 否 | 输出事件组的 Topic。输入组的 `__topic__` Tag 或 `topic` Metadata 优先于此配置。 |
 
 ## 样例
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，使用上下文聚合功能，将来源于同一文件的日志聚合在一起，并将采集结果发送到SLS。
+采集 `/home/test-log/` 下的 `*.log` 文件，将同一来源的日志聚合后打印到标准输出。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/*.log
 aggregators:
   - Type: aggregator_context
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
+    Tags: true
 ```
+
+`Tags: true` 会在事件前输出以 `[Event]` 标识的组信息。核对不同来源的日志是否分组，并检查组标签 `__pack_id__`。

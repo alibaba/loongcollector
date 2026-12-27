@@ -12,12 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The sample file is inside the collector container. See docs/en/installation/start-with-container.md.
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-    EnableContainerDiscovery: true
+    FilePaths:
+      - /usr/local/loongcollector/simple.log
+processors:
+  - Type: processor_parse_regex_native
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys:
+      - message
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true

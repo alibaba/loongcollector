@@ -1,5 +1,7 @@
 # ConfigServer 能力升级 + 体验优化（全栈）
 
+> 2024 年活动已结束。本页保留当年的项目背景和要求。
+
 ## 项目链接
 
 <https://summer-ospp.ac.cn/org/prodetail/246eb0236?lang=zh&list=pro>
@@ -39,7 +41,7 @@ ConfigServer 当前的部署不够灵活、管控能力不够全面，需要优�
 
 ## 技术领域标签
 
-React,Mysql,Redis,Docker
+React,MySQL,Redis,Docker
 
 ## 编程语言标签
 

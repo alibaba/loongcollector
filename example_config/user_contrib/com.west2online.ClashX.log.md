@@ -1,4 +1,6 @@
-# com.west2online.ClashX.log
+# ClashX TCP 访问日志
+
+[English version](com.west2online.ClashX.log.en.md)
 
 ## 提供者
 
@@ -6,59 +8,32 @@
 
 ## 描述
 
-`.com.west2online.ClashX.log`记录了使用ClashX软件进行网络节点链接时的网络访问日志，方便记录当前机器使用的TCP IP地址以及端口，另外也记录当前使用节点及访问域名。储存位置在`/Users/UserName/Library/Logs/ClashX`
+`com.west2online.ClashX.log` 记录了使用 ClashX 连接网络节点时的访问日志，包括本机的 IP 地址和端口、访问域名以及使用的节点。日志文件可在用户主目录的 `Library/Logs/ClashX` 下查找。
+
+从已导出的 `com.west2online.ClashX.log` 样本提取连接时间、源 IPv4 地址和端口、目标主机和端口、匹配规则与节点。示例只处理带 `[info] [TCP]` 前缀且包含 `match` 和 `using` 的记录。请先脱敏访问域名和节点名称。
 
 ## 日志输入样例
 
-```plain
-2023/07/13 12:33:52.881  [info] [TCP] 127.0.0.1:64873 --> adservice.google.com:443 match DomainKeyword(google) using 节点选择[【I】日本 VIP 3 - chatGPT]
-2023/07/13 12:32:33.810  [info] [TCP] 127.0.0.1:64711 --> github.githubassets.com:443 match DomainKeyword(github) using 节点选择[【A】香港  VIP 1 - Nearoute]
-2023/07/13 12:30:56.540  [info] [TCP] 127.0.0.1:64660 --> self.events.data.microsoft.com:443 match Match() using 国外网站[【L】新加坡  VIP4 - chatGPT]
-2023/07/13 12:28:53.232  [info] [TCP] 127.0.0.1:64591 --> h-adashx.dingtalkapps.com:443 match GeoIP(CN) using DIRECT
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/clashx.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+2023/07/13 12:33:52.881  [info] [TCP] 127.0.0.1:64873 --> api.example.org:443 match DomainSuffix(example.org) using Select[Node A]
+2023/07/13 12:33:53.010  [info] [UDP] 127.0.0.1:64874 --> 192.0.2.1:53
 ```
 
 ## 日志输出样例
 
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。解析后用 `Include` 保留提取到 `event_time` 的记录，未匹配的 UDP 行不会输出。
+
 ```json
 {
-    "__tag__:__path__":"./Logs/ClashX/com.west2online.ClashX.log",
-    "event_time":"2023/07/13 12:33:52.881",
-    "ip_address":"127.0.0.1",
-    "port":"64873",
-    "domain_accessed":"adservice.google.com",
-    "method":"DomainKeyword(google)",
-    "internet_node":"节点选择[【I】日本 VIP 3 - chatGPT]",
-    "__time__":"1689223070"
-}
-{
-    "__tag__:__path__":"./Logs/ClashX/com.west2online.ClashX.log",
-    "event_time":"2023/07/13 12:32:33.810",
-    "ip_address":"127.0.0.1",
-    "port":"64711",
-    "domain_accessed":"github.githubassets.com",
-    "method":"DomainKeyword(github)",
-    "internet_node":"节点选择[【A】香港  VIP 1 - Nearoute]",
-    "__time__":"1689223070"
-}
-{
-    "__tag__:__path__":"./Logs/ClashX/com.west2online.ClashX.log",
-    "event_time":"2023/07/13 12:30:56.540",
-    "ip_address":"127.0.0.1",
-    "port":"64660",
-    "domain_accessed":"self.events.data.microsoft.com",
-    "method":"Match()",
-    "internet_node":"国外网站[【L】新加坡  VIP4 - chatGPT]",
-    "__time__":"1689223070"
-}
-{
-    "__tag__:__path__":"./Logs/ClashX/com.west2online.ClashX.log",
-    "event_time":"2023/07/13 12:28:53.232",
-    "ip_address":"127.0.0.1",
-    "port":"64591",
-    "domain_accessed":"h-adashx.dingtalkapps.com",
-    "method":"GeoIP(CN)",
-    "internet_node":"DIRECT",
-    "__time__":"1689223070"
+  "event_time": "2023/07/13 12:33:52.881",
+  "ip_address": "127.0.0.1",
+  "port": "64873",
+  "domain_accessed": "api.example.org",
+  "destination_port": "443",
+  "method": "DomainSuffix(example.org)",
+  "internet_node": "Select[Node A]"
 }
 ```
 
@@ -68,29 +43,20 @@
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - ./Logs/ClashX/com.west2online.ClashX.log
+    FilePaths:
+      - ./samples/clashx.log
 processors:
   - Type: processor_regex
     SourceKey: content
-    Regex: '^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \s+\[info\] \[TCP\] (\d+\.\d+\.\d+\.\d+):(\d+) --> ([^\s]+):\d+ match ([^\s]+) using (.*)$'
-    Keys:
-      - event_time
-      - ip_address
-      - port
-      - domain_accessed
-      - method
-      - internet_node
-    KeepSource: false
-    KeepSourceIfParseError: true
-    NoKeyError: false
-    NoMatchError: true
-
+    Regex: '^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+\[info\] \[TCP\] ([0-9.]+):(\d+) --> ([^:\s]+):(\d+) match (\S+) using (.+)$'
+    Keys: [event_time, ip_address, port, domain_accessed, destination_port, method, internet_node]
+    NoMatchError: false
+  - Type: processor_filter_regex
+    Include:
+      event_time: '.+'
 flushers:
-  - Type: flusher_sls
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: test_project
-    LogstoreName: test_logstore
   - Type: flusher_stdout
     OnlyStdout: true
 ```
+
+`processor_regex` 默认可能保留未匹配的原文并在运行日志里写入片段。这里用 `NoMatchError: false` 关闭未匹配告警，过滤器会丢弃未匹配的行。请先用脱敏文本检查规则覆盖范围，限制日志访问权限。需要发送到 SLS 时，请先核对[目标资源与身份配置](../../docs/cn/plugins/flusher/native/flusher-sls.md)，再替换本地调试输出。

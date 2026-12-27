@@ -2,8 +2,9 @@
 
 **LoongCollector** 由 C++ 主进程与 Go 扩展插件等组成，运行日志分为 **C++ 主进程日志**（spdlog，配置为 `apsara_log_conf.json`）与 **插件 / Go 侧日志**（seelog，配置为 `plugin_logger.xml`）。
 
-**路径约定**：下文 `{conf}` 表示配置根目录（为 `$LOONGCOLLECTOR_ROOT/conf`），`{log}` 表示日志根目录（标准安装布局为 `$LOONGCOLLECTOR_ROOT/log`）。完整目录树见 [目录结构说明](../installation/loongcollector-dir.md)。  
-开启 **`logtail_mode`** 时，部分路径与日志名前缀会回退为历史 iLogtail 布局（如配置目录即为进程工作目录、主日志可能为 `ilogtail.LOG`、Logger 前缀为 `/apsara/sls/ilogtail`），下面默认按 **非 logtail_mode 的 LoongCollector 布局**描述。
+下文的 `{conf}` 和 `{log}` 分别表示配置根目录和日志根目录，在默认布局中为安装目录下的 `conf/` 和 `log/`。自定义目录见[目录结构说明](../installation/loongcollector-dir.md)。
+
+Linux 社区版启用 [Logtail 兼容模式](../installation/logtail-mode.md)后，默认在可执行文件所在目录读取日志配置并写入 `loongcollector.LOG` 和 `go_plugin.LOG`，C++ Logger 的名称前缀改为 `/apsara/sls/ilogtail`。如果已经配置了输出路径，请以日志配置文件为准。下文采用默认的 LoongCollector 目录布局。
 
 ---
 
@@ -19,11 +20,11 @@
 
 **级别**（写入 JSON 配置及环境变量映射）：`TRACE`、`DEBUG`、`INFO`、`WARNING`、`ERROR`、`FATAL`。
 
-**环境变量 `LOGTAIL_LOG_LEVEL`**：若值为上述之一，成功解析后对 **主采集 Logger** 覆盖 JSON 中的级别。
+环境变量 `LOGTAIL_LOG_LEVEL` 同时作用于 C++ 主采集 Logger 和 Go 插件 Logger。C++ 端转换为大写后按上表解析，成功时覆盖主采集 Logger 的级别。临时调整两端时请选择通用值 `trace`、`debug`、`info` 或 `error`。
 
 **默认行为**：若 `apsara_log_conf.json` 缺失或解析失败，会生成 spdlog **默认配置**并尽量写回该文件：`/` 使用 `WARNING`，**`/apsara/loongcollector`** 使用 `INFO`，共用 `AsyncFileSink`，落盘路径为 **`{log}/loongcollector.LOG`**。
 
-**参考配置结构**（以落盘为准）：
+下面以安装在 `/opt/loongcollector` 为例。复制示例时请同时调整 JSON 和 XML 中的绝对路径，确认运行用户对目标目录有写入权限。
 
 ```json
 {
@@ -60,9 +61,9 @@
 
 **级别**：seelog 使用小写等级名（如 **`trace`、`debug`、`info`、`warn`、`error`、`critical`**）。默认生产选项为异步 Logger + **`info`** 级别。
 
-**环境变量 `LOGTAIL_LOG_LEVEL`**：在加载 XML 后，会把配置中的 **`minlevel="..."`** 替换为该环境变量的值（小写），用于临时调试；需为 seelog 可识别的等级字符串。
+Go 端把 `LOGTAIL_LOG_LEVEL` 转为小写并替换 XML 中的 `minlevel`。C++ 的 `WARNING`、`FATAL` 和 Go 的 `warn`、`critical` 拼写不同。需要这些级别时，请取消该环境变量，分别在 JSON 和 XML 中设置，避免一端无法识别。
 
-**参考配置**：
+下面的示例保留十个轮转文件。临时启用 `debug` 时，请留意日志增长和敏感字段，排查结束后恢复原日志级别。
 
 ```xml
 <seelog type="asynctimer" asyncinterval="500000" minlevel="info" >
@@ -75,4 +76,4 @@
 </seelog>
 ```
 
-更多与插件开发相关的 Logger 用法见 [打印日志](../developer-guide/plugin-development/plugin-debug/logger-api.md)（其中命令行与文件若仍出现 `ilogtail` 字样的占位，指历史路径表述，实际文件以本文与部署目录为准）。
+插件内的日志接口和调试方法见[打印日志](../developer-guide/plugin-development/plugin-debug/logger-api.md)。

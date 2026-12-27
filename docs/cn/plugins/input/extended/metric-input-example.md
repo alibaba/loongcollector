@@ -1,9 +1,8 @@
-# MetricInput示例插件
+# MetricInput 示例插件
 
 ## 简介
 
-`metric_input_example` 可作为编写`MetricInput`类插件的参考示例样例，该插件会定时生成模拟的指标数据。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/metric_example.go)
-
+`metric_input_example` 演示如何实现 `MetricInput`。每次采集都会递增计数器，同时生成一个 0～99 的随机值。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/example/metric_example.go)
 
 ## 事件能力
 
@@ -25,7 +24,8 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type | string，无默认值（必填） | 插件类型，固定为`metric_input_example`。 |
+| Type | string，无默认值（必填） | 插件类型，固定为 `metric_input_example`。 |
+| IntervalMs | int，继承 `global.InputIntervalMs` | 采集间隔，单位为毫秒。 |
 
 ## 样例
 
@@ -37,18 +37,14 @@ inputs:
   - Type: metric_input_example
 flushers:
   - Type: flusher_stdout
-    OnlyStdout: true  
+    OnlyStdout: true
 ```
 
 * 输出
 
-```json
+首次采集时 `example_counter` 为 101，`example_gauge` 的值随采样变化。以下仅列出部分字段。
 
-{
-    "__name__":"example_counter",
-    "__labels__":"hostname#$#************************|ip#$#172.***.***.***",
-    "__time_nano__":"1658491078378371632",
-    "__value__":"101",
-    "__time__":"1658491078"
-}
+```json
+{"eventType":"metric","name":"example_counter","value":101}
+{"eventType":"metric","name":"example_gauge","value":77}
 ```

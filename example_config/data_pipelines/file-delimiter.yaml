@@ -12,31 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# To collect delimitered data from file.
-# Before Process: {"content": "123\t2022-08-08\tbuy\t10000"}
-# After Process: {"uid":"123","time":"2022-08-08","method":"buy","value":"10000"}
-#
-# You may change SplitSep and SplitKeys for your need.
-# For a full list of parameters, visit https://ilogtail.gitbook.io/ilogtail-docs/plugins/processor/delimiter
+# Create samples/ under the installation directory and load this file before appending data.
+# Split tab-separated fields. Append a sample from the installation directory:
+# printf '123\t2022-08-08\tbuy\t10000\n' >> samples/delimiter.log
+# Expected fields: {"uid":"123","time":"2022-08-08","method":"buy","value":"10000"}
+# See docs/en/plugins/processor/extended/processor-delimiter.md.
 
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - ./samples/delimiter.log
 processors:
   - Type: processor_split_char
     SourceKey: content
     SplitSep: "\t"
-    SplitKeys:
-      - uid
-      - time
-      - method
-      - value
+    SplitKeys: [uid, time, method, value]
 flushers:
-  - Type: flusher_sls
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: test_project
-    LogstoreName: test_logstore
   - Type: flusher_stdout
     OnlyStdout: true

@@ -1,9 +1,8 @@
-# 主机Meta数据
+# 主机元数据
 
 ## 简介
 
-`metric_meta_host` `input`插件用于采集主机的Meta信息（例如CPU型号、内存大小、进程等）。
-
+`metric_meta_host` 将主机和进程元数据作为日志事件输出。主机事件包含 CPU、内存等所选类别的信息。进程事件包含进程号、命令行和可执行文件路径。
 
 ## 事件能力
 
@@ -11,7 +10,7 @@
 
 | Log | Metric | Span |
 | --- | --- | --- |
-| — | ✓ | — |
+| ✓ | — | — |
 
 ## 版本
 
@@ -23,21 +22,22 @@
 
 ## 配置参数
 
-| 参数          | 类型      | 是否必选 | 说明                                                                                         |
-| ----------- | ------- | ---- | ------------------------------------------------------------------------------------------ |
-| Type        | string  | 是    | 插件类型                                                                                       |
-| CPU     | bool  | 否    | <p>是否开启主机CPU采集。</p><p>默认取值：true。</p> |
-| Memory | bool  | 否   | <p>是否开启主机Memory采集。</p><p>默认取值：true。</p> |
-| Net    | bool | 否    | <p>是否开启主机Net采集。</p><p>默认取值：false。</p> |
-| Disk    | bool | 否    | <p>是否开启主机Disk采集。</p><p>默认取值：false。</p> |
-| Process  | bool | 否    | <p>是否开启主机Process采集。</p><p>默认取值：false。</p>件。                                                                               |
-| ProcessNamesRegex  | String数组 | 否    | 进程名过滤规则，支持正则匹配。件。                                                                               |
-| Labels  | String字典 | 否    | 自定义Labels。件。                                                                               |
-| ProcessIntervalRound  | Integer | 否    | <p>Process采集间隔。</p><p>默认取值：5s。</p> |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `metric_meta_host`。 |
+| CPU | bool | 否 | 采集 CPU 信息，默认 `true`。 |
+| Memory | bool | 否 | 采集内存信息，默认 `true`。 |
+| Net | bool | 否 | 采集网络信息，默认 `false`。 |
+| Disk | bool | 否 | 采集磁盘信息，默认 `false`。 |
+| Process | bool | 否 | 采集进程信息，默认 `false`。开启前请评估命令行参数中是否含敏感数据。 |
+| ProcessNamesRegex | string 数组 | 否 | 进程过滤正则表达式。Linux 下命令行或可执行文件路径命中任意一项即匹配。没有有效表达式时不按名称过滤。 |
+| Labels | map[string]string | 否 | 添加到主机和进程元数据中的自定义标签。 |
+| ProcessIntervalRound | int64 | 否 | 进程采集间隔，单位为采集轮数，默认 5，须为正整数。启用后第一轮就会采集进程。 |
+| IntervalMs | int | 否 | 每轮采集的间隔，单位为毫秒。默认继承 `global.InputIntervalMs`。 |
 
 ## 样例
 
-采集主机上CPU、Memory、Net、Disk、Process等Meta信息。
+每 10 秒采集一次主机信息，每 6 轮采集一次与 `loongcollector` 匹配的进程信息。
 
 ### 采集配置
 
@@ -50,7 +50,8 @@ inputs:
     Net: true
     Disk: true
     Process: true
-    ProcessIntervalRound: 60
+    IntervalMs: 10000
+    ProcessIntervalRound: 6
     ProcessNamesRegex:
       - loongcollector
     Labels:
@@ -62,28 +63,25 @@ flushers:
 
 #### 输出
 
-* 主机Meta信息
+以下展示两条日志的部分字段。`attributes` 和 `labels` 是 JSON 对象的字符串表示，`parents` 是 JSON 数组的字符串表示。实际标识和数值取决于主机及进程。
+
+* 主机元数据
 
 ```json
 {
-    "__time__": 1658364854,
-    "type": "HOST",
-    "labels":"{\"platform_family\":\"\",\"ip\":\"172.16.2.0\",\"os\":\"linux\",\"virtualization_role\":\"guest\",\"boot_time\":\"1640524878\",\"platform_version\":\"3\",\"cluster\":\"loongcollector-test-cluster\",\"hostname\":\"iZj6cilksm3spb8xfv2t888\",\"platform\":\"alibaba\",\"kernel_version\":\"5.10.60-9.al8.x86_64\",\"kernel_arch\":\"x86_64\",\"virtualization_system\":\"\",\"host_id\":\"591c4a11-6b13-4735-a4ee-c46d11bf164e\"}",
-    "attributes": "{\"MEM\":{\"mem_total\":16221536256,\"swap_total\":0,\"vsz_total\":35184372087808},\"CPU\":{\"cache_size\":49152,\"core_count\":2,\"family\":\"6\",\"mhz\":2699.998,\"model\":\"106\",\"model_name\":\"Intel(R) Xeon(R) Platinum 8369B CPU @ 2.70GHz\",\"processor_count\":4,\"vendor_id\":\"GenuineIntel\"},\"NET\":[{\"addrs\":[{\"addr\":\"127.0.0.1/8\"},{\"addr\":\"::1/128\"}],\"flags\":[\"up\",\"loopback\"],\"hardware_address\":\"\",\"index\":1,\"mtu\":65536,\"name\":\"lo\"},{\"addrs\":[{\"addr\":\"172.16.2.0/24\"},{\"addr\":\"fe80::216:3eff:fe01:4786/64\"}],\"flags\":[\"up\",\"broadcast\",\"multicast\"],\"hardware_address\":\"00:16:3e:02:47:86\",\"index\":2,\"mtu\":1500,\"name\":\"eth0\"},{\"addrs\":[{\"addr\":\"172.17.0.1/16\"},{\"addr\":\"fe80::42:cfff:fe44:79dd/64\"}],\"flags\":[\"up\",\"broadcast\",\"multicast\"],\"hardware_address\":\"02:42:cc:41:79:dd\",\"index\":3,\"mtu\":1500,\"name\":\"docker0\"}],\"DISK\":[{\"device\":\"/dev/vda1\",\"fstype\":\"ext4\",\"mount_point\":\"/\",\"opts\":\"rw,relatime\"},{\"device\":\"/dev/vdb1\",\"fstype\":\"ext4\",\"mount_point\":\"/mnt\",\"opts\":\"rw,relatime\"}]}",
-    "id": "591c4a11-6b13-4735-a4ee-c46d11bf164e_172.16.2.0",
-    "parents": "[]"
+  "type": "HOST",
+  "labels": "{\"cluster\":\"loongcollector-test-cluster\",\"hostname\":\"demo\",\"os\":\"linux\"}",
+  "attributes": "{\"MEM\":{\"mem_total\":8589934592}}",
+  "parents": "[]"
 }
 ```
 
-* 进程Meta信息
+* 进程元数据
 
 ```json
 {
-    "__time__": 1658364348,
-    "type": "PROCESS",
-    "labels": "{\"cluster\":\"loongcollector-test-cluster\",\"hostname\":\"iZj6cilksm3spb8xfv2t888\",\"ip\":\"172.16.2.0\"}",
-    "attributes": "{\"command\":\"./loongcollector\",\"exe\":\"/mnt/bin/loongcollector-1.1.0/loongcollector\",\"name\":\"loongcollector\",\"ppid\":3403955,\"pid\":3404557}",
-    "id": "iZj6cilksm3spb8xfv2t888_172.16.2.0_PROCESS_3404557_1783946933",
-    "parents": "[\"HOST:591c4a11-6b13-4735-a4ee-c46d11bf164e_172.16.2.0:iZj6cilksm3spb8xfv2t888\"]"
+  "type": "PROCESS",
+  "labels": "{\"cluster\":\"loongcollector-test-cluster\",\"hostname\":\"demo\",\"ip\":\"192.0.2.10\"}",
+  "attributes": "{\"command\":\"./loongcollector\",\"name\":\"loongcollector\",\"pid\":1234}"
 }
 ```

@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_cloud_meta`插件可以添加为日志增加云平台元数据信息。
+`processor_cloud_meta` 将云实例的元数据添加到事件组标签，供下游插件读取。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | v2 | v2 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | ✓ | ✓ |
 
-> v2 场景下将云资产元数据加入 PipelineEventGroup 的 Tag（对所有事件类型生效），事件本身透传不修改。
+> 将云资产元数据加入 PipelineEventGroup 的 Tag（对所有事件类型生效），事件本身透传不修改。
 
 ## 版本
 
@@ -24,113 +24,91 @@
 
 ## 配置参数
 
-| 参数             | 类型                | 是否必选 | 说明                                                                                                                                                    |
-|----------------|-------------------|------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Metadata       | []string          | 是    | 增加元信息配置,，默认追加名字为元信息标签名，支持标签请参考支持元信息标签。                                                                                                                |
-| Platform       | string            | 否    | 云平台名称，目前支持 alibaba_cloud_ecs、auto，auto 模式支持动态选择云平台，默认值auto。                                                                                           |
-| JSONPath       | string            | 否    | 为空时直接添加字段，不为空时表示为json序列化字段增加元数据标签，支持多层结构增加云平台元信息，最内层结构需要为json结构，如存在 Log_Content 结构`a: {"b":{}}`，当在 a 子结构下追加是JSONPath为`a`，当在 b 子结构下追加时JSONPath 为 `a.b` |
-| RenameMetadata | map[string]string | 否    | 重命名Metadata名称                                                                                                                                         |
-| ReadOnce       | bool              | 否    | true表示仅读取一次，不支持感知动态变化，默认值false。                                                                                                                       |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `processor_cloud_meta`。 |
+| Metadata | string 数组 | 是 | 要添加的元信息标签列表，不能留空。 |
+| Platform | string | 否 | 默认 `auto` 自动探测云平台。`alibaba_cloud_ecs` 指定阿里云 ECS，`mock` 生成测试数据。未找到支持的平台时，事件仍会继续传递。 |
+| RenameMetadata | map[string]string | 否 | 将元信息标签名映射为输出标签名，未指定的标签沿用原名。 |
+| ReadOnce | bool | 否 | 设为 `true` 时只读取一次。默认 `false`，有事件经过时两次读取至少间隔一秒。 |
 
 ## 支持元信息标签
 
-| 标签                        | 说明                                                                                       |
+| 标签 | 说明 |
 |---------------------------|------------------------------------------------------------------------------------------|
-| `__cloud_instance_id__`   | 云服务器实例id                                                                                 |
-| `__cloud_instance_name__` | 云服务器实例名                                                                                  |
-| `__cloud_zone__`          | 云服务器实例zone                                                                               |
-| `__cloud_region__`        | 云服务器实例region                                                                             |
-| `__cloud_instance_type__` | 云服务器实例规格                                                                                 |
-| `__cloud_vswitch_id__`    | 云服务器实例vswitch id                                                                         |
-| `__cloud_vpc_id__`        | 云服务器实例vpcid                                                                              |
-| `__cloud_image_id__`      | 云服务器实例镜像id                                                                               |
-| `__cloud_max_ingress__`   | 云服务器实例最大内网入带宽                                                                            |
-| `__cloud_max_egress__`    | 云服务器实例最大内网出带宽                                                                            |
-| `__cloud_instance_tags__` | 云服务器实例标签前缀，如配置 `cloud_instance_tags：custom_tag` ，当云实例存在标签`a：b` 时，将增加 `custom_tag_a:b` 数据 |
+| `__cloud_instance_id__` | 云服务器实例 ID |
+| `__cloud_instance_name__` | 云服务器实例名 |
+| `__cloud_zone__` | 云服务器实例所在可用区 |
+| `__cloud_region__` | 云服务器实例所在地域 |
+| `__cloud_instance_type__` | 云服务器实例规格 |
+| `__cloud_vswitch_id__` | 云服务器实例所属交换机 ID |
+| `__cloud_vpc_id__` | 云服务器实例所属 VPC 的 ID |
+| `__cloud_image_id__` | 云服务器实例镜像 ID |
+| `__cloud_max_ingress__` | 云服务器实例最大内网入带宽 |
+| `__cloud_max_egress__` | 云服务器实例最大内网出带宽 |
+| `__cloud_instance_tags__` | 自定义实例标签的前缀。实例标签 `team=ops` 在前缀重命名为 `cloud` 后输出为 `cloud_team=ops`。 |
 
-## json Mode 配置举例
+## JSONPath 兼容性
 
-| Data Input         | JSONPath  | Metadata           | RenameMetadata            | Data Output                         |
-|--------------------|-----------|--------------------|---------------------------|-------------------------------------|
-| `A:{}`             | ""        | ["__cloud_zone__"] | {}                        | `A:{},"__cloud_zone__":"xxxx"`      |
-| `B:{}`             | "A"       | ["__cloud_zone__"] | {"__cloud_zone__":"zone"} | `B:{},A:{"zone":"xxxx"}`            |
-| `A:""`             | "A"       | ["__cloud_zone__"] | {"__cloud_zone__":"zone"} | 选中A字段，但A字段非json结构，因此跳过追加，输出`A:""`   |
-| `A:{"a":{"b":{}}}` | "A.a.b"   | ["__cloud_zone__"] | {"__cloud_zone__":"zone"} | `A:{"a":{"b":{"zone":"xxxx"}}}`     |
-| `A:{"a":{"b":{}}}` | "A.a.b.c" | ["__cloud_zone__"] | {"__cloud_zone__":"zone"} | `A:{"a":{"b":{c:{"zone":"xxxx"}}}}` |
+`JSONPath` 仅为兼容旧配置保留。当前插件不修改 JSON 字段。若下游依赖这些信息，请读取事件组标签，并确认发送插件会保留这些标签。
 
 ## 样例
 
-### content 模式
+下列示例均使用 `mock`，无需连接云平台。设置 `flusher_stdout.Tags: true` 后，在含 `[Event]` 的组信息行中查看标签。每个示例生成两条日志，下文仅展示一条的相关字段，字节内容按文本展示。
 
-* 采集配置
+### 普通文本
 
 ```yaml
 enable: true
 inputs:
   - Type: service_mock
-    LogsPerSecond: 10
-    MaxLogCount: 100
+    LogsPerSecond: 1
+    MaxLogCount: 2
     Fields:
       content: "abc"
 processors:
   - Type: processor_cloud_meta
     Platform: mock
-    Mode: add_fields
-    Metadata:
-      - "__cloud_instance_id__"
-      - "__cloud_instance_tags__"
+    Metadata: [__cloud_instance_id__, __cloud_instance_tags__]
     RenameMetadata:
       __cloud_instance_id__: instance_id_name
       __cloud_instance_tags__: instance_tag_prefix
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
+    Tags: true
 ```
 
-* 输出
+组标签中应出现 `instance_id_name:id_xxx` 和 `instance_tag_prefix_tag_key:tag_val`。日志正文保持不变。
 
-```text
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"1","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"2","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"3","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"4","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"5","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
-2023-03-13 20:42:04 {"content":"{\"a\":{\"b\":{}}}","Index":"6","instance_id_name":"id_xxx","instance_tag_prefix_tag_key":"tag_val","__time__":"1678711324"}
+```json
+{"content":"abc"}
 ```
 
-### json 模式
-
-* 采集配置
+### JSON 文本
 
 ```yaml
 enable: true
 inputs:
   - Type: service_mock
-    LogsPerSecond: 10
-    MaxLogCount: 100
+    LogsPerSecond: 1
+    MaxLogCount: 2
     Fields:
-      content: "{\"a\":{\"b\":{}}}"
+      content: '{"a":{"b":{}}}'
 processors:
   - Type: processor_cloud_meta
     Platform: mock
-    JSONPath: "content.a.b"
-    Metadata:
-      - "__cloud_instance_id__"
-      - "__cloud_instance_tags__"
+    Metadata: [__cloud_zone__]
     RenameMetadata:
-      __cloud_instance_id__: instance_id_name
-      __cloud_instance_tags__: instance_tag_prefix
+      __cloud_zone__: zone
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
+    Tags: true
 ```
 
-* 输出
+组标签中应出现 `zone:zone_xxx`。`content` 中的对象保持不变。
 
-```text
-2023-03-13 20:39:02 {"content":"{\"a\":{\"b\":{\"instance_id_name\":\"id_xxx\",\"instance_tag_prefix_tag_key\":\"tag_val\"}}}","Index":"1","__time__":"1678711142"}
-2023-03-13 20:39:02 {"content":"{\"a\":{\"b\":{\"instance_id_name\":\"id_xxx\",\"instance_tag_prefix_tag_key\":\"tag_val\"}}}","Index":"2","__time__":"1678711142"}
-2023-03-13 20:39:02 {"content":"{\"a\":{\"b\":{\"instance_id_name\":\"id_xxx\",\"instance_tag_prefix_tag_key\":\"tag_val\"}}}","Index":"3","__time__":"1678711142"}
-2023-03-13 20:39:02 {"content":"{\"a\":{\"b\":{\"instance_id_name\":\"id_xxx\",\"instance_tag_prefix_tag_key\":\"tag_val\"}}}","Index":"4","__time__":"1678711142"}
-2023-03-13 20:39:02 {"content":"{\"a\":{\"b\":{\"instance_id_name\":\"id_xxx\",\"instance_tag_prefix_tag_key\":\"tag_val\"}}}","Index":"5","__time__":"1678711142"}
+```json
+{"content":"{\"a\":{\"b\":{}}}"}
 ```

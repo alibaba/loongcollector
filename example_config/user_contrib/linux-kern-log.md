@@ -1,4 +1,6 @@
-# Linux_kern.log日志
+# Linux 内核日志
+
+[English version](linux-kern-log.en.md)
 
 ## 提供者
 
@@ -6,26 +8,29 @@
 
 ## 描述
 
-`kern.log`日志文件是`Ubuntu`系统中的内核日志文件，它记录了与内核相关的日志消息，路径为`Ubuntu\var\log`。内核是操作系统的核心组件，负责管理系统的资源和提供各种功能。
+内核是操作系统的核心组件，负责管理系统资源。Ubuntu 等系统可以通过系统日志服务将内核消息写入 `/var/log/kern.log`。
+
+本例解析传统 syslog 前缀和方括号内的内核时间。`uptime_seconds` 是相对时间，请勿把它当作 Unix 时间戳。只有 systemd 日志的主机可参考 [Journal 采集](../../docs/cn/plugins/input/extended/service-journal.md)。
 
 ## 日志输入样例
 
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/kern.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
 ```text
-Jul 16 17:24:45 printSomething kernel: [    5.638951] misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2
-
-Jul 16 17:24:46 printSomething kernel: [    6.083134] misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2
-
-Jul 16 17:25:29 printSomething kernel: [   49.142593] hv_balloon: Max. dynamic memory size: 8118 MB
+Jul 16 17:24:45 demo-host kernel: [    5.638951] device ready
 ```
 
 ## 日志输出样例
 
-```text
-2023-07-16 17:25:17 {"__tag__:__path__":"/var/log/kern.log","datetime":"Jul 16 17:24:45","timestamp":"5.638951","message":"misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2","__time__":"1689499514"}
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。
 
-2023-07-16 17:25:17 {"__tag__:__path__":"/var/log/kern.log","datetime":"Jul 16 17:24:46","timestamp":"6.083134","message":"misc dxg: dxgk: dxgkio_query_adapter_info: Ioctl failed: -2","__time__":"1689499514"}
-
-2023-07-16 17:25:32 {"__tag__:__path__":"/var/log/kern.log","datetime":"Jul 16 17:25:29","timestamp":"49.142593","message":"hv_balloon: Max. dynamic memory size: 8118 MB","__time__":"1689499529"}
+```json
+{
+  "datetime": "Jul 16 17:24:45",
+  "host": "demo-host",
+  "uptime_seconds": "5.638951",
+  "message": "device ready"
+}
 ```
 
 ## 采集配置
@@ -34,16 +39,13 @@ Jul 16 17:25:29 printSomething kernel: [   49.142593] hv_balloon: Max. dynamic m
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /var/log/kern.log
+    FilePaths:
+      - ./samples/kern.log
 processors:
   - Type: processor_regex
     SourceKey: content
-    Regex: "^(\\w+\\s+\\d+\\s\\d+:\\d+:\\d+)\\sprintSomething\\skernel:\\s\\[\\s+(\\d+\\.\\d+)\\]\\s(.+)"
-    Keys:
-      - datetime
-      - timestamp
-      - message
+    Regex: '^([A-Za-z]{3}\s+\d{1,2} \d{2}:\d{2}:\d{2}) (\S+) kernel:\s+\[\s*(\d+(?:\.\d+)?)\]\s+(.*)$'
+    Keys: [datetime, host, uptime_seconds, message]
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true

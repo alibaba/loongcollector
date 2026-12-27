@@ -1,301 +1,185 @@
-# Kubernetes使用
+# Kubernetes 使用
 
 ## 使用前提
 
-已部署Kubernetes集群或[minikube](https://minikube.sigs.k8s.io/docs/start/)
+准备一个独立的 Linux 测试集群，安装与集群版本兼容的 `kubectl`。示例假设节点使用 containerd，套接字位于 `/run/containerd/containerd.sock`，kubelet 将日志写入 [`/var/log/pods`](https://kubernetes.io/docs/concepts/cluster-administration/logging/)。如节点配置不同，请同步修改挂载路径和 `CONTAINERD_SOCK_PATH`。
 
-具备访问Kubernetes集群的[kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)
+本例需要创建命名空间、ConfigMap、DaemonSet 和 Deployment，并使用 [hostPath](https://kubernetes.io/docs/concepts/storage/volumes/#hostpath) 访问节点上的运行时套接字、日志和进程信息。只读挂载套接字仍允许调用运行时 API。请确认集群允许这些操作，只在受信任的环境中运行。
+
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+```
 
 ## 镜像与版本
 
-DaemonSet 中的镜像 tag **请与 [GitHub — alibaba/loongcollector Releases](https://github.com/alibaba/loongcollector/releases/latest) 当前版本一致**（Release 正文会列出 **`ghcr.io/alibaba/loongcollector:<tag>`** 与 **阿里云镜像 `.../loongcollector:<tag>`**）。**阿里云镜像仅保证版本号 tag**（如 `3.3.2`），**不要**对阿里云地址使用 **`:latest`**；需要 **`latest`** 时请使用 **GHCR**。本文内嵌 YAML 若写死 tag（例如 `3.3.2`），仅为与撰写时最新 release 对齐的示例，长期维护时仍应以 Releases 页面为准。
+示例固定使用 `ghcr.io/alibaba/loongcollector:3.4.4`。若改用[其他镜像](sources/download.md)，请同时更新两份工作负载清单。测试容器只使用镜像中的 shell 写日志。
 
-## 采集Kubernetes容器日志
+## 采集 Kubernetes 容器日志
 
-1. 创建部署 LoongCollector 的命名空间
-
-    将下面内容保存为`loongcollector-ns.yaml`
-
-    ```yaml {.line-numbers}
-    apiVersion: v1
-    kind: Namespace
-    metadata:
-      name: loongcollector
-    ```
-
-    您也可以直接从下面的地址下载示例配置。
+1. 创建独立命名空间。若已存在同名空间，请停止操作，选用新的名称并同步修改清单、筛选条件和后续命令。
 
     ```bash
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_k8s/loongcollector-ns.yaml
+    kubectl create namespace lc-docs
     ```
 
-    应用上述配置
+2. 将以下内容保存为 `config.yaml`。仅采集测试命名空间内带 `app=lc-docs-source` 标签、容器名为 `source` 的标准输出，避免回采采集器自身日志。正则解析器将正文提取到 `message` 字段。
 
-    ```bash
-    kubectl apply -f loongcollector-ns.yaml
-    ```
-
-2. 创建配置 LoongCollector 的 ConfigMap 和 Secret
-
-    将下面内容保存为`loongcollector-user-configmap.yaml`。该ConfigMap后续将作为配置目录挂载到LoongCollector 容器中，因此可包含多个采集配置。
-
-    ```yaml  
+    ```yaml
     apiVersion: v1
     kind: ConfigMap
     metadata:
-      name: loongcollector-user-configmap
-      namespace: loongcollector
+      name: lc-docs-config
+      namespace: lc-docs
     data:
-      nginx_stdout.yaml: |
+      stdout.yaml: |
         enable: true
         inputs:
-          - Type: service_docker_stdout
-            Stderr: false
-            Stdout: true                # only collect stdout
-            IncludeK8sLabel:
-              app: nginx                # choose containers with this label
+          - Type: input_container_stdio
+            IgnoringStderr: true
+            ContainerFilters:
+              K8sNamespaceRegex: '^lc-docs$'
+              K8sContainerRegex: '^source$'
+              IncludeK8sLabel:
+                app: '^lc-docs-source$'
+            ExternalK8sLabelTag:
+              app: app
         processors:
-          - Type: processor_regex       # structure log
+          - Type: processor_parse_regex_native
             SourceKey: content
-            Regex: '([\d\.:]+) - (\S+) \[(\S+) \S+\] \"(\S+) (\S+) ([^\\"]+)\" (\d+) (\d+) \"([^\\"]*)\" \"([^\\"]*)\" \"([^\\"]*)\"'
-            Keys:
-              - remote_addr
-              - remote_user
-              - time_local
-              - method
-              - url
-              - protocol
-              - status
-              - body_bytes_sent
-              - http_referer
-              - http_user_agent
-              - http_x_forwarded_for
+            Regex: '^(.*)$'
+            Keys: [message]
         flushers:
           - Type: flusher_stdout
             OnlyStdout: true
+            Tags: true
     ```
 
-    将下面内容保存为`loongcollector-secret.yaml`。该Secret为可选，当需要将日志写入SLS时会用到。
+3. 将以下内容保存为 `collector.yaml`。DaemonSet 在每个符合调度条件的 Linux 节点上启动一个采集器。测试使用 `emptyDir` 存放检查点。删除 Pod 会丢失检查点，生产部署应为每个采集器实例提供独立的持久化目录。
 
-    ```yaml {.line-numbers}
-    apiVersion: v1
-    kind: Secret
-    metadata:
-      name: loongcollector-secret
-      namespace: loongcollector
-    type: Opaque
-    data:
-      access_key_id:  # base64 accesskey id if you want to flush to SLS
-      access_key:     # base64 accesskey secret if you want to flush to SLS
-    ```
-
-    您也可以直接从下面的地址下载示例配置。
-
-    ```bash
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_k8s/loongcollector-user-configmap.yaml
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_k8s/loongcollector-secret.yaml
-    ```
-
-    应用上述配置
-
-    ```bash
-    kubectl apply -f loongcollector-user-configmap.yaml
-    kubectl apply -f loongcollector-secret.yaml
-    ```
-
-3. 创建 LoongCollector DaemonSet
-
-    将下面内容保存为`loongcollector-daemonset.yaml`。
-
-    ```yaml {.line-numbers}
+    ```yaml
     apiVersion: apps/v1
     kind: DaemonSet
     metadata:
-      name: loongcollector-ds
-      namespace: loongcollector
-      labels:
-        k8s-app: loongcollector-ds
+      name: lc-docs-collector
+      namespace: lc-docs
     spec:
       selector:
         matchLabels:
-          k8s-app: loongcollector-ds
+          app: lc-docs-collector
       template:
         metadata:
           labels:
-            k8s-app: loongcollector-ds
+            app: lc-docs-collector
         spec:
-          tolerations:
-            - operator: Exists                    # deploy on all nodes
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/os: linux
           containers:
-            - name: loongcollector
-              env:
-                - name: ALIYUN_LOG_ENV_TAGS       # add log tags from env
-                  value: _node_name_|_node_ip_
-                - name: _node_name_
-                  valueFrom:
-                    fieldRef:
-                      apiVersion: v1
-                      fieldPath: spec.nodeName
-                - name: _node_ip_
-                  valueFrom:
-                    fieldRef:
-                      apiVersion: v1
-                      fieldPath: status.hostIP
-                - name: cpu_usage_limit           # loongcollector's self monitor cpu limit
-                  value: "1"
-                - name: mem_usage_limit           # loongcollector's self monitor mem limit
-                  value: "512"
-                - name: default_access_key_id     # accesskey id if you want to flush to SLS
-                  valueFrom:
-                    secretKeyRef:
-                      name: loongcollector-secret
-                      key: access_key_id
-                      optional: true
-                - name: default_access_key        # accesskey secret if you want to flush to SLS
-                  valueFrom:
-                    secretKeyRef:
-                      name: loongcollector-secret
-                      key: access_key
-                      optional: true
-              image: >-
-                sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2
+            - name: collector
+              image: ghcr.io/alibaba/loongcollector:3.4.4
               imagePullPolicy: IfNotPresent
-              resources:
-                limits:
-                  cpu: 1000m
-                  memory: 1Gi
-                requests:
-                  cpu: 400m
-                  memory: 384Mi
+              env:
+                - name: CONTAINERD_SOCK_PATH
+                  value: /run/containerd/containerd.sock
+                - name: docker_file_cache_path
+                  value: /usr/local/loongcollector/data/docker_path_config.json
+                - name: LOONG_SEND_RUNNING_STATUS
+                  value: "false"
               volumeMounts:
-                - mountPath: /var/run                       # for container runtime socket
-                  name: run
-                - mountPath: /logtail_host                  # for log access on the node
-                  mountPropagation: HostToContainer
-                  name: root
+                - name: config
+                  mountPath: /usr/local/loongcollector/conf/continuous_pipeline_config/local
                   readOnly: true
-                - mountPath: /usr/local/loongcollector/data # for checkpoint between container restart
-                  name: checkpoint
-                - mountPath: /usr/local/loongcollector/conf/continuous_pipeline_config/local # mount config dir
-                  name: user-config
+                - name: runtime
+                  mountPath: /run/containerd/containerd.sock
                   readOnly: true
-          dnsPolicy: ClusterFirstWithHostNet
-          hostNetwork: true
+                - name: pod-logs
+                  mountPath: /logtail_host/var/log/pods
+                  readOnly: true
+                - name: host-proc
+                  mountPath: /logtail_host/proc
+                  readOnly: true
+                - name: data
+                  mountPath: /usr/local/loongcollector/data
           volumes:
-            - hostPath:
-                path: /var/run
+            - name: config
+              configMap:
+                name: lc-docs-config
+            - name: runtime
+              hostPath:
+                path: /run/containerd/containerd.sock
+                type: Socket
+            - name: pod-logs
+              hostPath:
+                path: /var/log/pods
                 type: Directory
-              name: run
-            - hostPath:
-                path: /
+            - name: host-proc
+              hostPath:
+                path: /proc
                 type: Directory
-              name: root
-            - hostPath:
-                path: /etc/loongcollector-loongcollector-ds/checkpoint
-                type: DirectoryOrCreate
-              name: checkpoint
-            - configMap:
-                defaultMode: 420
-                name: loongcollector-user-configmap
-              name: user-config
+            - name: data
+              emptyDir: {}
     ```
-
-    您也可以直接从下面的地址下载示例配置。
 
     ```bash
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_k8s/loongcollector-daemonset.yaml
+    kubectl apply -f config.yaml
+    kubectl apply -f collector.yaml
+    kubectl -n lc-docs rollout status daemonset/lc-docs-collector --timeout=180s
     ```
 
-    添加参数示例
+4. 将以下测试工作负载保存为 `source.yaml`。
 
     ```yaml
-            - name: loongcollector
-              command:
-                - /usr/local/loongcollector/loongcollector_control.sh
-              args:
-                - "start_and_block"
-                - "-dirfile_check_interval_ms=5000"
-                - "-logtail_checkpoint_check_gc_interval_sec=120"
-              env:
-                - name: enable_containerd_upper_dir_detect
-                  value: "true"
-    ```
-
-    应用上述配置
-
-    ```bash
-    kubectl apply -f loongcollector-daemonset.yaml
-    ```
-
-4. 部署用来测试的 nginx
-
-    将下面内容保存为`nginx-deployment.yaml`。
-
-    ```yaml {.line-numbers}
     apiVersion: apps/v1
     kind: Deployment
     metadata:
-      name: nginx
-      namespace: default
-      labels:
-        app: nginx
+      name: lc-docs-source
+      namespace: lc-docs
     spec:
       replicas: 1
       selector:
         matchLabels:
-          app: nginx
+          app: lc-docs-source
       template:
         metadata:
           labels:
-            app: nginx
+            app: lc-docs-source
         spec:
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/os: linux
           containers:
-            - image: 'nginx:latest'
-              name: nginx
-              ports:
-                - containerPort: 80
-                  name: http
-                  protocol: TCP
-              resources:
-                requests:
-                  cpu: 100m
-                  memory: 100Mi
+            - name: source
+              image: ghcr.io/alibaba/loongcollector:3.4.4
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args: ["while true; do echo hello-from-pod; sleep 2; done"]
     ```
 
-    您也可以直接从下面的地址下载示例配置。
+5. 部署测试容器，确认它持续输出 `hello-from-pod`。
 
     ```bash
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_k8s/nginx-deployment.yaml
+    kubectl apply -f source.yaml
+    kubectl -n lc-docs rollout status deployment/lc-docs-source --timeout=180s
+    kubectl -n lc-docs logs deployment/lc-docs-source --tail=3
     ```
 
-    应用上述配置
+6. 等待容器发现和批量输出，查看采集结果。首次输出可能需要几十秒。
 
     ```bash
-    kubectl apply -f nginx-deployment.yaml
+    kubectl -n lc-docs logs -l app=lc-docs-collector --tail=100 | grep -F 'hello-from-pod'
     ```
 
-5. 发送请求构造示例日志
+    输出中应包含 `"message":"hello-from-pod"`。若没有输出，先运行 `kubectl -n lc-docs get pods -o wide`，确认测试 Pod 所在节点有就绪的采集器，再检查运行时套接字、日志目录和标签。
+
+    示例通过 `docker_file_cache_path` 将容器发现缓存与采集检查点放在同一个 `data` 卷。`emptyDir` 只在当前 Pod 生命周期内保留。生产环境如需在 Pod 重建后恢复采集，请为每个节点单独持久化该目录，避免多个实例共用一份检查点。
+
+    仅当 `lc-docs` 为本次新建且只含测试资源时，执行以下清理命令。
 
     ```bash
-    kubectl exec nginx-<pod-id> -- curl localhost/hello/loongcollector
+    kubectl delete namespace lc-docs
     ```
 
-6. 查看采集到的测试容器标准输出日志
+## 采集模板
 
-    ```bash
-    kubectl logs loongcollector-ds-<pod-id> -n loongcollector
-    ```
-
-    结果为
-
-    ```json
-    2024-12-05 08:53:45 {"_time_":"2024-12-05T16:53:42.165362808+08:00","_source_":"stdout","_pod_name_":"nginx-b9cf9cc78-8tzpx","_namespace_":"default","_pod_uid_":"6deb87e1-02b3-4002-a556-32a3f668cd6f","_container_ip_":"192.168.0.65","_image_name_":"docker.io/library/nginx:latest","_container_name_":"nginx","remote_addr":"127.0.0.1","remote_user":"-","time_local":"05/Dec/2024:08:53:42","method":"GET","url":"/hello/loongcollector","protocol":"HTTP/1.1","status":"404","body_bytes_sent":"153","http_referer":"-","http_user_agent":"curl/7.88.1","http_x_forwarded_for":"-","__time__":"1733388822"}
-    ```
-
-## 采集模版
-
-了解采集配置结构：[采集配置](../configuration/collection-config.md)
-
-查看更多K8s采集日志模版（从容器中采集文件日等）：<https://github.com/alibaba/loongcollector/blob/main/k8s_templates>
-
-参考更多可组合的日志采集和处理配置样例：<https://github.com/alibaba/loongcollector/blob/main/example_config>
+参见[采集配置](../configuration/collection-config.md)、[容器标准输出](../plugins/input/native/input-container-stdio.md)和[容器内文件采集](../plugins/input/native/input-file.md)。

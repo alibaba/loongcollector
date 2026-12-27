@@ -1,91 +1,106 @@
-# E2E测试
+# E2E 测试
 
-LoongCollector 提供了一个完整的E2E测试引擎，方便您快速开展集成测试，从而进一步保证代码质量。在大部分情况下，您只需要编写一个配置文件来定义测试行为，即可轻松完成测试。
+端到端测试在真实进程中加载采集配置，生成输入数据，并验证最终输出。本文介绍仓库中的 Docker Compose 测试路径。
 
 ## 工作原理
 
-E2E测试采用行为驱动开发（Behavior-Driven Development）的设计思路，通过定义一系列测试行为，并通过配置文件的方式来描述测试场景，从而实现对插件的集成测试。测试引擎会根据配置文件中的内容，正则匹配对应的函数，并解析配置文件中的参数，传递给对应的函数。从而完成自动创建测试环境、启动 LoongCollector、触发日志生成、验证日志内容等一系列操作，最终输出测试报告。
-
-相关参考：
-
-- [https://cucumber.io/docs/bdd/](https://cucumber.io/docs/bdd/)
-- [https://github.com/cucumber/godog](https://github.com/cucumber/godog)
+引擎使用 [Godog](https://github.com/cucumber/godog) 运行 [Gherkin](https://cucumber.io/docs/gherkin/reference/) 描述的场景。`Given` 准备环境和配置，`When` 触发操作，`Then` 验证结果。步骤文本必须与 [`test/engine/steps.go`](https://github.com/alibaba/loongcollector/blob/main/test/engine/steps.go) 的正则表达式匹配，大小写、空格和花括号都可能影响匹配。
 
 ## 测试流程
 
 ### 环境准备
 
-在准备开始进行集成测试前，您首先需要准备以下内容：
+使用独立 Linux 测试机，准备与 `test/go.mod` 匹配的 Go 工具链、Docker 和 Compose。引擎优先调用 `docker-compose`，找不到时调用 `docker compose`。测试容器会访问 Docker 套接字和宿主机目录，请先检查对应场景的挂载、端口、依赖服务和资源要求。
 
-- 测试环境：主机（可通过SSH访问）、K8s集群（可通过kubeconfig访问）、Docker-Compose环境（需在本地安装docker-compose）
-- 部署 LoongCollector
+在仓库根目录执行以下命令构建默认测试镜像。该目标会清理已有构建产物。请使用不含敏感信息的干净副本。下面的命令关闭本机 Go 环境及 Git 配置导入和 SSH Agent 转发，准备工作见[编译](../../installation/sources/build.md)。命令从 [Compose 模板](https://github.com/alibaba/loongcollector/blob/main/test/engine/setup/dockercompose/compose.go)读取测试所需的镜像标签，显式设置 `VERSION` 和 `DOCKER_REPOSITORY`，避免误用旧镜像。
+
+```bash
+(
+  set -eu
+  image=$(awk '$1 == "image:" && $2 ~ /^aliyun\/loongcollector:/ {print $2; exit}' \
+    test/engine/setup/dockercompose/compose.go)
+  test -n "$image"
+  make e2edocker VERSION="${image##*:}" DOCKER_REPOSITORY="${image%:*}" \
+    DOCKER_BUILD_EXPORT_GO_ENVS=false DOCKER_BUILD_COPY_GIT_CONFIGS=false \
+    DOCKER_BUILD_USE_BUILDKIT=false
+  docker image inspect "$image" --format '{{.Id}}'
+)
+```
 
 ### 配置文件
 
-对于每一个新的功能，您都需要在./test/e2e/test_cases目录下创建一个新的feature配置文件。每个配置文件中可以包含多个测试场景，每个测试场景由一个或多个步骤组成。
+在 `test/e2e/test_cases/` 下按功能创建目录，在 `case.feature` 中编写场景。需要其他服务时，在同一目录提供 `docker-compose.yaml`。以下片段取自[处理器用例](https://github.com/alibaba/loongcollector/tree/main/test/e2e/test_cases/processor_v2)，使用目录中的 `content_kv.log`。
 
-配置文件的基本框架如下所示：
-
-```plain
-@input
-Feature: input static file
-  Test input static file
-
+```gherkin
+Feature: processor event pipeline
   @e2e @docker-compose
-  Scenario: TestInputStaticFile
+  Scenario: VerifyParsedFields
     Given {docker-compose} environment
     Given subcribe data from {grpc} with config
     """
     """
-    Given {input-static-file-case} local config as below
+    Given loongcollector container mount {./content_kv.log} to {/root/test/content_kv.log}
+    Given {processor-event-kv-case} local config as below
     """
     enable: true
-    global:
-      DefaultLogQueueSize: 10
     inputs:
-      - Type: input_file
-        FilePaths: 
-          - "/root/test/**/a*.log"
-        MaxDirSearchDepth: 10
+      - Type: metric_debug_file
+        InputFilePath: /root/test/content_kv.log
+    processors:
+      - Type: processor_split_key_value
+        SourceKey: content
+        Delimiter: " "
+        Separator: "="
     """
-    Given LoongCollector container mount {./a.log} to {/root/test/1/2/3/axxxx.log}
-    When start docker-compose {input_static_file}
-    Then there is at least {1000} logs
+    When start docker-compose {processor_v2}
+    Then there is at least {5} logs
     Then the log fields match kv
     """
-    content: "^\\d+===="
-    """
-    Then the log tags match kv
-    """
-    __path__: "^/root/test/1/2/3/axxxx.log$"
+    status: "200"
     """
 ```
 
-- `Feature`定义了一个测试功能，下面为这个功能的描述信息。在`Feature`下可以定义多个测试场景。
-- `Scenario`定义了一个测试场景。在`Scenario`下可以定义多个行为。
-- 行为定义分为三类：
-  - `Given`：定义了一些准备测试条件的行为。
-  - `When`：定义了一些触发测试条件的行为。
-  - `Then`：定义了一些验证测试条件的行为。
-- 行为中使用`{}`作为标识符，该部分内容将作为参数，传递给对应的Go函数。
-- `@`表示一个tag，在运行测试时，会根据tag的不同，分别运行。除了自定义的tag外，测试框架定义了一些默认的tag：
-  - `@e2e`：表示该测试场景为E2E测试。
-  - `@regression`：表示该测试场景为回归测试。
-  - `@host`：表示该测试场景在host环境下运行。
-  - `@k8s`：表示该测试场景在k8s环境下运行。
-  - `@docker-compose`：表示该测试场景在本地启动docker-compose运行
+- `subcribe` 是已注册的步骤名。空文档字符串使用 gRPC 订阅器的默认配置。引擎负责注入对应输出配置。
+- `When start docker-compose` 的参数应与用例目录名一致。文件挂载的源路径相对于用例目录，`InputFilePath` 使用容器内的路径。
+- 常规 Compose 入口只选择同时带 `@e2e` 和 `@docker-compose` 的场景，并跳过 `@ebpf`、`@disabled`。性能测试使用[独立入口](benchmark.md)。
 
 ### 运行测试
 
-在所有测试内容准备完毕后，您可以直接在test目录下以go test的方式运行E2E测试。根据您的需求，可以选择运行所有测试或者指定测试。
+从仓库根目录运行单个用例目录，完整复制下面的命令。请保留子 shell 和 `set -eu`，确保临时目录创建失败时立即停止。
 
-```shell
-# 运行所有测试
-go test -v -timeout 30m -run ^TestE2EOnDockerCompose$ github.com/alibaba/ilogtail/test/e2e
-# 运行指定测试，以input_canal为例
-TEST_CASE=input_canal go test -v -timeout 30m -run ^TestE2EOnDockerCompose$ github.com/alibaba/ilogtail/test/e2e
+> Compose 引擎会在**宿主机**上清理 `LOCAL_CONFIG_DIR` 中的 YAML 文件和 `GENERATED_LOG_DIR` 中的日志。请始终将两者设为独立的空临时目录。前者未设置时可能清理宿主机主目录中的 YAML，后者未设置时会使用 `/tmp/loongcollector`。引擎还会移除测试进程工作目录中的 `config/` 和 `onetime_pipeline_config/`，请在独立的测试副本中运行。
+
+```bash
+(
+  set -eu
+  cd test
+  root=$(mktemp -d /tmp/loongcollector-e2e.XXXXXXXX)
+  mkdir "$root/config" "$root/logs"
+  export LOCAL_CONFIG_DIR="$root/config" GENERATED_LOG_DIR="$root/logs"
+  export WORK_DIR="$PWD"
+  printf 'Test directories: %s\n' "$root"
+  TEST_CASE=processor_v2 go test -count=1 -v -timeout 30m \
+    -run '^TestE2EOnDockerCompose$' ./e2e
+)
+```
+
+确认日志中实际执行了目标场景。用例筛选为空时，单看退出码可能漏掉配置错误。检查 `test/e2e/report/` 下的引擎日志和采集器日志。准备好全部外部依赖后，可从仓库根目录运行整套 Compose 测试。
+
+```bash
+(
+  set -eu
+  cd test
+  root=$(mktemp -d /tmp/loongcollector-e2e.XXXXXXXX)
+  mkdir "$root/config" "$root/logs"
+  export LOCAL_CONFIG_DIR="$root/config" GENERATED_LOG_DIR="$root/logs"
+  export WORK_DIR="$PWD"
+  printf 'Test directories: %s\n' "$root"
+  unset TEST_CASE
+  go test -count=1 -v -timeout 30m \
+    -run '^TestE2EOnDockerCompose$' ./e2e
+)
 ```
 
 ### 拓展
 
-如果目前engine中已有的测试行为无法满足您的需求，您可以参考以下[添加指南](e2e-test-step.md)，自行拓展测试行为。
+需要新的测试操作或数据后端时，参阅[添加测试行为](e2e-test-step.md)和[编写订阅器](How-to-add-subscriber.md)。

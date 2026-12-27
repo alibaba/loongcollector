@@ -1,11 +1,10 @@
-# DefaultEncoder Encoder扩展
+# 默认编码器扩展
 
 ## 简介
 
 [ext_default_encoder](https://github.com/alibaba/loongcollector/blob/main/plugins/extension/default_encoder/default_encoder.go)
 扩展，实现了 [Encoder](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/encoder.go) 接口，可以用在
 `flusher_http` 等插件中用于序列化不同的协议数据。`Encode` 接收一个 `*models.PipelineGroupEvents`，`EncodeBatch` 接收一批事件组。两个方法均返回编码后的 `[][]byte` 和 `error`。
-
 
 ## 事件能力
 
@@ -25,20 +24,30 @@
 
 ## 配置参数
 
-| 参数          | 类型     | 是否必选 | 说明                                                                                                        |
-|-------------|--------|------|-----------------------------------------------------------------------------------------------------------|
-| Format      | string | 是    | 具体的协议，[查看支持的具体协议列表](https://github.com/alibaba/loongcollector/blob/main/pkg/protocol/encoder/common/common.go) |
-| SeriesLimit | int    | 否    | 触发序列化时序切片的最大长度，默认 1000，仅针对 Format=prometheus 时有效                                                          |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 扩展类型 `ext_default_encoder`，可用 `/名称` 区分多个实例。 |
+| Format | string | 是 | 目前支持 `prometheus`，将指标编码为 Prometheus Remote Write 的 Protobuf 消息，跳过非指标事件。 |
+| SeriesLimit | int | 否 | 每个请求的时间序列数上限。省略或为非正数时取 1000。 |
 
 ## 样例
 
-使用 `flusher_http` flusher 插件，配置发送 `prometheus` 协议数据。
+先在本机准备支持 Remote Write 的接收端。以下配置每 5 秒生成模拟指标，通过 `Encoder.Type` 引用下方的同名扩展。编码器只负责序列化，HTTP 插件负责 Snappy 压缩和请求头。接收端应能查到 `single_metrics_mock`。
 
 ```yaml
 enable: true
+inputs:
+  - Type: metric_mock
+    IntervalMs: 5000
+    Tags:
+      service: example
 flushers:
   - Type: flusher_http
-    RemoteURL: http://127.0.0.1:8080/write
+    RemoteURL: http://127.0.0.1:9090/api/v1/write
+    Headers:
+      Content-Type: application/x-protobuf
+      X-Prometheus-Remote-Write-Version: "0.1.0"
+    Compression: snappy
     Encoder:
       Type: ext_default_encoder/prometheus
 extensions:
@@ -46,3 +55,5 @@ extensions:
     Format: prometheus
     SeriesLimit: 1024
 ```
+
+也可以使用 `Encoder.Options` 直接传参，见 [HTTP 发送示例](../flusher/extended/flusher-http.md#样例)。

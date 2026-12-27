@@ -12,11 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Follow docs/en/installation/quick-start.md from the installation directory.
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - ./simple.log
+processors:
+  - Type: processor_parse_regex_native
+    SourceKey: content
+    Regex: '^(.*)$'
+    Keys:
+      - message
 flushers:
-  - Type: flusher_stdout    # 标准输出流输出类型
+  - Type: flusher_stdout
     OnlyStdout: true

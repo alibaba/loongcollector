@@ -24,14 +24,13 @@
 
 关于具体告警的详情，请参见[自监控告警说明](../../../developer-guide/self-monitor/alarms/internal-alarms-description.md)。
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为input\_internal\_alarms。  |
-
+| Type | string | 是 | / | 插件类型，固定为 `input_internal_alarms`。 |
 
 ## 样例
 
-采集LoongCollector所有自监控告警，并将采集结果写到本地文件。
+用单独的持续采集配置将自监控告警写到本地文件。每个实例只启用一个 `input_internal_alarms` 输入。
 
 ```yaml
 enable: true
@@ -42,4 +41,4 @@ flushers:
     FilePath: self_monitor/self_alarms.log
 ```
 
-输出到 LoongCollector 的 `self_monitor/self_alarms.log` 文件中，每行均为一条json格式的告警。
+输出到 LoongCollector 的 `self_monitor/self_alarms.log` 文件中，每行是一条汇总后的 JSON 告警。没有新告警时文件可能为空。

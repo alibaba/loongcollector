@@ -1,67 +1,61 @@
-# High Resolution Time Raw Log
+# 提取毫秒时间并保留日志原文
 
-## Description
+[English version](high-resolution-time-raw-log.en.md)
 
-The following configuration parses high resolution time from the input logs and send the original logs with a custom key to the output.
+## 描述
 
-只从日志中提取高精度日志时间，保留原始日志，并对原始日志的字段名重命名后输出。
+本例读取行首的本地时间，按 UTC+8 解析，将其设为事件时间，并在 `precise_timestamp` 中输出 Unix 毫秒字符串。`messages` 保留原文，便于对照。
 
-### Example Input
+[时间解析插件](../../docs/cn/plugins/processor/extended/processor-strptime.md)使用 `%f` 解析小数秒。`UTCOffset` 的单位是秒，`28800` 表示 UTC+8。`global.EnableTimestampNanosecond` 控制事件时间是否保留亚秒部分，`PreciseTimestampUnit` 单独控制附加字段的单位。
 
-``` plain
-2023-06-30 15:06:14.812 INFO [pool-1-thread-2] HttpServer:27 - Request ID 1 handled by thread 19 at 1657259174812
-2023-06-30 15:06:14.813 INFO [pool-1-thread-3] HttpServer:27 - Request ID 2 handled by thread 18 at 1657259174813
-2023-06-30 15:06:14.815 INFO [pool-1-thread-5] HttpServer:27 - Request ID 4 handled by thread 21 at 1657259174815
+### 日志输入样例
+
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/precise.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
+
+```text
+2023-06-30 15:06:14.812 INFO [pool-1-thread-2] HttpServer:27 - Request 1 handled
 ```
 
-### Example Output
+### 日志输出样例
 
-``` json
-[{
-  "__tag__:__path__": "/apps/srv/app.log",
-  "messages": "2023-06-30 15:06:14.812 INFO [pool-1-thread-2] HttpServer:27 - Request ID 1 handled by thread 19 at 1657259174812",
-  "precise_timestamp": "1688108774812",
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。事件的 `timestamp` 为 Unix 纳秒值 `1688108774812000000`。
+
+```json
+{
+  "messages": "2023-06-30 15:06:14.812 INFO [pool-1-thread-2] HttpServer:27 - Request 1 handled",
   "time": "2023-06-30 15:06:14.812",
-  "__time__": "1688108774"
-}, {
-  "__tag__:__path__": "/apps/srv/app.log",
-  "messages": "2023-06-30 15:06:14.813 INFO [pool-1-thread-3] HttpServer:27 - Request ID 2 handled by thread 18 at 1657259174813",
-  "precise_timestamp": "1688108774813",
-  "time": "2023-06-30 15:06:14.813",
-  "__time__": "1688108774"
-}, {
-  "__tag__:__path__": "/apps/srv/app.log",
-  "messages": "2023-06-30 15:06:14.815 INFO [pool-1-thread-5] HttpServer:27 - Request ID 4 handled by thread 21 at 1657259174815",
-  "precise_timestamp": "1688108774815",
-  "time": "2023-06-30 15:06:14.815",
-  "__time__": "1688108774"
-}]
+  "precise_timestamp": "1688108774812"
+}
 ```
 
-## Configuration
+## 采集配置
 
-``` YAML
+```yaml
 enable: true
+global:
+  EnableTimestampNanosecond: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /apps/app.log
+    FilePaths:
+      - ./samples/precise.log
 processors:
-  - Type: processor_regex_accelerate
+  - Type: processor_parse_regex_native
     SourceKey: content
-    LogBeginRegex: '\d{4}-\d{2}-\d{2}.*'
-    Regex: '(\d+-\d+-\d+\s\S+)\s[\s\S]*'
-    Keys:
-      - time
-    TimeFormat: '%Y-%m-%d %H:%M:%S'
-    AdjustTimezone: true
-    LogTimezone: 'GMT+08:00'
+    Regex: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) .*$'
+    Keys: [time]
+    KeepingSourceWhenParseFail: true
+    KeepingSourceWhenParseSucceed: true
+    RenamedSourceKey: messages
+  - Type: processor_strptime
+    SourceKey: time
+    Format: "%Y-%m-%d %H:%M:%S.%f"
+    AdjustUTCOffset: true
+    UTCOffset: 28800
     EnablePreciseTimestamp: true
-    RawLogTag: messages
+    PreciseTimestampUnit: ms
 flushers:
-  - Type: flusher_sls
-    Region: cn-xxx
-    Endpoint: cn-xxx.log.aliyuncs.com
-    ProjectName: xxx_project
-    LogstoreName: xxx_logstore
+  - Type: flusher_stdout
+    OnlyStdout: true
 ```
+
+若要发送到 SLS，请先核对目标服务允许写入的时间范围，并按[发送插件](../../docs/cn/plugins/flusher/native/flusher-sls.md)配置目标资源。历史样本用于本地验证，请用当前时间的日志验证远端写入。

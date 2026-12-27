@@ -1,325 +1,166 @@
 # 统一管控协议
 
-本规范定义了 Agent 管控网络协议以及 iLogtail 和 ConfigServer 的预期行为。
+[English version](README.en.md)
 
-1. 只要XxxConfigServer实现了协议，那么就可以管控Agent做Yyy事情。
-2. 只要Agent实现了协议，那么任何XxxConfigServer就能过管控该Agent做Yyy事情。
+本文说明 ConfigServer V2 的消息和交互规则，并标明 [LoongCollector 客户端](../../../core/config/common_provider/CommonConfigProvider.cpp)当前实现的功能。请使用 [agentV2.proto](agentV2.proto) 生成消息类型。部署前先核对[实例配置](../../../docs/cn/config-server/usage-instructions.md)和[协议版本](../../../docs/cn/config-server/communication-protocol.md)。
 
 ## 管控协议
 
-/Agent/Heartbeat?InstanceId=$instance\_id&WaitForChange=(true|false)
+客户端向服务端发送 HTTP POST 请求，正文为二进制 Protocol Buffers，`Content-Type` 为 `application/x-protobuf`。路径区分大小写。V2 的实例标识放在消息体中。
+
+| 路径 | 请求 | 响应 | 当前客户端的用途 |
+| --- | --- | --- | --- |
+| `/Agent/Heartbeat` | `HeartbeatRequest` | `HeartbeatResponse` | 上报状态，获取更新。 |
+| `/Agent/FetchPipelineConfig` | `FetchConfigRequest` | `FetchConfigResponse` | 分离拉取持续采集配置。 |
+| `/Agent/FetchInstanceConfig` | `FetchConfigRequest` | `FetchConfigResponse` | 分离拉取实例配置。 |
+
+协议注释中的 `/Agent/FetchConfig` 是通用接口名。对接当前客户端时，请实现表中的两条实际拉取路径。所有响应都应回填对应请求的 `request_id`。以下各表中的 `[]` 表示 Protobuf 的 `repeated` 字段。
 
 ### HeartbeatRequest 消息
 
-    message HeartbeatRequest {
-        bytes request_id = 1;
-        uint64 sequence_num = 2;                              // Increment every request, for server to check sync status
-        uint64 capabilities = 3;                              // Bitmask of flags defined by AgentCapabilities enum
-        bytes instance_id = 4;                                // Required, Agent's unique identification, consistent throughout the process lifecycle
-        string agent_type = 5;                                // Required, Agent's type(ilogtail, ..)
-        AgentAttributes attributes = 6;                       // Agent's basic attributes
-        repeated AgentGroupTag tags = 7;                      // Agent's tags
-        string running_status = 8;                            // Human readable running status
-        int64 startup_time = 9;                               // Required, Agent's startup time
-        repeated ConfigInfo continuous_pipeline_configs = 10; // Information about the current continuous pipeline configs held by the Agent
-        repeated ConfigInfo instance_configs = 11;            // Information about the current instance configs held by the Agent
-        repeated ConfigInfo onetime_pipeline_configs = 12;    // Information about onetime pipeline configs history
-        uint64 flags = 13;                                    // Predefined command flag
-        bytes opaque = 14;                                    // Opaque data for extension
-        // before 100 (inclusive) are reserved for future official fields
-    }
-    
-    message AgentGroupTag {
-        string name = 1;
-        string value = 2;
-    }
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| request_id | bytes | 本次请求的标识。 |
+| sequence_num | uint64 | 当前客户端从 0 开始，处理完一次心跳响应后递增。传输失败时下一次请求可能复用该序号。 |
+| capabilities | uint64 | `AgentCapabilities` 的位掩码。 |
+| instance_id | bytes | 进程生命周期内保持一致的实例标识。 |
+| agent_type | string | 当前客户端填写 `LoongCollector`。 |
+| attributes | AgentAttributes | `version`、`ip`、`hostname` 和 `hostid` 为字节串。`extras` 为 `map<string, bytes>`。允许部分字段为空。 |
+| tags | AgentGroupTag[] | 用于分组的标签，每项包含字符串 `name` 和 `value`。 |
+| running_status | string | 运行状态，例如 `running`。 |
+| startup_time | int64 | 进程启动时间，以 Unix 秒表示。 |
+| continuous_pipeline_configs | ConfigInfo[] | 当前持续采集配置及状态。 |
+| instance_configs | ConfigInfo[] | 当前实例配置及状态。 |
+| onetime_pipeline_configs | ConfigInfo[] | 一次性采集配置的历史状态。 |
+| flags | uint64 | `RequestFlags` 的位掩码。 |
+| opaque | bytes | 双方约定的扩展数据。 |
 
-    enum ConfigStatus {
-        // The value of status field is not set.
-        UNSET = 0;
-        // Agent is currently applying the remote config that it received earlier.
-        APPLYING = 1;
-        // Remote config was successfully applied by the Agent.
-        APPLIED = 2;
-        // Agent tried to apply the config received earlier, but it failed.
-        // See error_message for more details.
-        FAILED = 3;
-    }
-
-    // Define the Config information carried in the request
-    message ConfigInfo {
-        string name = 1;         // Required, Config's unique identification
-        int64 version = 2;       // Required, Config's version number or hash code
-        ConfigStatus status = 3; // Config's status
-        string message = 4;      // Optional error message
-        map<string, bytes> extra = 5; // Optional extra info
-    }
-
-    // Define Agent's basic attributes
-    message AgentAttributes {
-        bytes version = 1;                 // Agent's version
-        bytes ip = 2;                      // Agent's ip
-        bytes hostname = 3;                // Agent's hostname
-        map<string, bytes> extras = 100;   // Agent's other attributes
-        // before 100 (inclusive) are reserved for future official fields
-    }
-
-    enum AgentCapabilities {
-        // The capabilities field is unspecified.
-        UnspecifiedAgentCapability = 0;
-        // The Agent can accept continuous pipeline configuration from the Server.
-        AcceptsContinuousPipelineConfig = 0x00000001;
-        // The Agent can accept instance configuration from the Server.
-        AcceptsInstanceConfig = 0x00000002;
-        // The Agent can accept onetime pipeline configuration from the Server.
-        AcceptsOnetimePipelineConfig = 0x00000004;
-
-        // bits before 2^16 (inclusive) are reserved for future official fields
-    }
-
-    enum RequestFlags {
-        RequestFlagsUnspecified = 0;
-
-        // Flags is a bit mask. Values below define individual bits.
-
-        // Must be set if this request contains full state
-        FullState               = 0x00000001;
-        // bits before 2^16 (inclusive) are reserved for future official fields
-    }
+`ConfigInfo` 包含配置名 `name`（string）、版本 `version`（int64）、应用状态 `status`（ConfigStatus）、可选说明 `message`（string）和附加信息 `extra`（`map<string, bytes>`）。状态值见[配置状态上报](#配置状态上报)。
 
 ### HeartbeatResponse 消息
 
-    message HeartbeatResponse {
-        bytes request_id = 1;
-        CommonResponse common_response = 2; // Set common response
-        uint64 capabilities = 3;           // Bitmask of flags defined by ServerCapabilities enum
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| request_id | bytes | 对应的请求标识。 |
+| common_response | CommonResponse | `status` 为 int32，`errorMessage` 为 bytes。 |
+| capabilities | uint64 | `ServerCapabilities` 的位掩码。 |
+| continuous_pipeline_config_updates | ConfigDetail[] | 要更新或撤销的持续采集配置。 |
+| instance_config_updates | ConfigDetail[] | 要更新或撤销的实例配置。 |
+| onetime_pipeline_config_updates | CommandDetail[] | 一次性任务。只有声明相应能力的客户端才能接收。 |
+| flags | uint64 | `ResponseFlags` 的位掩码，决定是否分离拉取。 |
+| opaque | bytes | 双方约定的扩展数据。 |
 
-        repeated ConfigDetail continuous_pipeline_config_updates = 4; // Agent's continuous pipeline config update status
-        repeated ConfigDetail instance_config_updates = 5;            // Agent's instance config update status
-        repeated CommandDetail onetime_pipeline_config_updates = 6;   // Agent's onetime pipeline config updates
-        uint64 flags = 7;                                             // Predefined command flag
-        bytes opaque = 8;                                             // Opaque data for extension
-    }
-    
-    message ConfigDetail {
-        string name = 1;        // Required, Config's unique identification
-        int64 version = 2;      // Required, Config's version number or hash code
-        bytes detail = 3;       // Required, Config's detail
-        map<string, bytes> extra = 4;   // Optional extra info
-    }
+`ConfigDetail` 的 `name`（string）标识配置，`version`（int64）标识版本，`detail`（bytes）携带配置正文，`extra` 为 `map<string, bytes>`。向当前客户端下发非删除更新时，最终返回的 `detail` 应为 JSON 对象的 UTF-8 字节。不同配置应使用不同名称，名称请使用不含路径分隔符的简单文件名，不加 `.json` 后缀。
 
-    message CommandDetail {
-        string name = 1;              // Required, Command name
-        bytes detail = 2;             // Required, Command's detail
-        int64 expire_time = 3;        // After which the command can be safely removed from history
-        map<string, bytes> extra = 4; // Optional extra info
-    }
-
-    enum ServerCapabilities {
-        // The capabilities field is unspecified.
-        UnspecifiedServerCapability = 0;
-        // The Server can remember agent attributes.
-        RembersAttribute = 0x00000001;
-        // The Server can remember continuous pipeline config status.
-        RembersContinuousPipelineConfigStatus = 0x00000002;
-        // The Server can remember instance config status.
-        RembersInstanceConfigStatus = 0x00000004;
-        // The Server can remember onetime pipeline config status.
-        RembersOnetimePipelineConfigStatus = 0x00000008;
-
-        // bits before 2^16 (inclusive) are reserved for future official fields
-    }
-
-    message ServerErrorResponse {
-        int32 error_code = 1;        // None-zero value indicates error
-        string error_message = 2;    // Error message
-    }
-
-    enum ResponseFlags {
-        ResponseFlagsUnspecified = 0;
-
-        // Flags is a bit mask. Values below define individual bits.
-
-        // ReportFullState flag can be used by the Server if the Client did not include
-        // some sub-message in the last AgentToServer message (which is an allowed
-        // optimization) but the Server detects that it does not have it (e.g. was
-        // restarted and lost state).
-        ReportFullState = 0x00000001;
-        // FetchContinuousPipelineConfigDetail can be used by the Server to tell Agent to fetch continuous pipeline config details by FetchConfig api,
-        // HB response ConfigDetail will not contains details.
-        FetchContinuousPipelineConfigDetail = 0x00000002;
-        // like FetchContinuousPipelineConfigDetail, but for instance config.
-        FetchInstanceConfigDetail = 0x00000004;
-        // bits before 2^16 (inclusive) are reserved for future official fields
-    }
+`CommandDetail` 包含任务名 `name`（string）、正文 `detail`（bytes）、过期时间 `expire_time`（int64）和附加信息 `extra`（`map<string, bytes>`）。它与 `ConfigDetail` 是两种消息，不能互换。
 
 ### [Optional] FetchConfigRequest 消息
 
-额外的 config 拉取接口，不通过心跳返回 config 详情。
-
-    message FetchConfigRequest {
-        bytes request_id = 1;
-        bytes instance_id = 2;                               // Agent's unique identification
-        repeated ConfigInfo continuous_pipeline_configs = 3; // Information about the current continuous pipeline configs held by the Agent
-        repeated ConfigInfo instance_configs = 4;            // Information about the current instance configs held by the Agent
-        repeated ConfigInfo onetime_pipeline_configs = 5;    // Information about onetime pipeline configs history
-    }
+客户端用新的 `request_id`（bytes）和原 `instance_id`（bytes）发起请求。`continuous_pipeline_configs`、`instance_configs` 和 `onetime_pipeline_configs` 的类型均为 `ConfigInfo[]`。当前客户端在对应路径的列表中填写心跳返回的名称和版本。服务端应能接受空列表。
 
 ### [Optional] FetchConfigResponse 消息
 
-    message FetchConfigResponse {
-        bytes request_id = 1;
-        CommonResponse common_response = 2;
-        repeated ConfigDetail continuous_pipeline_config_updates = 3; // Agent's continuous pipeline config with details
-        repeated ConfigDetail instance_config_updates = 4;            // Agent's instance config with details
-        repeated CommandDetail onetime_pipeline_config_updates = 5;   // Agent's onetime pipeline config details
-    }
+返回 `request_id`、`common_response` 和相应的更新列表。`continuous_pipeline_config_updates`、`instance_config_updates` 和 `onetime_pipeline_config_updates` 的类型与心跳响应相同。没有对应的变更时返回空列表。撤销配置时必须返回明确的删除项。
 
 ### [Optional] ReportStatusRequest 消息
 
-额外的 config 应用状态上报接口，不依赖于等到下次心跳上报。适用于心跳和 config 状态服务拆分的实现。
-
-    message ReportStatusRequest {
-        bytes request_id = 1;
-        bytes instance_id = 2;                               // Agent's unique identification
-        repeated ConfigInfo continuous_pipeline_configs = 3; // status about the current continuous pipeline configs held by the Agent
-        repeated ConfigInfo instance_configs = 4;            // status about the current instance configs held by the Agent
-        repeated ConfigInfo onetime_pipeline_configs = 5;    // status about onetime pipeline configs history
-    }
+协议为独立上报预留了 `/Agent/ReportStatus`。请求包含 `request_id`、`instance_id`（均为 bytes）和三组 `ConfigInfo[]`，即 `continuous_pipeline_configs`、`instance_configs`、`onetime_pipeline_configs`。当前客户端通过心跳上报配置状态，服务端无需等待单独的状态请求。
 
 ### [Optional] ReportStatusResponse 消息
 
-    message ReportStatusResponse {
-        bytes request_id = 1;
-        CommonResponse common_response = 2;
-    }
+独立上报接口只返回 `request_id`（bytes）和 `common_response`（CommonResponse），没有配置更新列表。
 
 ## 行为规范
 
-对于管控协议来说 iLogtail 的预期行为是确定性的，对于实现本管控协议的其他 Agent 其具体行为可自行确定，但语义应保持一致。Server 端定义了可选的行为的不同实现，此时对于这些差异 Agent 侧在实现时必须都考虑到且做好兼容。这样，Agent只需要实现一个CommonConfigProvider就可以受任意符合此协议规范的ConfigServer管控。
+先以直接下发方式完成一次更新和撤销，再根据服务端部署方式启用分离拉取。下面区分协议定义的可选能力与当前客户端实际执行的动作。
 
 ### 能力报告
 
-Client：应当通过capbilitiies上报Agent自身的能力，这样如果老的客户端接入新的ConfigServer，ConfigServer便知道客户端不具备某项能力，从而不会向其发送不支持的配置或命令而得不到状态汇报导致无限循环。
+客户端和服务端分别用 `capabilities` 表示自身支持的能力。按位检查，不能用单个枚举值与整个掩码比较。
 
-Server：应当通过capbilitiies上报Server自身的能力，这样如果新的客户端接入老的ConfigServer，Agent便知道服务端不具备某项能力，从而不会被其响应所误导，如其不具备记忆Attributes能力，那么Attributes字段无论如何都不应该在心跳中被省略。
+| AgentCapabilities | 位值 | 当前客户端是否声明 |
+| --- | --- | --- |
+| AcceptsContinuousPipelineConfig | 0x01 | 是 |
+| AcceptsInstanceConfig | 0x02 | 是 |
+| AcceptsOnetimePipelineConfig | 0x04 | 否 |
+
+`ServerCapabilities` 的 `RembersAttribute`（0x01）、`RembersContinuousPipelineConfigStatus`（0x02）、`RembersInstanceConfigStatus`（0x04）和 `RembersOnetimePipelineConfigStatus`（0x08）分别表示服务端可以记住实例属性及三类配置的状态。枚举名沿用协议中的拼写。零值表示未声明相应能力。
 
 ### 注册
 
-Client：Agent启动后第一次向Server汇报全量信息，request字段应填尽填。request\_id、sequence\_num、capabilities、instance\_id、agent\_type、startup\_time为必填字段。
+当前客户端的第一条请求就是心跳。服务端可结合 `instance_id`、`startup_time` 和 `sequence_num` 区分新进程与重复请求，并依据标签选择配置。收到新实例的空配置清单时，返回它应持有的配置。心跳重试时不要为同一份正文生成新的版本号。
 
-Server：Server根据上报的信息返回响应。continuous\_pipeline\_config\_updates、instance\_config\_updates中包含agent需要同步的配置，updates中必然包含name和version，是否包含detail取决于server端实现, 如果不包含则需要通过 FetchConfig 拉取。onetime\_pipeline\_config\_updates包含要求agent执行的命令中必然包含name和expire\_time。
-
-Server是否保存Client信息取决于Server实现，如果服务端找不到或保存的sequence\_num + 1 ≠ 心跳的sequence\_num，那么就立刻返回并且flags中必须设置ReportFullStatus标识位。
-
-Server根据agent\_type + attributes 查询进程配置，根据ip和tags查询机器组和关联采集配置。
-
-![image](https://github.com/alibaba/loongcollector/assets/1827594/05799ac2-9249-49ed-8088-3b927821ac73)
+```mermaid
+sequenceDiagram
+    participant A as LoongCollector
+    participant S as ConfigServer
+    A->>S: 首次心跳，携带标识、能力和配置清单
+    S-->>A: 返回需同步的配置
+    A->>A: 写入配置并加载
+    A->>S: 后续心跳，报告版本和应用状态
+    S-->>A: 无变化时返回空更新列表
+```
 
 ### 心跳（心跳压缩）
 
-Client：若接收到的响应中没有ReportFullStatus，且client的属性、配置状态、命令状态在上次上报后没有变化，那么可以只填instance\_id、sequence\_num，sequence\_num每次请求+1。若有ReportStatus或任何属性、配置状态变化或Server不支持属性、配置状态记忆能力，则必须完整上报状态。
-
-Server：同注册
-
-允许心跳压缩
-
-![image](https://github.com/alibaba/loongcollector/assets/1827594/ad22bcfa-b14a-41b5-b4b8-4956bb065bf7)
-
-不允许心跳压缩
-
-![image](https://github.com/alibaba/loongcollector/assets/1827594/35a823fd-6b8e-499f-951e-2231f3319420)
+协议允许具备状态缓存能力的双方减少重复字段。`FullState` 表示本次请求包含完整状态，`ReportFullState` 表示服务端希望下次收到完整状态。当前客户端会遍历本地配置清单生成心跳，未通过这两个标志协商增量上报。不要把省略字段或空的更新列表当作删除指令。
 
 ### 进程配置
 
-可选两种实现：
-
-1. 在心跳中完成进程配置的状态上报与同步。
-
-    Server的注册/心跳响应中有instance\_config\_updates.detail，client 直接从response中获得detail，应用成功后下次心跳需要上报完整状态。
-
-2. 在心跳中完成进程配置的基础信息同步，通过额外的接口完成进程配置的拉取。
-
-    Server的响应不包含detail, 只包含要更新的进程配置 name 和 version。client 比较本地的配置和 version 判断需要更新后，根据 instance_config_updates 的信息构造 FetchConfigRequest 后进行一次额外拉取。FetchConfigRequest 至少需要包括 name 和 version。
-
-    心跳 response flag 需要设置 FetchInstanceConfigDetail.
-
-Client获取到多个进程配置时，自动合并，若产生冲突默认行为是未定义。
+实例配置控制采集进程。通过 `instance_configs` 上报状态，通过 `instance_config_updates` 接收更新。当前客户端将文件写入 `conf/instance_config/common_v2/`。自定义配置根目录时，请替换路径中的 `conf/`。避免在多份实例配置中为同一参数设置不同值。[实例配置管理器](../../../core/config/InstanceConfigManager.cpp)先反馈接收状态，再调用加载逻辑。只有注册了更新回调的参数才能通过该路径动态更新。请检查客户端日志和实际运行行为，需重启的参数还要在重启后确认。
 
 ### 采集配置
 
-可选两种实现：
+通过 `continuous_pipeline_configs` 上报状态，通过 `continuous_pipeline_config_updates` 返回变更。当前客户端将文件写入 `conf/continuous_pipeline_config/common_v2/`。客户端将版本写入 JSON 对象的 `version` 字段，先写临时文件，再替换正式文件。
 
-1. 在心跳中完成采集配置的状态上报与同步。
-
-    Server的注册/心跳响应中有continuous\_pipeline\_config\_updates.detail, Client 直接从response中获得detail，应用成功后下次心跳需要上报完整状态。
-
-2. 在心跳中完成采集配置的基础信息同步，通过额外的接口完成进程配置的拉取。
-
-    Server的响应不包含detail, 只包含要更新的采集配置 name 和 version。client 比较本地的配置和 version 判断需要更新后，根据 continuous_pipeline_config_updates 的信息构造 FetchConfigRequest 后进行一次额外拉取。FetchConfigRequest 至少需要包括 name 和 version。
-
-    心跳 response flag 需要设置 FetchContinuousPipelineConfigDetail.
-
-客户端以下2种实现
-
-实现1：直接将Detail返回在心跳响应中（FetchContinuousPipelineConfigDetail flag is unset）
-
-![image](https://github.com/alibaba/loongcollector/assets/1827594/be645615-dd99-42dd-9deb-681e9a4069bb)
-
-实现2：仅返回配置名和版本，Detail使用单独请求获取（FetchContinuousPipelineConfigDetail flag is set）
-
-![image](https://github.com/alibaba/loongcollector/assets/1827594/c409c35c-2a81-4927-bfd2-7fb321ef1ca8)
+1. 新增或修改时，指定配置名称、版本和有效正文。建议使用正整数版本，内容变化时更换版本。协议保留版本 0。
+2. 无变更时，不重复返回相同版本的配置。
+3. 删除时，返回同名且 `version` 为 `-1` 的更新项。若分离拉取，拉取响应也必须返回该项。仅在心跳里返回删除项、随后返回空的拉取列表会保留本地文件。
 
 ### 配置状态上报
 
-不管是进程配置还是采集配置，下发的配置需要上报应用状态。
+| ConfigStatus | 数值 | 含义 |
+| --- | --- | --- |
+| UNSET | 0 | 尚无应用结果。 |
+| APPLYING | 1 | 正在应用新配置。 |
+| APPLIED | 2 | 采集配置已应用，或实例配置已被配置管理器接收。 |
+| FAILED | 3 | 应用失败，检查 `ConfigInfo.message` 和客户端日志。 |
 
-对于 Client：这个版本的配置状态上报中修改了version的定义，-1仍然表示删除，0作为保留值，其他值都是合法version，只要version不同Client都应该视为配置更新。此外参考OpAMP增加了配置应用状态上报的字段，能反应出下发的配置是否生效。
-
-对于 Server：这些信息是Agent状态的一部分，可选保存。与通过Event上报可观测信息不同的是，作为状态信息没有时间属性，用户可通过接口可获取即刻状态，而不需要选择时间窗口合并事件。
-
-同进程配置和采集配置，上报配置状态也有两种可选实现：
-
-1. 在心跳 request 中将配置最新状态带上。
-
-    在心跳中将进程配置和采集配置的最新版本和状态一起上报。另外按照心跳协议的定义，配置状态变更后，要求在心跳一定要上报配置最新状态，如果相较于上一次心跳配置状态无变化，则不要求。
-
-2. 通过 ReportStatus 接口上报。适合对状态更新实时性要求比较高，或对心跳服务、配置服务、状态服务拆分以减少故障半径的实现。
-
-    通过 ReportStatus 额外接口去上报，能够在一定程度上减少心跳服务的复杂度，有利于状态服务和心跳服务的拆分。ReportStatus 接口不用等到下一次心跳，在配置状态发生变化即可上报。
+服务端应按实例、配置类型、名称和版本关联结果。对持续采集配置，收到 `APPLIED` 后应向测试输入写入一条数据并核对输出。对实例配置，还应按参数逐项检查实际值。
 
 ### 心跳配置拉取/上报与额外接口拉取/上报选择
 
-配置状态上报的方式应该和配置拉取方式配套使用：
+直接下发时，心跳返回包含完整正文的更新项，`flags` 保持为 0。分离拉取时，心跳只需返回变更清单，拉取响应提供正文或删除项。两种模式的配置状态均通过后续心跳上报。
 
-1. 如果进程配置和采集配置都通过心跳下发，状态配置也仅应该通过心跳上报。
-2. 如果进程配置和采集配置都通过 FetchConfig 接口拉取，状态上报也应该通过 ReportStatus 上报。
+协议定义了两个拉取标志。当前客户端的 `FetchPipelineConfig` 和 `FetchInstanceConfig` 都检查 `FetchContinuousPipelineConfigDetail`（0x02）。因此设置该位后应同时提供两条拉取路径。仅设置 `FetchInstanceConfigDetail`（0x04）不会触发独立的实例配置拉取。
 
-虽然其他的组合方式也能完成配置的下发和状态上报，但会导致服务拆分和服务职责不清晰的问题。如无特殊要求，建议通过心跳完成配置下发和上报。
-
-通过额外接口拉取配置和状态上报流程：
-![image](https://github.com/user-attachments/assets/07224fe6-9454-4fcb-9c56-2a46eee33f0b)
+```mermaid
+sequenceDiagram
+    participant A as LoongCollector
+    participant S as ConfigServer
+    A->>S: POST /Agent/Heartbeat
+    S-->>A: 变更清单，flags 包含 0x02
+    A->>S: POST /Agent/FetchPipelineConfig
+    S-->>A: 持续采集配置更新列表
+    A->>S: POST /Agent/FetchInstanceConfig
+    S-->>A: 实例配置更新列表
+    A->>S: 下一次心跳上报状态
+```
 
 ### 预定义命令
 
-Client: 通过request的flag传递，定义了FullStatus，表明本条信息为全量状态
-
-Server: 通过response的flag传递，定义了ReportFullStatus，表明要求Client上报全量状态信息
+`RequestFlags.FullState` 和 `ResponseFlags.ReportFullState` 的位值均为 0x01，方向不同。两个分离拉取标志只用于响应。请使用生成的枚举和按位运算组合标志。
 
 ### 自定义命令
 
-Client: 为了防止服务端重复下发命令以及感知命令执行结果，在command expire前，Client始终应具备向服务端上报command执行状态的能力，实际是否上报取决于心跳压缩机制。在expire\_time超过后，client不应该再上报超时的command状态。
-
-Server: 如果上报+已知的Agent状态中，缺少应下发的onetime\_pipeline\_config\_updates（通过name识别），那么server应该在响应中下发缺少的onetime\_pipeline\_config\_updates。
+协议使用 `CommandDetail` 传递一次性任务。实现该能力时，应以任务名去重，在过期前保留可上报的执行状态。当前客户端没有声明 `AcceptsOnetimePipelineConfig`，请勿通过心跳向它下发此类任务。
 
 ### 异常处理
 
-Server: 服务端正常返回时HeartbeatResponse中的code应始终设置为0，而当服务端异常时，必须将HeartbeatResponse中的code设置为非0，HeartbeatResponse中的message应包含错误信息，此时Response中的其他字段必须为空。
+成功时设置 `common_response.status` 为 0。失败时使用非零状态，在 `common_response.errorMessage` 中写入可诊断且不含凭证的说明，并清空所有更新列表，包括删除项。心跳和分离拉取响应都必须原样返回 `request_id`。
 
-Client: 当HeartbeatResponse中的code为0时，Agent应该正常处理下发的配置。当HeartbeatResponse中的code不为0时，Agent必须忽略除code和message外的其他字段，并择机重试。
+当前客户端在 HTTP 传输成功后仍可能处理非 2xx 响应中的更新。处理前不会核对响应的 `request_id`、`common_response.status` 或 `ParseFromString` 的返回值。服务端应在发送前验证消息完整性，避免在错误响应中携带任何配置指令。排查时分别确认 HTTP 状态、消息解码、业务状态、JSON 解析和配置加载结果。
 
 ### 辅助信息
 
-在command\_detail, config\_info, config\_detail中，都预留了extra字段，可以用于传递一些额外的用户自定义的辅助信息。\
-
-注意：extra字段仅作传递辅助信息使用，不会对管控行为造成任何影响。
+`AgentAttributes.extras` 用于扩展实例属性。`ConfigInfo.extra`、`ConfigDetail.extra` 和 `CommandDetail.extra` 用于附加信息。心跳中的 `opaque` 用于双方协商的扩展。不要假设当前客户端会持久化、回传这些字段，或依据它们改变配置处理方式。

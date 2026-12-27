@@ -1,9 +1,8 @@
-# 按Key聚合
+# 按字段值聚合
 
 ## 简介
 
-`aggregator_content_value_group` `aggregator` 插件可以实现对**单条数据**按指定的 Key 进行聚合。
-
+配置 `aggregator_content_value_group` 后，聚合器将指定字段的值作为分组依据，并将这些字段写入事件组标签。
 
 ## 事件能力
 
@@ -23,17 +22,19 @@
 
 ## 配置参数
 
-| 参数             | 类型     | 是否必选 | 说明                                                                                                               |
-| ---------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
-| Type             | string   | 是       | 插件类型，指定为`aggregator_content_value_group`。                                                                               |
-| GroupKeys        | []string | 是       | 指定需要按照其值分组的Key列表                                                                                      |
-| EnablePackID     | bool  | 否       | 是否为事件组添加 `__pack_id__` Tag，默认开启。 |
-| Topic            | string   | 否       | 输出事件组的 `__topic__` Tag，默认沿用输入事件组中的值。                                             |
-| ErrIfKeyNotFound | bool  | 否       | 当指定的Key在Log的Contents中找不到时，是否打印错误日志                                                             |
+| 参数 | 类型 | 是否必选 | 说明 |
+| --- | --- | --- | --- |
+| Type | string | 是 | 固定为 `aggregator_content_value_group`。 |
+| GroupKeys | string 数组 | 是 | 非空字段列表。按所有字段的值组合分组。日志支持正文中的字段和 `__tag__:标签名`，指标支持 `__name__`、`__time_nano__`、`__labels__` 及单值指标的 `__value__`。 |
+| EnablePackID | bool | 否 | 是否为事件组添加 `__pack_id__` 标签，默认 `true`。 |
+| Topic | string | 否 | 输出事件组的 `__topic__` 标签，默认沿用输入组中的值。 |
+| ErrIfKeyNotFound | bool | 否 | 日志缺少分组字段时是否记录告警，默认 `false`。缺失的字段按空字符串分组，不会因此丢弃日志。 |
+
+非日志事件如果没有匹配到任何分组字段，会直接传给下游。
 
 ## 样例
 
-采集`/home/test-log/`路径下的所有文件名匹配`reg.log`规则的文件，使用`processor_regex`提取字段后，再按照字段`url`、`method`字段聚合，并将采集结果发送到SLS。
+采集 `/home/test-log/reg.log`，使用 `processor_regex` 提取字段，按 `url` 和 `method` 的组合分组后打印到标准输出。
 
 * 输入
 
@@ -47,7 +48,7 @@ echo '127.0.0.1 - - [10/Aug/2017:14:57:51 +0800] "POST /PutData?Category=YunOsAc
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/reg.log
 processors:
   - Type: processor_regex
@@ -72,4 +73,7 @@ aggregators:
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
+    Tags: true
 ```
+
+`Tags: true` 会在事件前输出以 `[Event]` 标识的组信息。分别追加 `url` 或 `method` 不同的日志，核对不同组合是否出现在不同的事件组中。

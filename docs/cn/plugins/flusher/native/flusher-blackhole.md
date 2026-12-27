@@ -2,8 +2,7 @@
 
 ## 简介
 
-`flusher_blackhole` `flusher`插件直接丢弃采集的事件，属于原生输出插件，主要用于测试。
-
+原生发送插件 `flusher_blackhole` 丢弃收到的全部事件，适合仅测试采集和处理阶段的性能。请使用独立的测试数据，避免丢失需要投递的日志。
 
 ## 事件能力
 
@@ -23,20 +22,20 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为flusher\_blackhole。  |
+| Type | string | 是 | / | 插件类型。固定为 `flusher_blackhole`。 |
 
 ## 样例
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果丢弃。
+加载配置后，在 `/tmp/loongcollector-blackhole.log` 中追加测试行。该插件不会输出日志内容，可通过[自监控指标](../../../developer-guide/self-monitor/metrics/how-to-collect-internal-metrics.md)检查采集量。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /tmp/loongcollector-blackhole.log
 flushers:
   - Type: flusher_blackhole
 ```

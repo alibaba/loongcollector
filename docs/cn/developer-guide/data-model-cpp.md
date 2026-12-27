@@ -1,105 +1,68 @@
 # 数据模型（C++）
 
-LoongCollector **C++ Core** 在 **collection pipeline**（采集配置）执行路径中使用以 **`PipelineEventGroup`** 为容器、**`PipelineEvent`** 为单条数据抽象的可观测事件模型，涵盖日志、指标、链路 Span 与原始字节等类型。概念上与 [数据模型（Golang）](data-model-golang.md) 中的 Pipeline Event 体系一致；本节侧重 **C++ 类型、内存与元数据约定**。
-
-实现代码位于 `core/models/`，命名空间仍为 **`logtail`**（与仓库历史一致）。
+LoongCollector 的原生插件以 `PipelineEventGroup` 为单位处理数据。组内的每条记录派生自 `PipelineEvent`。模型定义位于 [core/models](https://github.com/alibaba/loongcollector/tree/main/core/models)，使用 `logtail` 命名空间。
 
 ## PipelineEventGroup（事件组）
 
-`PipelineEventGroup` 表示**一组**待在同一上下文中处理或刷写的 `PipelineEvent`，是 Native 输入 / 处理器 / Flusher 之间传递的主要单元。
+[PipelineEventGroup](https://github.com/alibaba/loongcollector/blob/main/core/models/PipelineEventGroup.h) 持有事件列表、组标签、元数据和字符串缓冲区。通过 `GetEvents()` 读取事件，通过 `MutableEvents()` 修改列表。
 
-- **事件列表**：`MutableEvents()` / `GetEvents()`，元素类型为 `PipelineEventPtr`（见下文）。
-- **SourceBuffer**：每个组持有主 `SourceBuffer`（`GetSourceBuffer()`），用于在**连续内存块**中分配字符串，多数 `StringView` 指向该缓冲，避免频繁堆分配。
-- **组级 Tags**：`SetTag` / `GetTag` 等，一般对应需要**随数据输出**的标签（如 `__tag__:__path__` 一类语义，具体键名由插件与协议约定）。
-- **组级 Metadata**：`SetMetadata(EventGroupMetaKey, ...)`，键为枚举 **`EventGroupMetaKey`**（如日志路径、K8s/容器信息、Prometheus 抓取状态等）。注释中说明：用于生成 tag/日志等逻辑，**本身不直接作为输出字段**；与组级 Tags 分工不同。
-- **ExactlyOnce**：可挂载 `RangeCheckpoint`（`SetExactlyOnceCheckpoint`），用于Exactly-Once 等场景。
-- **构造事件**：`AddLogEvent` / `AddMetricEvent` / `AddSpanEvent` / `AddRawEvent`（或对应的 `Create*` 返回 `unique_ptr`）。
+* `AddLogEvent`、`AddMetricEvent`、`AddSpanEvent` 和 `AddRawEvent` 创建事件并将其放入组内。对应的 `Create*Event` 返回独立的 `std::unique_ptr`，不会自动加入列表。
+* `SetTag` 设置随组传递的标签，例如 `__path__`。`SetMetadata` 的键为 `EventGroupMetaKey`，用于保留路径、容器信息等处理上下文。若希望下游收到元数据，需要由插件或编码器显式转换。
+* `SetExactlyOnceCheckpoint` 可为事件组关联 `RangeCheckpoint`。
 
-组对象**仅可移动、不可拷贝**（拷贝需使用 `Copy()` 显式深拷贝）。
+事件组可移动，不能直接拷贝。显式调用 [Copy()](https://github.com/alibaba/loongcollector/blob/main/core/models/PipelineEventGroup.cpp) 会复制组和各事件，仍共享 `SourceBuffer`、额外缓冲区和检查点。不要将共享的底层数据当作可独立改写的副本。
 
 ## PipelineEvent（基类）
 
-`PipelineEvent` 为抽象基类，子类对应不同 **`PipelineEvent::Type`**：
+[PipelineEvent](https://github.com/alibaba/loongcollector/blob/main/core/models/PipelineEvent.h) 用 `GetType()` 区分以下类型。
 
 | 枚举值 | 含义 | C++ 类型 |
-|--------|------|----------|
-| `LOG` | 日志 | `LogEvent` |
-| `METRIC` | 指标 | `MetricEvent` |
-| `SPAN` | 链路 Span | `SpanEvent` |
-| `RAW` | 原始内容（如未解析字节） | `RawEvent` |
+| --- | --- | --- |
+| LOG | 日志 | `LogEvent` |
+| METRIC | 指标 | `MetricEvent` |
+| SPAN | 链路中的一次操作 | `SpanEvent` |
+| RAW | 原始字节 | `RawEvent` |
 
-公共能力包括：
-
-- **时间戳**：`GetTimestamp` / `SetTimestamp`（`time_t`），以及可选的**纳秒部分** `GetTimestampNanosecond` / `SetTimestamp(..., uint32_t ns)`。
-- **所属组**：内部持有指向 `PipelineEventGroup` 的指针，用于回查 `SourceBuffer` 等（`GetSourceBuffer()` 经由此关联）。
-- **深拷贝**：`Copy()` 纯虚，由子类实现。
-
-与 Golang 文档中的 `PipelineEvent` 接口相比，C++ 基类**未统一暴露 Name / Tags**；名称与标签分布在各子类中（例如指标名在 `MetricEvent`，Span 属性在 `SpanEvent`）。
+`GetTimestamp()` 返回以秒为单位的 `time_t`，`GetTimestampNanosecond()` 返回可选的秒内纳秒部分。调用 `SetTimestamp(seconds, nanoseconds)` 时，请将完整 Unix 纳秒时间戳拆分后再传入。事件通过所属组访问 `SourceBuffer`，名称及标签由具体类型提供。
 
 ## PipelineEventPtr 与对象池
 
-`PipelineEventPtr` 是对 `std::unique_ptr<PipelineEvent>` 的包装，**禁止拷贝、可移动**，析构时可根据标记将事件归还 **`EventPool`**（见 `PipelineEventPtr` 构造参数 `fromPool` / `pool`）。
-
-插件侧常用 `Is<T>()`、`Cast<T>()`、`Get<T>()` 做类型判断与向下转型。
+[PipelineEventPtr](https://github.com/alibaba/loongcollector/blob/main/core/models/PipelineEventPtr.h) 包装 `std::unique_ptr<PipelineEvent>`，只允许移动。使用 `Is<T>()` 检查类型后再调用 `Cast<T>()`，或用 `Get<T>()` 并检查返回指针。事件来自对象池时，包装对象负责在析构时归还事件。不要在组释放后继续持有事件指针。
 
 ## LogEvent
 
-表示一条**结构化日志**（键值对集合 + 可选级别与文件位置）：
-
-- **Contents**：`SetContent` / `GetContent` / `DelContent` 及迭代器；键值类型为 `StringView` 对。同一 key 的重复与顺序行为与部分历史解析插件兼容有关（见头文件注释）。
-- **级别**：`SetLevel` / `GetLevel`（`StringView`），语义可与 OpenTelemetry Logs 等等级对齐。
-- **文件位置**：`SetPosition(offset, size)` / `GetPosition()`，用于文件采集场景下的偏移与原始长度。
-
-C++ 侧**没有**单独的 TraceID/SpanID 成员；若需要链路关联，通常放在 **Contents** 的字段中，由解析或处理插件写入。
+[LogEvent](https://github.com/alibaba/loongcollector/blob/main/core/models/LogEvent.h) 用 `SetContent`、`GetContent` 和 `DelContent` 管理字符串键值字段，用 `SetLevel` 设置级别。`SetPosition(offset, size)` 记录文件偏移量和原始长度。可通过 `GetPosition()` 取回这对值。需要在日志中保留链路标识时，可将其写入正文字段并核对输出协议的映射。
 
 ## MetricEvent
 
-表示一条**指标事件**：
+[MetricEvent](https://github.com/alibaba/loongcollector/blob/main/core/models/MetricEvent.h) 提供名称、标签、元数据和指标值。`SetName` 设置名称，`SetTag` 设置指标标签，`SetMetadata` 设置供序列化或后续处理使用的元数据。
 
-- **名称**：`GetName` / `SetName` / `SetNameNoCopy`。
-- **取值 `MetricValue`**：`std::variant` 包装，当前可为：
-  - **`UntypedSingleValue`**：单 `double`，用于常见的 counter/gauge 单值。
-  - **`UntypedMultiDoubleValues`**：**多字段浮点值**（`StringView` → `UntypedMultiDoubleValue`，内含 `MetricTypeCounter` / `MetricTypeGauge` 与 `double Value`），对应文档与插件中所说的「多值」指标（例如 [input_internal_metrics](../plugins/input/native/input-internal-metrics.md)）。
-  - 空状态：`std::monostate`。
-- **Labels 式 Tags**：`SetTag` / `GetTag` 等，序列化时作为指标标签的一部分。
-- **Metadata**：`SetMetadata` / `GetMetadata` 等，注释中说明会在序列化时与 name、value、labels 等**并列展开**（具体由 Flusher/协议适配层消费）。
-
-通过 `Is<T>()` / `GetValue<T>()` / `MutableValue<T>()` / `SetValue<T>(...)` 访问具体取值类型。
+[MetricValue](https://github.com/alibaba/loongcollector/blob/main/core/models/MetricValue.h) 使用 `std::variant` 保存空状态 `std::monostate`、单值 `UntypedSingleValue` 或多值 `UntypedMultiDoubleValues`。先用 `Is<T>()` 确认当前类型，再用 `GetValue<T>()` 或 `MutableValue<T>()` 访问。
 
 ### 多值 MetricEvent（UntypedMultiDoubleValues）
 
-`UntypedMultiDoubleValues` 内部为 `std::map<StringView, UntypedMultiDoubleValue>`，并提供 `GetValue` / `SetValue` / 迭代接口。适合 Histogram/Summary 等在单条事件中携带**多个桶或统计字段**的场景。
+每个字段都有独立名称、数值和类型。`UntypedMultiDoubleValue::Value` 保存 `double`，`MetricType` 区分 `MetricTypeCounter` 与 `MetricTypeGauge`。通过 `SetValue`、`GetValue` 和迭代器操作各字段。示例见[自监控指标输入](../plugins/input/native/input-internal-metrics.md)。
 
 ## SpanEvent
 
-对齐 **OTLP Span** 的简化实现（头文件注释中的差异包括：忽略部分 OTLP 字段、**Attribute 值仅支持字符串**、`InstrumentedScope` 信息落在 **`mScopeTags`** 等）。
+[SpanEvent](https://github.com/alibaba/loongcollector/blob/main/core/models/SpanEvent.h) 保存链路标识、父子关系、操作名、状态、标签和时间。`GetStartTimeNs()` 和 `GetEndTimeNs()` 返回起止时间的完整纳秒值，与基类的秒和纳秒部分分开保存。转换时应明确填充目标协议需要的时间字段。
 
-要点：
-
-- 标识与时间：`TraceId`、`SpanId`、`ParentSpanId`、`TraceState`、`Name`、`Kind`、`StatusCode`，以及 **`StartTimeNs` / `EndTimeNs`（纳秒）**。
-- **Span 级 Tags**：字符串 KV，对应 OTLP 属性语义。
-- **InnerEvent**：Span 内嵌事件（时间戳纳秒 + Name + Tags）。
-- **SpanLink**：链接其他 Span，内含 TraceId/SpanId/TraceState 与 Tags。
-- **`PipelineEvent` 基类时间戳**与 Span 的纳秒起止时间并存；具体以何者为准取决于序列化与插件逻辑。
-
-`PipelineEventGroup` 在注释中与 OTLP 的 **ResourceSpan** 类比：资源属性可落在**组级 Tags**。
+Span 属性使用字符串键值对。`InnerEvent` 记录操作内部发生的事件，`SpanLink` 关联其他 Span。资源属性可保存在组标签中，作用域信息使用 Scope 标签。
 
 ## RawEvent
 
-承载**一块原始内容**（`GetContent` / `SetContent` / `SetContentNoCopy`），类型为 `StringView`，适用于尚未解析为 Log/Metric/Span 的字节流。
+[RawEvent](https://github.com/alibaba/loongcollector/blob/main/core/models/RawEvent.h) 保存尚未解析的字节。通过 `GetContent` 读取 `StringView`，通过 `SetContent` 或 `SetContentNoCopy` 写入。使用前请确认后续插件能够处理原始事件。
 
 ## StringView、SourceBuffer 与 NoCopy API
 
-- 大量字段使用 **`StringView`**（`common/StringView.h`），指向 `SourceBuffer` 或其它生命周期受控的内存。
-- 名称以 **`NoCopy`** 结尾的接口（如 `SetContentNoCopy`、`SetTagNoCopy`）表示调用方保证传入缓冲的生命周期与组内 `SourceBuffer` 一致，**避免额外拷贝**，在热路径上常用。
-
-新增字符串时通常通过组的 `SourceBuffer` 分配，再 `SetXxxNoCopy`。
+`StringView` 只引用已有内存。普通写入接口会按具体重载处理字符串的存储。调用 `SetContentNoCopy`、`SetTagNoCopy` 等接口时，调用方必须保证键和值在整个使用期内有效。可在事件组的 `SourceBuffer` 中分配数据。避免直接引用即将离开作用域的局部字符串或下一轮采集会复用的缓冲区。
 
 ## 与 Protobuf / 跨语言
 
-`core/protobuf/models/` 下存在 **`pipeline_event_group.proto`** 等定义及生成代码，用于与 **Go 侧插件 / collection pipeline** 或其它组件的序列化交换；运行时内存中的权威表示仍是上述 C++ 模型，转换在适配层完成。
+跨语言事件组的协议定义见 [pipeline_event_group.proto](https://github.com/alibaba/loongcollector/blob/main/protobuf_public/models/pipeline_event_group.proto)。C++ 侧的转换逻辑位于 [ProtocolConversion.cpp](https://github.com/alibaba/loongcollector/blob/main/core/protobuf/models/ProtocolConversion.cpp)。开发新字段时请同时检查 C++ 和 Go 两端的类型、时间单位、标签与缺省值。
 
 ## 延伸阅读
 
-- [数据模型（Golang）](data-model-golang.md)：接口级定义与 Metric/Trace/Log 字段语义对照。
-- 源码入口：`core/models/PipelineEventGroup.h`、`PipelineEvent.h`、`LogEvent.h`、`MetricEvent.h`、`MetricValue.h`、`SpanEvent.h`、`RawEvent.h`、`PipelineEventPtr.h`。
+* [数据模型（Golang）](data-model-golang.md)
+* [插件系统](../principle/plugin-system.md)
+* [原生输入插件开发](plugin-development/native-plugins/how-to-write-native-input-plugins.md)

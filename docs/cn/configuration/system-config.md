@@ -1,83 +1,72 @@
 # 系统参数
 
-LoongCollector 启动时会加载**实例级**系统参数配置文件，用于进程资源、credential、热加载间隔等行为。发行版默认路径为 `conf/instance_config/local/loongcollector_config.json`。目录布局参考文档：[目录结构说明](../installation/loongcollector-dir.md)。
-
-为兼容历史环境，仍可通过环境变量指定该文件路径：`LOONG_CONFIG` 或 `ALIYUN_LOGTAIL_CONFIG`。若文档或安装包中仍出现 `ilogtail_config.json` 等文件名，多指同一类实例级配置，以实际部署包为准。
+LoongCollector 在启动时加载实例配置，控制进程资源、配置扫描和投递等行为。默认文件为 `conf/instance_config/local/loongcollector_config.json`。需要调整配置根目录时，使用 `LOONG_CONF_DIR`，详见[目录结构说明](../installation/loongcollector-dir.md)。`LOONG_CONFIG` 和 `ALIYUN_LOGTAIL_CONFIG` 仅用于 [Logtail 兼容模式](../installation/logtail-mode.md)下的旧版实例配置。
 
 ## 参数列表
 
-| 参数                      | 类型     | 说明                                                                                                                                                                                                                                   |
-| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `cpu_usage_limit`       | double | <p>CPU使用阈值，以单核计算。取值范围：0.1~当前机器的CPU核心数</p><p><strong></strong></p><p><strong>警告</strong> `cpu_usage_limit`为软限制，实际 **LoongCollector** 进程占用的 CPU 可能超过限制值，超限 5 分钟后将触发熔断保护，**进程会自动重启**。</p><p>例如设置为 0.4，表示将尽可能限制 CPU 使用为单核的 40%，超出后触发上述保护逻辑。</p> |
-| `mem_usage_limit`       | Int    | <p>内存使用阈值。</p><p><strong>警告</strong> `mem_usage_limit`为软限制，实际 **LoongCollector** 进程占用的内存可能超过限制值，超限 5 分钟后将触发熔断保护，**进程会自动重启**。</p>                                                                                      |
-| `default_access_key_id` | String | 写入 `SLS` 的 `access_id`，需要具备写入权限。                                                                                                                                                                                                                |
-| `default_access_key`    | String | 写入 `SLS` 的 `access_key`，需要具备写入权限。                                                                                                                                                                                                                 |
-| `config_scan_interval`    | Int | **采集配置**等本地定义文件（`continuous_pipeline_config` / `onetime_pipeline_config` 等）热加载扫描间隔，单位为秒。 |
-| `data_server_port`    | Int |<p>用于控制 `flusher_sls` 往 `SLS` 发送的协议类型。</p> <p>取值范围：443（默认），表示使用 `HTTPS` 协议发送；80表示使用 `HTTP` 协议发送。</p><p>如果使用`SLS`内网域名写入，建议使用`HTTP`协议发送，提高传输性能。</p> |
-| `send_running_status`    | Bool | 为更好地了解 **LoongCollector** 的使用情况以便规划产品能力，进程会上报一些脱敏后的运行统计信息。您也可以手动关闭此开关。                                              |
-| `host_path_blacklist` | String | 全局主机路径黑名单，黑名单为子串匹配，Linux下多个子串以:分隔，Windows下以;分隔。比如禁止采集NAS挂载，可以配置为`/volumes/kubernetes.io~csi/nas-`。 |
-| `ignored_interfaces` | String | <p>仅 <strong>Linux</strong>。逗号分隔的<strong>网卡接口名</strong>列表：在根据主机名解析本机 IPv4、以及枚举网卡 IPv4 集合时，这些接口上的地址会被忽略，避免把虚拟网卡/网桥地址当成节点主 IP。</p><p>回环接口 <code>lo</code> 与 <code>127.*</code> 始终不参与，无需写入本项。</p><p>默认值为 <code>kube-ipvs0,nodelocaldns,docker0</code>，常见于 Kubernetes + Docker 节点（kube-proxy IPVS、NodeLocal DNS、Docker 默认网桥）。若环境中还有其它干扰接口（如部分 CNI 网卡），可在此追加名称，或用环境变量覆盖。</p><p>对应 gflag 与 JSON 顶层键同名；仅影响 C++ 侧主机 IP 相关逻辑。</p> |
-| `metrics_report_method` | String | <p>自身指标输出方式。默认为空，即不输出指标。</p><p>当前支持的值：</br>`file`：每分钟将指标输出到`ilogtail`运行目录下的`self_metrics`目录，文件格式为`self-metrics-&{time}.json`，最多保留60个指标文件（即1小时的数据）。该方式适合本地调试使用。</p> |
-| `max_bytes_per_sec` | Int | 全局发送字节速率上限相关（与默认 `default_send_byte_per_sec` 等配合，详见代码）。 |
-| `send_request_concurrency` | Int | 异步发送并发度（有上下限裁剪，见代码）。 |
-| `process_thread_count` | Int | 处理线程数。 |
-| `ebpf.receive_event_chan_cap` | Int | 用于接收内核事件的队列大小，默认为 4096 |
-| `ebpf.admin_config.debug_mode` | Bool | 是否开启 ebpf debug 模式，默认为 false |
-| `ebpf.admin_config.log_level` | String | ebpf 相关的日志级别，包括 info warn 和 debug，默认为 warn |
-| `sls_request_dscp` | Int | 设置C++部分发送到SLS网络请求中的 DSCP 字段，取值范围为0到63。默认不设置。 |
+下表给出开源版常用参数的默认值。镜像、启动参数、环境变量和部署配置可能覆盖这些值。采集插件的参数写入单独的[采集配置](collection-config.md)。
+
+| 参数 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `cpu_usage_limit` | number | 2.0 | 进程 CPU 软阈值，以单核为 1。例如 0.5 表示半个核。 |
+| `mem_usage_limit` | int | 2048 | 进程常驻内存（RSS）软阈值，单位为 MiB。 |
+| `monitor_interval` | int | 30 | 资源监测周期，单位为秒。 |
+| `cpu_limit_num`、`mem_limit_num` | int | 10 | 允许连续超过相应软阈值的采样次数。超过此次数可能触发进程退出。 |
+| `default_access_key_id` | string | 空 | 写入 SLS 使用的默认 AccessKey ID。 |
+| `default_access_key` | string | 空 | 对应的 AccessKey Secret。启动日志可能记录配置值。限制配置文件和日志的读取权限，使用仅有目标资源写入权限的凭证。 |
+| `config_scan_interval` | int | 10 | 本地配置文件的扫描间隔，单位为秒。 |
+| `check_point_filename` | string | 随模式变化 | 文件采集检查点路径。默认模式下为数据目录中的 `file_check_point`。相对路径按可执行文件所在目录解析。 |
+| `check_point_file_path` | string | 随模式变化 | 未设置 `check_point_filename` 时使用的检查点路径。两者配置一个即可。 |
+| `enable_env_ref_in_config` | bool | true | 是否替换采集配置字符串中的环境变量引用。 |
+| `send_running_status` | bool | true | 仅控制旧版 `logtail_status_profile` 运行状态上报。设为 `false` 不会禁用其他网络请求或自身指标采集。导出自身指标请使用 [`input_internal_metrics`](../plugins/input/native/input-internal-metrics.md)。 |
+| `host_path_blacklist` | string | 空 | 按子串排除宿主机路径。多个子串在 Linux 上用 `:` 分隔，在 Windows 上用 `;` 分隔。 |
+| `ignored_interfaces` | string | `kube-ipvs0,nodelocaldns,docker0` | Linux 上根据主机名解析 IPv4 和枚举网卡地址时忽略的接口名，用逗号分隔。清空列表后仍有回环接口等内置限制。 |
+| `working_interface` | string | 空 | Linux 上优先用指定网卡确定主机 IP，取不到有效地址时再按主机名解析。发送连接绑定时优先于 `bind_interface`。 |
+| `max_bytes_per_sec` | int | 26214400 | 原生发送链路的速率限制，单位为字节/秒。请设置为至少 1048576。 |
+| `send_request_concurrency` | int | 15 | 异步发送并发数。低于 15 时按 15 处理，高于 80 时按 80 处理。 |
+| `process_thread_count` | int | 1 | 处理线程数。增加线程前请先确认瓶颈位于处理阶段。 |
+| `sls_request_dscp` | int | -1 | C++ 向 SLS 发送请求时使用的 DSCP 值。-1 表示不设置，可设置为 0～63。 |
+| `ebpf.receive_event_chan_cap` | int | 4096 | 保留参数。当前实现不会用它设置公共事件队列容量。 |
+| `ebpf.admin_config.debug_mode` | bool | false | 保留参数。当前实现读取该值，但不据此开启调试。 |
+| `ebpf.admin_config.log_level` | string | warn | 保留参数。当前实现读取该值，但不据此调整日志级别。 |
+| `enable_ebpf_network_secure`、`enable_ebpf_cpu_profiling` | bool | false | Linux 上分别控制网络安全和 CPU 剖析插件的注册。使用前先开启对应开关并重启。 |
+| `enable_ebpf_network_observer`、`enable_ebpf_process_secure`、`enable_ebpf_file_secure`、`enable_ebpf_agentsight` | bool | true | Linux 上分别控制网络观测、进程安全、文件安全和 AgentSight 输入插件的注册。实际采集还需内核、权限和依赖库满足要求。 |
+
+CPU 和内存软阈值不能代替操作系统或容器资源限制。RSS 超过内存阈值的 5 倍时还可能提前触发保护。若需要退出后自动恢复，请配置[进程守护](../installation/daemon.md)。在 Kubernetes 中应为内存峰值和缓冲区留出余量，结合实际负载调整 Pod 限额和进程阈值。
 
 ### 典型配置
 
-```json
-{
-    "default_access_key_id": "",
-    "default_access_key": "",
-    "cpu_usage_limit" : 0.4,
-    "mem_usage_limit" : 384
-}
-```
+以下是一个 Linux 示例。将需要的键合并到同一份 JSON 对象中。表中的点号表示对象层级。修改启动参数后重启实例，并在[运行日志](logging.md)中检查加载结果。
 
 ```json
 {
-    "ebpf": {
-        "receive_event_chan_cap": 4096,
-        "admin_config": {
-            "debug_mode": false,
-            "log_level": "warn"
-        }
-    }
-}
-```
-
-在需要自定义网卡过滤时，可在顶层增加 `ignored_interfaces`（留空表示清空默认列表，请谨慎评估是否会导致误选 IP）：
-
-```json
-{
-    "cpu_usage_limit": 0.4,
-    "mem_usage_limit": 384,
+    "cpu_usage_limit": 1.0,
+    "mem_usage_limit": 1024,
+    "config_scan_interval": 10,
+    "send_running_status": false,
     "ignored_interfaces": "kube-ipvs0,nodelocaldns,docker0,cni0"
 }
 ```
 
 ## 环境变量
 
-### 与 `ilogtail_config.json` 对应规则
+### 与实例配置对应的规则
 
-部分顶层配置项可通过环境变量覆盖，命名规则为：带 `LOONG_` 前缀且后半段为配置键的大写形式，启动时会映射回同名 gflag（与 JSON 键一致）。下面是一个具体的例子。
+已注册的启动参数可使用同名环境变量或 `LOONG_` 加大写参数名。目录和兼容模式等变量有独立的读取逻辑。避免同时设置多个相互冲突的值。
 
-| 参数 | 类型 | 说明 |
-| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ignored_interfaces` | String | 与 JSON / gflag 中 `ignored_interfaces` 含义相同，逗号分隔接口名。 |
-| `LOONG_IGNORED_INTERFACES` | String | 与 `ignored_interfaces` 等价；去掉前缀 `LOONG_` 并转小写后对应 gflag `ignored_interfaces`。 |
+| 环境变量 | 用途 |
+| --- | --- |
+| `LOONG_IGNORED_INTERFACES` | 对应 `ignored_interfaces`，例如 `kube-ipvs0,nodelocaldns,docker0`。 |
+| `LOONG_CPU_USAGE_LIMIT`、`LOONG_MEM_USAGE_LIMIT` | 通过资源环境变量设置 CPU 和内存阈值，有效值分别至少为 0.4 核和 384 MiB。 |
+| `LOONG_ENV_TAGS` | 指定要作为标签的进程环境变量名。多个名称用竖线分隔，例如 `REGION\|ZONE`。另见 [`AgentEnvMetaTagKey`](collection-config.md#格式)。 |
+| `ALIYUN_LOGTAIL_CHECK_POINT_PATH` | 覆盖实例配置中的文件采集检查点路径。迁移前请核对[实际路径](../installation/loongcollector-dir.md#配置兼容性说明)。 |
+| `LOGTAIL_LOG_LEVEL` | 启动时覆盖日志级别。临时调试可用 `debug`，详见[日志](logging.md)。 |
 
-### containerd runtime相关环境变量配置
+### containerd 运行时环境变量
 
-| 参数                      | 类型     | 说明                                                                                                         |
-| ----------------------- |--------|------------------------------------------------------------------------------------------------------------|
-| `CONTAINERD_SOCK_PATH`       | String | 自定义containerd sock路径，非必选。默认为/run/containerd/containerd.sock。自定义取值可以通过查看/etc/containerd/config.toml grpc.address字段获取。 |
-| `CONTAINERD_STATE_DIR` | String | 自定义containerd 数据目录，非必选。自定义取值可以通过查看/etc/containerd/config.toml state字段获取。                                             |
-| `LOGTAIL_LOG_LEVEL` | String |  用于控制主进程（日志路径中可能仍包含历史分段名 `ilogtail`）与 Golang 插件的日志等级，支持 trace、debug、info、warning、error、fatal 等通用等级。|
+| 环境变量 | 用途 |
+| --- | --- |
+| `CONTAINERD_SOCK_PATH` | 指定采集器可访问的 containerd 套接字，例如 `/run/containerd/containerd.sock`。 |
+| `CONTAINERD_STATE_DIR` | 指定 containerd 的运行状态目录。请核对节点的 containerd 配置中的 `state` 及挂载路径。 |
 
-> 因为 Kubernetes 本身自带资源限制能力，若将 **LoongCollector** 部署到集群中并希望主要依赖 Pod 的 CPU/内存配额而不使用本进程的软限制熔断，可将 `cpu_usage_limit` 与 `mem_usage_limit` 设为很大值（例如 `99999999`），以弱化实例级熔断触发。
-
-未列入上表的实例级键仍可能通过配置合并、`ParseJsonToFlags` 映射到 gflags 或由专用加载逻辑解析，完整列表与语义以源码为准，可查阅 [AppConfig.cpp](https://github.com/alibaba/loongcollector/blob/main/core/app_config/AppConfig.cpp) 中的 `LoadResourceConf`、`LoadOtherConf`、`ParseJsonToFlags` 及各处的 `DEFINE_FLAG` 定义。
+更多配置项见 [AppConfig.cpp](https://github.com/alibaba/loongcollector/blob/main/core/app_config/AppConfig.cpp) 和 [LogtailCommonFlags.cpp](https://github.com/alibaba/loongcollector/blob/main/core/common/LogtailCommonFlags.cpp)。

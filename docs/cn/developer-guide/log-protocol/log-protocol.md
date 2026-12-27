@@ -1,12 +1,15 @@
 # 日志协议
 
-LoongCollector 的日志数据默认以sls自定义协议的形式与外部进行交互，但也支持日志数据在sls协议和其它标准协议或自定义协议之间的转换。除此之外，对于某种协议，LoongCollector 还支持对日志数据进行不同方式的编码。
+LoongCollector 在流水线内部传递[事件组](../data-model-golang.md)，输出插件按目标服务选择数据格式和编码。不同插件支持的组合不同，配置时请先查阅对应的[输出插件](../../plugins/flusher/flushers.md)。
 
-目前，LoongCollector 日志数据支持的协议及相应的编码方式如下表所示，其中协议类型可分为自定义协议和标准协议：
+| 协议类型 | 协议名称 | 编码及用途 |
+| --- | --- | --- |
+| SLS 日志 | [LogGroup](protocol-spec/sls.md) | 原生 SLS 输出插件使用 Protobuf 编码。 |
+| 单条记录 | [custom_single](protocol-spec/custom-single.md) | `json`，保留时间、内容和标签的层级。 |
+| 平铺记录 | [custom_single_flatten](protocol-spec/custom-single.md) | `json`，将每条记录的字段合并到同一层。 |
+| 多行 JSON | `jsonline` | `json`，用换行符连接平铺后的记录。 |
+| 指标 | [influxdb](https://github.com/alibaba/loongcollector/blob/main/pkg/protocol/converter/influxdb_metric.go) | `custom`，输出 InfluxDB 行协议。 |
+| 原始字节 | [raw](protocol-spec/raw.md) | `custom`，保留原始字节或日志正文。 |
+| OpenTelemetry | [otlp_v1](https://github.com/alibaba/loongcollector/blob/main/pkg/protocol/converter/otlp.go) | `none`，转换成 OTLP 资源后由发送插件封装。 |
 
-| 协议类型  | 协议名称                                                                                             | 支持的编码方式       |
-|-------|--------------------------------------------------------------------------------------------------|---------------|
-| 标准协议  | [sls协议](protocol-spec/sls.md)                                                                  | json、protobuf |
-| 自定义协议 | [单条协议](protocol-spec/custom-single.md)                                                         | json          |
-| 标准协议  | [Influxdb协议](https://docs.influxdata.com/influxdb/v1.8/write_protocols/line_protocol_reference/) | custom        |
-| 字节流协议 | [raw协议](protocol-spec/raw.md)                                                                  | custom        |
+Go 插件使用的[协议转换器](converter.md)没有名为 `sls` 的通用转换选项。需要写入日志服务时，请使用 [flusher_sls](../../plugins/flusher/native/flusher-sls.md)。

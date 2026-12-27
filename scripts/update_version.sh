@@ -46,10 +46,6 @@ sed -i "s/image: aliyun\\/loongcollector:.*/image: aliyun\\/loongcollector:$vers
 
 # Docs
 sed -i "s/aliyun\\/loongcollector:[^\` ]*/aliyun\\/loongcollector:$version/g" \
-    README.md \
-    docs/en/guides/How-to-do-manual-test.md \
-    docs/en/guides/How-to-build-with-docker.md
-sed -i -r "s/VERSION(.*)\`.*\`/VERSION\\1\`$version\`/g" \
-    docs/en/guides/How-to-build-with-docker.md
+    README.md
 
 cd "${INITPWD}"

@@ -1,4 +1,6 @@
-# Windows\Logs\CBS日志
+# Windows CBS 日志
+
+[English version](windows-logs-CBS.en.md)
 
 ## 提供者
 
@@ -6,44 +8,40 @@
 
 ## 描述
 
-`CBS.log`日志文件是在`Windows`下提供有关脱机处理故障的详细信息的处理日志文件，路径为：`C:\Windows\Logs\CBS\CBS.log`，通常用于记录系统的配置信息和事件，可以通过查看文件内容来查看系统的运行情况，如系统Windows update更新日志，windows的错误报告等。
+`CBS.log` 记录 Windows 组件维护过程中的详细信息，通常用于排查 Windows 更新、脱机映像维护等操作中的故障。
+
+Windows 组件维护日志通常位于 `C:\Windows\Logs\CBS\CBS.log`。本例处理导出的 UTF-8 文本，提取逗号前的时间、日志级别、组件和正文。级别与组件之间可以有多个空格。
+
+导出时使用不带 BOM 的 UTF-8。以下规则兼容 LF 和 CRLF 行尾。
 
 ## 日志输入样例
+
+在[快速开始](../../docs/cn/installation/quick-start.md)的测试实例中单独加载下方 YAML。预先在安装目录中创建 `samples/`，配置生效后向 `./samples/CBS.log` 追加以下 UTF-8 文本，最后一行也要带换行符。
 
 ```text
 2023-07-02 10:44:52, Info                  CBS    Starting TrustedInstaller finalization.
 2023-07-02 10:44:52, Info                  CBS    Lock: Lock removed: WinlogonNotifyLock, level: 8, total lock:6
-2023-07-02 10:44:52, Info                  CBS    Ending TrustedInstaller finalization.
 ```
 
 ## 日志输出样例
 
-```json
-{
-    "__tag__:__path__":"./CBS.log",
-    "time":"2023-07-02 10:44:52",
-    "log_level":"Info",
-    "log_type":"CBS",
-    "log_event":"Starting TrustedInstaller finalization.",
-    "__time__":"1688572848"
-}
-{
-    "__tag__:__path__":"./CBS.log",
-    "time":"2023-07-02 10:44:52",
-    "log_level":"Info",
-    "log_type":"CBS",
-    "log_event":"Lock: Lock removed: WinlogonNotifyLock, level: 8, total lock:6",
-    "__time__":"1688572875"
-}
-{
-    "__tag__:__path__":"./CBS.log",
-    "time":"2023-07-02 10:44:52",
-    "log_level":"Info",
-    "log_type":"CBS",
-    "log_event":"Ending TrustedInstaller finalization.",
-    "__time__":"1688572890"
-}
+以下 JSON 仅展示[标准输出](../../docs/cn/plugins/flusher/extended/flusher-stdout.md)中的业务字段。两个对象分别对应两条事件。
 
+```json
+[
+  {
+    "time": "2023-07-02 10:44:52",
+    "log_level": "Info",
+    "component": "CBS",
+    "message": "Starting TrustedInstaller finalization."
+  },
+  {
+    "time": "2023-07-02 10:44:52",
+    "log_level": "Info",
+    "component": "CBS",
+    "message": "Lock: Lock removed: WinlogonNotifyLock, level: 8, total lock:6"
+  }
+]
 ```
 
 ## 采集配置
@@ -52,18 +50,16 @@
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - ./CBS.log
+    FilePaths:
+      - ./samples/CBS.log
 processors:
   - Type: processor_regex
     SourceKey: content
-    SplitRegex: (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s(.*)\s(.*)\s(.*)
-    Keys:
-       - time
-       - log_level
-       - log_type
-       - log_event
+    Regex: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\s+(\S+)\s+(\S+)\s+(.+?)\r?$'
+    Keys: [time, log_level, component, message]
 flushers:
-  - Type: flusher_stdout     # 标准输出流输出类型
+  - Type: flusher_stdout
     OnlyStdout: true
 ```
+
+在 Windows 上读取实际文件时，请先确认编码和读取权限。YAML 中的 Windows 路径可用单引号包围，例如 `'C:\Windows\Logs\CBS\CBS.log'`。

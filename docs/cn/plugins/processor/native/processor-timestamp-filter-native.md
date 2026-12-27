@@ -2,10 +2,9 @@
 
 ## 简介
 
-`processor_timestamp_filter_native`插件根据时间戳过滤事件，丢弃不在指定时间范围内的事件。插件支持从事件的时间戳字段或事件自身的`__time__`字段获取时间戳，并根据配置的上界和下界进行过滤。
+`processor_timestamp_filter_native` 按事件本身的时间戳或指定字段中的 Unix 时间戳过滤日志，保留闭区间内的事件。指定字段缺失或解析失败时，也会保留事件。
 
 源代码：[ProcessorTimestampFilterNative.cpp](https://github.com/alibaba/loongcollector/blob/main/core/plugin/processor/ProcessorTimestampFilterNative.cpp)
-
 
 ## 事件能力
 
@@ -27,35 +26,24 @@
 
 | **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-| Type | string | 是 | / | 插件类型。固定为`processor_timestamp_filter_native`。 |
-| SourceKey | string | 否 | `""` | 时间字段名。如果为空，则使用事件自身的`__time__`字段（即事件时间戳）。如果指定了字段名，则从该字段读取时间戳字符串。时间戳格式必须为数字（秒、毫秒或纳秒），处理时会进行检查。 |
-| TimestampPrecision | string | 否 | `"second"` | 时间戳精度。可选值：<br>- `"second"`：秒级时间戳<br>- `"millisecond"`：毫秒级时间戳<br>- `"nanosecond"`：纳秒级时间戳<br>该参数同时影响`SourceKey`字段的时间戳解析和`UpperBound`、`LowerBound`的精度。 |
-| UpperBound | Long | 否 | `max timestamp` | 上界时间戳。超过该时间的事件将被丢弃。默认值为最大时间戳值（即不过滤）。 |
-| LowerBound | Long | 否 | `0` | 下界时间戳。早于该时间的事件将被丢弃。默认值为0。 |
+| Type | string | 是 | / | 插件类型。固定为 `processor_timestamp_filter_native`。 |
+| SourceKey | string | 否 | `""` | 留空时读取事件自带的时间戳。填写字段名时，插件从该字段读取整数形式的 Unix 时间戳。 |
+| TimestampPrecision | string | 否 | `"second"` | 指定字段值和上下界的单位。支持 `second`（秒）、`millisecond`（毫秒）和 `nanosecond`（纳秒）。无效值回退到秒。 |
+| UpperBound | int64 | 否 | 无上限 | 包含在内的上界。省略、设为 0 或负数时不限制上界。 |
+| LowerBound | int64 | 否 | 0 | 包含在内的下界，可为负数。 |
 
 ## 使用说明
 
-1. **时间戳来源**：
-   * 如果`SourceKey`为空，插件使用事件自身的`__time__`字段（事件时间戳）进行过滤。
-   * 如果`SourceKey`不为空，插件从指定字段读取时间戳字符串。时间戳必须是纯数字格式。
-
-2. **时间戳精度**：
-   * `TimestampPrecision`参数同时影响`SourceKey`字段的时间戳解析和`UpperBound`、`LowerBound`的精度。
-   * 例如，如果`TimestampPrecision`为`"millisecond"`，则`SourceKey`字段的值会被视为毫秒级时间戳，`UpperBound`和`LowerBound`的值也会被当作毫秒级时间戳处理。
-
-3. **边界处理**：
-   * 时间戳等于`LowerBound`或`UpperBound`的事件会被保留（闭区间）。
-   * 时间戳小于`LowerBound`或大于`UpperBound`的事件会被丢弃。
-
-4. **错误处理**：
-   * 如果`SourceKey`字段不存在，事件会被保留（不丢弃）。
-   * 如果`SourceKey`字段的值无法识别为有效的时间戳，事件会被保留（不丢弃）。
+1. **时间戳来源**。留空 `SourceKey` 时，插件直接读取事件时间戳。若显式填写 `__time__`，插件会查找名为 `__time__` 的普通日志字段。过滤不会改写时间戳。
+2. **时间戳精度**。按秒过滤时忽略秒以下的部分。按毫秒或纳秒过滤时，插件把上下界和时间戳统一换算为纳秒后比较。请确保换算结果在有符号 64 位整数范围内。
+3. **边界处理**。当 `TimestampPrecision` 为 `millisecond` 时，`UpperBound: 1705287000000` 包含恰好处于该毫秒起点的事件。事件自身的时间戳若再晚 1 纳秒，就会被丢弃。要覆盖完整的最后一毫秒，可使用纳秒精度并将上界设为 `1705287000000999999`。
+4. **错误处理**。如果需要丢弃缺少时间字段或时间格式错误的日志，请先检查字段，再使用此插件。
 
 ## 样例
 
-### 样例1：使用事件时间戳过滤
+### 样例 1：使用事件时间戳过滤
 
-采集文件`/home/test-log/app.log`，只保留时间戳在指定范围内的事件。
+本例用固定的历史时间演示过滤。将三条输入先写入 `/home/test-log/app.log`，再将配置放入 `conf/onetime_pipeline_config/local/`，避免持续采集的过期日志保护在过滤前丢弃样例。使用 UTC 解析，保留 10:00:00 至 10:05:00 的两个边界事件。
 
 * 输入
 
@@ -69,17 +57,20 @@
 
 ```yaml
 enable: true
+global:
+  ExcutionTimeout: 600
 inputs:
-  - Type: input_file
-    FilePaths: 
+  - Type: input_static_file_onetime
+    FilePaths:
       - /home/test-log/app.log
 processors:
   - Type: processor_parse_timestamp_native
     SourceKey: content
     SourceFormat: '%Y-%m-%d %H:%M:%S'
+    SourceTimezone: GMT+00:00
   - Type: processor_timestamp_filter_native
-    LowerBound: 1705286400
-    UpperBound: 1705287000
+    LowerBound: 1705312800
+    UpperBound: 1705313100
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
@@ -87,28 +78,25 @@ flushers:
 
 * 输出
 
-（仅示意保留范围内的一条。）
+以下字段节选将字节正文还原为文本。过滤范围以秒为单位，标准输出的事件时间戳以纳秒为单位。
 
 ```json
-{
-    "__tag__:__path__": "/home/test-log/app.log",
-    "content": "2024-01-15 10:05:00 [INFO] Processing request",
-    "__time__": "1705286700"
-}
+{"content":"2024-01-15 10:00:00 [INFO] Application started","timestamp":1705312800000000000}
+{"content":"2024-01-15 10:05:00 [INFO] Processing request","timestamp":1705313100000000000}
 ```
 
-### 样例2：使用字段时间戳过滤
+### 样例 2：使用字段时间戳过滤
 
 采集包含时间戳字段的日志，根据时间戳字段进行过滤。
 
 * 输入
 
-文件 `/home/test-log/events.log` 中每行一条 JSON（NDJSON），等价于：
+加载配置后，向 `/home/test-log/events.log` 追加以下数据，每行写入一个 JSON 对象（NDJSON）。
 
 ```json
-{"timestamp": "1705286400", "message": "Event 1", "level": "INFO"}
-{"timestamp": "1705287000", "message": "Event 2", "level": "INFO"}
-{"timestamp": "1705287600", "message": "Event 3", "level": "INFO"}
+{"event_sec": "1705286400", "message": "Event 1", "severity": "INFO"}
+{"event_sec": "1705287000", "message": "Event 2", "severity": "INFO"}
+{"event_sec": "1705287600", "message": "Event 3", "severity": "INFO"}
 ```
 
 * 采集配置
@@ -117,13 +105,13 @@ flushers:
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/events.log
 processors:
   - Type: processor_parse_json_native
     SourceKey: content
   - Type: processor_timestamp_filter_native
-    SourceKey: timestamp
+    SourceKey: event_sec
     TimestampPrecision: second
     LowerBound: 1705286400
     UpperBound: 1705287000
@@ -134,29 +122,25 @@ flushers:
 
 * 输出
 
-可能被保留的数据示例（`__time__` 以实际采集配置解析为准，以下为 **两条数据**）：
+以下仅列出匹配的两个事件的业务字段。该插件读取 `event_sec` 做比较，保留事件自身的时间戳。
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/events.log",
-    "timestamp": "1705286400",
+    "event_sec": "1705286400",
     "message": "Event 1",
-    "level": "INFO",
-    "__time__": "1234567890"
+    "severity": "INFO"
 }
 
 {
-    "__tag__:__path__": "/home/test-log/events.log",
-    "timestamp": "1705287000",
+    "event_sec": "1705287000",
     "message": "Event 2",
-    "level": "INFO",
-    "__time__": "1234567890"
+    "severity": "INFO"
 }
 ```
 
-### 样例3：使用毫秒级时间戳过滤
+### 样例 3：使用毫秒级时间戳过滤
 
-处理包含毫秒级时间戳的日志。
+加载配置后，向 `/home/test-log/ms-events.log` 追加以下两行日志。两条记录的毫秒时间戳恰好等于下界和上界。
 
 * 输入
 
@@ -171,7 +155,7 @@ flushers:
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/ms-events.log
 processors:
   - Type: processor_parse_json_native
@@ -190,16 +174,12 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/ms-events.log",
     "ts": "1705286400000",
-    "message": "Event with millisecond timestamp",
-    "__time__": "1234567890"
+    "message": "Event with millisecond timestamp"
 }
 
 {
-    "__tag__:__path__": "/home/test-log/ms-events.log",
     "ts": "1705287000000",
-    "message": "Event with millisecond timestamp 2",
-    "__time__": "1234567890"
+    "message": "Event with millisecond timestamp 2"
 }
 ```

@@ -1,9 +1,8 @@
-# Mock数据-Metric
+# 模拟指标（调试）
 
 ## 简介
 
-`metric_mock` 插件是用于模拟采集Metric类型输入数据的插件，可以通过调整参数获取不同的模拟输入。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/mock/input_mock.go)
-
+`metric_mock` 按固定周期生成模拟指标，便于验证处理、聚合和输出配置。[源代码](https://github.com/alibaba/loongcollector/blob/main/plugins/input/mock/input_mock.go)
 
 ## 事件能力
 
@@ -25,14 +24,17 @@
 
 | 参数 | 类型，默认值 | 说明 |
 | - | - | - |
-| Type | string，无默认值（必填） | 插件类型，固定为`metric_mock`。 |
-| Tags | Map，其中tagKey和tagValue为String类型，`{}` | 可以按需求给mock数据添加tag。 |
-| Fields | Map，键为字符串，默认 `{}` | 自定义多值指标字段，支持数值、布尔值和字符串。 |
-| Index | long，`0` | 生成的mock数据的开始编号（从下一个编号开始）。 |
+| Type | string，无默认值（必填） | 插件类型，固定为 `metric_mock`。 |
+| GroupMeta | map[string]string，`{}` | 设置事件组元数据，供后续聚合或筛选使用。 |
+| GroupTags | map[string]string，`{}` | 设置事件组标签。 |
+| IntervalMs | int，继承全局设置 | 生成指标的周期，单位为毫秒。 |
+| Tags | map[string]string，`{}` | 为每个指标设置事件标签。 |
+| Fields | map[string]any， `{}` | 自定义多值指标字段，支持数值、布尔值和字符串。 |
+| Index | int64，`0` | 计数器初始值，第一次输出为 `Index + 1`。 |
 
 ## 样例
 
-每次采集产生一个单值 Counter 和一个包含 `Index` 及配置字段的多值指标。下面配置从 `Index: 100` 开始递增，并将事件输出到标准输出。
+每次采集产生单值计数器 `single_metrics_mock` 和包含 `Index` 及配置字段的多值指标 `multi_values_metrics_mock`。下面配置从 `Index: 100` 开始递增，并将事件打印到标准输出。模拟日志时请用 [`service_mock`](service-mock.md)。
 
 ```yaml
 enable: true
@@ -47,4 +49,12 @@ inputs:
 flushers:
   - Type: flusher_stdout
     OnlyStdout: true
+```
+
+首次采集时的输出如下，仅列出相关字段。每次采集后计数增加 1，重建插件实例时从配置的初始值重新开始。
+
+```json
+{"name":"single_metrics_mock","tags":{"service":"example"},"metricType":"Counter","value":101}
+
+{"name":"multi_values_metrics_mock","tags":{"service":"example"},"metricType":"Untyped","values":{"temperature":20.5,"Index":101,"healthy":true}}
 ```

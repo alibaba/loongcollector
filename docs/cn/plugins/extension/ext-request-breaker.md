@@ -2,16 +2,15 @@
 
 ## 简介
 
-`ext_request_breaker` 扩展插件，实现了 [extensions.RequestInterceptor](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/request_interceptor.go) 接口，课题在 http_flusher 插件中引用，提供请求熔断的能力。
-
+`ext_request_breaker` 实现了 [RequestInterceptor 接口](https://github.com/alibaba/loongcollector/blob/main/pkg/pipeline/extensions/request_interceptor.go)。在 [flusher_http](../flusher/extended/flusher-http.md) 的 `RequestInterceptors` 中引用它，可在后端持续出错时快速拒绝请求。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| — | — | 透传未知 | 透传未知 | 透传未知 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| 请求级 | 请求级 | 请求级 |
 
 ## 版本
 
@@ -23,43 +22,35 @@
 
 ## 配置参数
 
-| 参数              | 类型    | 是否必选 | 说明                                              |
+| 参数 | 类型 | 是否必选 | 说明 |
 |-----------------|-------|------|-------------------------------------------------|
-| FailureRatio    | float | 是    | 熔断的阈值，失败的请求在 WindowInSeconds 窗口时间内的失败率，默认值 0.10 |
-| WindowInSeconds | int   | 是    | 统计请求成功失败的窗口时间，默认值 10                            |
+| Type | string | 是 | 固定为 `ext_request_breaker`。 |
+| Options | object | 否 | 熔断参数。省略时使用插件默认值。 |
+| Options.FailureRatio | float | 否 | 触发熔断的失败率阈值，默认 0.10，即 10%。 |
+| Options.WindowInSeconds | int | 否 | 统计成功和失败请求的时间窗口，默认 10 秒。 |
 
 ## 样例
 
-使用 `metric_mock` input 插件生成数据，并将采集结果以 `custom_single` 协议、`json`格式提交到 `http://localhost:8086/write`。
-
-且在flusher处理时，配置熔断策略
+在本机准备接收 HTTP POST 的测试服务，监听 `127.0.0.1:8086`，路径为 `/write`。先让服务返回 HTTP 200，检查是否收到了由 `metric_mock` 生成的 JSON 数据。熔断参数放在拦截器的 `Options` 中。
 
 ```yaml
 enable: true
-version: v2
 inputs:
   - Type: metric_mock
-    GroupMeta:
-      meta1: meta1
-    GroupTags:
-      tag1: tag1
-  - Type: metric_mock
-    GroupMeta:
-      meta2: meta2
-    GroupTags:
-      tag2: tag2
+    IntervalMs: 1000
+    Fields:
+      sample: 1
 flushers:
   - Type: flusher_http
-    RemoteURL: "http://localhost:8086/write"
+    RemoteURL: http://127.0.0.1:8086/write
     Convert:
       Protocol: custom_single
       Encoding: json
-    RequestInterceptors: 
+    RequestInterceptors:
       - Type: ext_request_breaker
-        FailureRatio: 0.1
-        WindowInSeconds: 10
-extensions:
-  - Type: ext_groupinfo_filter
-    Tags:
-      tag1: tag1
+        Options:
+          FailureRatio: 0.1
+          WindowInSeconds: 10
 ```
+
+在独立测试环境中暂停接收服务，观察采集器的请求失败日志。恢复服务后，确认新请求可以再次到达。请同时检查发送重试和队列设置，熔断本身不保证失败数据能够重发。

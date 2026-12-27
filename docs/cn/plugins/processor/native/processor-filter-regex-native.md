@@ -2,8 +2,7 @@
 
 ## 简介
 
-`processor_filter_regex_native`插件根据事件字段内容来过滤事件。
-
+`processor_filter_regex_native` 插件根据事件字段内容来过滤事件。
 
 ## 事件能力
 
@@ -23,18 +22,22 @@
 
 ## 配置参数
 
-|  **参数**  |  **类型**  |  **是否必填**  |  **默认值**  |  **说明**  |
+| **参数** | **类型** | **是否必填** | **默认值** | **说明** |
 | --- | --- | --- | --- | --- |
-|  Type  |  string  |  是  |  /  |  插件类型。固定为processor\_filter\_regex\_native。  |
-|  ConditionExp  |  object  |  否  |  /  |  **实验功能！**条件表达式，高优先级，存在时将忽略下列参数。格式形如：`{"operator":"and","operands":[{"key":"k1","type":"regex","exp":"v1"},{"key":"k2","type":"regex","exp":"v2"}]}`。支持 `not`/`and`/`or` 与 `regex`。 |
-| FilterKey | []string | 是 | / | 过滤字段名，需配套`FilterRegex`参数使用，表示如果当前事件要被采集，则key指定的字段内容所需要满足的条件。多个条件之间为“且”的关系，仅当所有条件均满足时，该条日志才会被采集。 |
-| FilterRegex | []string | 是 | / | 与`FilterKey`对应的过滤正则表达式。必须与`FilterKey`长度相同。 |
-|  Include  |  map[string]string  |  否  |  /  |  `FilterKey`与`FilterRegex`另一种写法，键为字段名，值为正则表达式。  |
-|  DiscardingNonUTF8  |  bool  |  否  |  false  |  是否将字段中的非 UTF-8 字节替换为空格（键与值都会检查）。  |
+| Type | string | 是 | / | 插件类型，固定为 `processor_filter_regex_native`。 |
+| ConditionExp | object | 否 | 无 | 实验性条件表达式，支持 `and`、`or`、`not` 和 `regex`。例如 `{"operator":"and","operands":[{"key":"k1","type":"regex","exp":"v1"},{"key":"k2","type":"regex","exp":"v2"}]}`。 |
+| FilterKey | []string | 条件必填 | 空 | 使用字段列表时填写。多个字段的条件必须同时满足。 |
+| FilterRegex | []string | 条件必填 | 空 | 与 `FilterKey` 同时配置。两个非空列表必须等长，按位置对应。 |
+| Include | map[string]string | 否 | 空 | 按字段名指定正则表达式。多个条件必须同时满足。 |
+| DiscardingNonUTF8 | bool | 否 | false | 是否将字段中的非 UTF-8 字节替换为空格（键与值都会检查）。 |
+
+一次只使用一组过滤规则。`ConditionExp` 优先级最高，其次是配对的 `FilterKey` 和 `FilterRegex`，最后是 `Include`。三组均未指定时放行所有事件。正则表达式使用 Boost 全匹配。例如，若要检查字段值是否包含 `error`，可使用 `.*error.*`。`DiscardingNonUTF8` 独立生效，作用于已经通过过滤的事件。
 
 ## 样例
 
-采集文件`/home/test-log/reg.log`，通过正则表达式解析日志内容并提取字段，然后只采集method为POST或PUT且状态码为200的日志，并将结果输出到stdout。
+以下输出仅列出相关字段，字节内容按文本展示。请先创建日志目录，单独加载每个示例，再向文件追加测试数据。
+
+采集文件 `/home/test-log/reg.log`，通过正则表达式解析日志内容并提取字段，然后只采集 method 为 POST 或 PUT 且状态码为 200 的日志，将结果写入标准输出。
 
 * 输入
 
@@ -49,7 +52,7 @@
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
+    FilePaths:
       - /home/test-log/reg.log
 processors:
   - Type: processor_parse_regex_native
@@ -67,7 +70,7 @@ processors:
       - ref_url
       - browser
   - Type: processor_filter_regex_native
-    FilterKey: 
+    FilterKey:
       - method
       - status
     FilterRegex:
@@ -82,7 +85,6 @@ flushers:
 
 ```json
 {
-    "__tag__:__path__": "/home/test-log/reg.log",
     "ip": "127.0.0.1",
     "time": "07/Jul/2022:10:43:30",
     "method": "POST",
@@ -92,7 +94,6 @@ flushers:
     "status": "200",
     "length": "37",
     "ref_url": "-",
-    "browser": "aliyun-sdk-java",
-    "__time__": "1657161810"
+    "browser": "aliyun-sdk-java"
 }
 ```

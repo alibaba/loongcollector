@@ -1,18 +1,12 @@
 # LoongCollector 的 Logtail 兼容模式使用指南
 
-LoongCollector 提供了 Logtail 兼容模式，可以让您在升级到 LoongCollector 后继续使用原有的 Logtail 配置和数据，实现平滑迁移。本文将详细介绍如何配置和使用这个兼容模式。
+Logtail 兼容模式沿用旧版目录和文件名，适合分阶段迁移。升级前仍需确认插件、配置字段和检查点格式与目标版本兼容。
 
 > 在开始之前，请先了解 [LoongCollector 的目录结构说明](loongcollector-dir.md)。
 
 ## 为什么需要兼容模式？
 
-由于 LoongCollector 采用了新的目录结构和配置体系，与原有 Logtail 存在差异，如果您相关的目录文件升级迁移困难，可以选择使用 Logtail 兼容模式。启用兼容模式后，LoongCollector 将：
-
-- 保持与 Logtail 相同的目录结构
-
-- 继续使用 Logtail 的自定义目录配置方式
-
-- 继续使用 Logtail 的文件命名格式
+默认模式将配置、日志和数据分别放入 `conf/`、`log/` 和 `data/`。依赖旧版 `ilogtail_config.json`、`config/` 和 `checkpoint/` 的部署可暂时启用兼容模式。该模式会跳过新版目录参数的初始化。
 
 ## 配置方法
 
@@ -29,51 +23,27 @@ LoongCollector 提供了 Logtail 兼容模式，可以让您在升级到 LoongCo
 **方式二：环境变量**
 
 ```bash
-export LOGTAIL_MODE=true
-./loongcollector
+LOGTAIL_MODE=true ./loongcollector
 ```
+
+当前 Linux 社区版只检查环境变量 `LOGTAIL_MODE` 是否存在。设为 `false`、`0` 或空字符串也会启用兼容模式，即使同时传入 `--logtail_mode=false`。上述命令只对本次启动设置变量。退出兼容模式前，在启动终端执行 `unset LOGTAIL_MODE`，清除服务配置中的同名变量并移除 `--logtail_mode=true`，再重启进程。
 
 ### 2. 容器环境配置
 
-此前的 Logtail 容器镜像中，Logtail 运行时目录为 `/usr/local/ilogtail`，而 LoongCollector 运行时目录为 `/usr/local/loongcollector`。
+官方镜像的工作目录为 `/usr/local/loongcollector`。切换镜像时保留原宿主机卷，逐一核对容器内的挂载目标。如果原部署使用以下旧目录，可按表调整。
 
-因此，在容器环境中，除了启用兼容模式外，还需要调整目录映射。请按照以下步骤操作：
+| 用途 | 原容器路径 | 启用兼容模式后的容器路径 |
+| --- | --- | --- |
+| 实例配置 | `/usr/local/ilogtail/ilogtail_config.json` | `/usr/local/loongcollector/ilogtail_config.json` |
+| 持续采集配置 | `/usr/local/ilogtail/config` | `/usr/local/loongcollector/config` |
+| 检查点 | `/usr/local/ilogtail/checkpoint` | `/usr/local/loongcollector/checkpoint` |
 
-1. 需要给LoongCollector容器添加环境变量：
+在容器环境变量中设置 `LOGTAIL_MODE=true`。如旧实例将配置文件放在其他位置，还需用 `LOONG_CONFIG` 指向容器内的实际文件。镜像地址、版本和架构见 [Docker 镜像](sources/docker-image.md)。
 
-    ```bash
-    LOGTAIL_MODE=true
-    ```
-
-2. 需要调整LoongCollector挂载路径映射：
-
-    将所有 `/usr/local/ilogtail` 路径替换为 `/usr/local/loongcollector`：
-
-    ```plaintext
-    # 常用目录映射示例
-    数据检查点：
-    /usr/local/ilogtail/checkpoint → /usr/local/loongcollector/checkpoint
-
-    采集配置目录：
-    /usr/local/ilogtail/config → /usr/local/loongcollector/config
-    ```
-
-3. 修改容器镜像地址为LoongCollector镜像地址
-
-    `sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:版本号`
+将本地持续采集配置放在所挂载 `config/` 目录下的 `local/` 子目录，例如 `/usr/local/loongcollector/config/local/app.yaml`。退出兼容模式时，从容器环境变量清单中删除 `LOGTAIL_MODE`，恢复默认目录的挂载，移除启用参数并重建容器。
 
 ## 迁移建议
 
-为确保平稳迁移，我们建议您：
-
-1. 先在测试环境进行充分验证
-
-2. 选择业务低峰期进行升级
-
-3. 做好配置和数据的备份
-
-4. 逐步迁移，避免一次性升级所有实例
-
-5. 密切监控日志采集状态
-
-> **注意**: 迁移过程中请确保数据完整性,建议先在测试环境中进行测试，并非高峰期进行升级操作。
+1. 在测试环境复制一份配置和状态，使用与生产相同的启动方式，确认旧配置成功加载。
+2. 核对[检查点的实际路径](loongcollector-dir.md#配置兼容性说明)和容器路径映射的读写权限。Linux 社区版兼容模式下的默认文件是 `checkpoint/logtail_check_point`。停止原实例后再切换，避免两个实例共用检查点。
+3. 追加测试日志，核对输出、重启后的读取位置和积压量。确认无误后再分批迁移。保留升级前的程序、配置和状态备份，直至验证完成。

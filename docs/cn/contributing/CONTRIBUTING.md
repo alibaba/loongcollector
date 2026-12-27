@@ -26,7 +26,7 @@ LoongCollector 自从开源以来，受到了很多社区同学的关注。社�
 
 我们使用 GitHub [Issues](https://github.com/alibaba/loongcollector/issues) 以及 [Pull Requests](https://github.com/alibaba/loongcollector/pulls) 来管理/追踪需求或者问题。如果您希望开发新的特性、功能完善，或者发现了代码的 BUG，或者文档的增加、完善，或者希望提建议等，都可以创建一个 Issue；也可以认领我们发布出来的一些 Issue。
 
-新建的 Issue 请按照模板规范填写内容，以便我们更好地理解您需求。另外，也需要您打上对应[标签](#标签)，方便我们进行分类管理。
+新建的 Issue 请按照模板规范填写内容，以便我们更好地理解您的需求。请注明对应的[标签](#标签)，方便我们进行分类管理。反馈问题时请提供版本、平台、复现步骤、实际结果与期望结果，并将配置和日志中的敏感信息脱敏。
 
 #### 设计交流
 
@@ -42,13 +42,13 @@ LoongCollector 自从开源以来，受到了很多社区同学的关注。社�
 2. 基于个人 fork 分支进行开发、测试工作。详细流程：
     1. 保持个人 main 分支跟 LoongCollector 主仓库 main 分支及时同步。
     2. 将 fork 后的个人仓库 clone 到本地。
-    3. 创建新的开发分支，并进行开发。**请确保对应的变更都有 UnitTest 或 E2E 测试**。
+    3. 创建新的开发分支，并进行开发。**请为功能变更补充[单元测试](../developer-guide/test/unit-test.md)或 [E2E 测试](../developer-guide/test/e2e-test.md)**。修改文档时，请核对链接、参数和示例，并同步对应的中英文页面。
     4. 在本地提交变更。**注意 commit log 保持简练、规范，提交的 email 需要和 GitHub 的 email 保持一致。**
     5. 将变更 push 到远程个人分支。
 3. 向 LoongCollector main 分支创建一个 [pull request (PR)](https://github.com/alibaba/loongcollector/pulls)，在进行较大的变更的时候请确保 PR 有一个对应的 Issue，并进行关联。
 
     1. 发起 PR 前请进行如下规范性检查：[代码/文档风格](../developer-guide/codestyle.md)、[编码规范](../developer-guide/code-check/check-codestyle.md)、[依赖包许可证](../developer-guide/code-check/check-dependency-license.md)、[文件许可证](../developer-guide/code-check/check-license.md)。
-    2. 为了更好的进行版本管理，对于一些独立的特性或者关键BUG修复，请提交[Changelog](https://github.com/alibaba/loongcollector/blob/main/CHANGELOG.md).
+    2. 为了更好地进行版本管理，对于一些独立的特性或者关键BUG修复，请提交[Changelog](https://github.com/alibaba/loongcollector/blob/main/CHANGELOG.md)。
 
 注意一个 PR 尽量不要过于大，如果的确需要有大的变更，可以将其按功能拆分成多个单独的 PR。
 
@@ -56,16 +56,31 @@ LoongCollector 自从开源以来，受到了很多社区同学的关注。社�
 
 在合并 PR 的时候，请把多余的提交记录都 squash 成一个，保证最终的提交信息的简练、规范。
 
+首次从个人 Fork 克隆后，可在本地仓库执行以下命令。若已有 `upstream`，请先用 `git remote -v` 核对地址，跳过添加远端的命令。
+
+```bash
+git remote add upstream https://github.com/alibaba/loongcollector.git
+git fetch upstream main
+git switch --no-track -c docs/update-example upstream/main
+```
+
+中文文档检查需要 Python 3 和 PyYAML，请在仓库根目录执行。
+
+```bash
+python3 scripts/check_docs_cn_relative_links.py
+python3 scripts/validate_docs_cn_plugin_samples.py
+```
+
 #### 标签
 
-我们使用标签来进行 Issue、PR、Discussion 的管理。您可以根据实际情况打上对应的标签。
+我们使用标签来进行 Issue、PR、Discussion 的管理。您可以根据实际情况打上对应的[标签](https://github.com/alibaba/loongcollector/labels)。如果没有设置标签的权限，在正文中说明类型即可。
 
-* 全新特性，对应 label: feature request。
+* 全新特性，对应 label: feature。
 * 现有功能完善，对应 label: enhancement。
 * 适合新手开发，对应 label: good first issue。
 * Bug，对应 label: bug。
 * 测试框架或测试用例，对应 label: test。
-* [配置样例或K8s部署案例](#config)，对应 label: example config。
+* [配置样例或K8s部署案例](#config)，对应 label: config example。
 * 文档（document），对应 label: documentation。
 * [案例类](#case)，对应 label: awesome ilogtail。
 * 回答、解决问题，对应 label: question。我们建议优先提到 [Discussions](https://github.com/alibaba/loongcollector/discussions) 中讨论。
@@ -87,9 +102,9 @@ LoongCollector 自从开源以来，受到了很多社区同学的关注。社�
 
 除了共享代码，您也可以为我们的配置样板库做出贡献。
 
-`example_config/data_pipelines`目录包含场景化的采集配置模版，重点突出processor / aggregator插件功能。如您对某些常见日志（如Apache、Spring Boot）的处理有一定心得，可以参考已有样例和[README](https://github.com/alibaba/loongcollector/tree/main/example_config#readme)进行提交。
+`example_config/data_pipelines`目录包含场景化的采集配置模板，重点突出processor / aggregator插件功能。如您对某些常见日志（如Apache、Spring Boot）的处理有一定心得，可以参考已有样例和[README](../../../example_config/README.md)进行提交。
 
-`k8s_templates`目录包含完整的K8s部署案例，从源到典型处理到输出，以input / flusher插件进行划分。如您对某些常见的日志处理场景（如将数据采集到Elastic Search、Clickhouse）的部署有一定心得，可以参考已有样例和[README](https://github.com/alibaba/loongcollector/tree/main/k8s_templates#readme)进行提交。
+`k8s_templates`目录包含完整的K8s部署案例，从源到典型处理到输出，以input / flusher插件进行划分。如您对某些常见的日志处理场景（如将数据采集到Elasticsearch、ClickHouse）的部署有一定心得，可以参考已有样例和[README](../../../k8s_templates/README.md)进行提交。部分示例面向历史版本，请注明验证过的镜像和部署环境。当前部署流程见 [Kubernetes 快速入门](../installation/start-with-k8s.md)。
 
 ### 案例分享 <a href="#case" id="case"></a>
 
@@ -97,7 +112,7 @@ LoongCollector 自从开源以来，受到了很多社区同学的关注。社�
 
 1. 在知乎写文章，例如[一文搞懂 SAE 日志采集架构](https://zhuanlan.zhihu.com/p/557591446)。
 2. 推荐自己的文章到“iLogtail社区”专栏。
-3. GitHub上修改[use-cases.md](https://github.com/alibaba/loongcollector/blob/main/docs/cn/awesome-ilogtail/awesome-ilogtail-use-cases.md)并发起PR，Label选awesome ilogtail。
+3. 在 GitHub 上将文章加入[案例分享](../awesome-loongcollector/awesome-loongcollector-getting-started.md#案例分享)并发起 PR，标签选 `awesome ilogtail`。
 
 ### 参与社区讨论
 
@@ -108,8 +123,9 @@ Discussion 分类：
 * Announcements：LoongCollector 官方公告。
 * Help：使用 LoongCollector 中遇到问题，想在社区寻求帮助。
 * Ideas：关于 LoongCollector 的一些想法，欢迎随时交流。
+* Polls：参与社区投票。
 * Show and tell：可以在这里展示任何跟 LoongCollector 相关的工作，例如一些小工具等。
 
 ## 联系我们
 
-<img src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/chatgroup/chatgroup.png" style="width: 60%; height: 60%" />
+<img alt="LoongCollector 社区交流群" src="https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/chatgroup/chatgroup.png" style="width: 60%; height: 60%" />

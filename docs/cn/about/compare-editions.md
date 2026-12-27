@@ -1,9 +1,11 @@
 # 社区版和企业版的对比说明
 
+需要在生产环境中统一管理大规模采集任务、监控机器组心跳或获得专家支持时，推荐使用[阿里云日志服务（SLS）提供的商业版](https://help.aliyun.com/zh/sls/what-is-sls-loongcollector)。
+
 | **分类** | **比较项**              | **社区版**          | **商业版**                                                                   |
 | ------ | -------------------- | ---------------- | ------------------------------------------------------------------------- |
 | 部署方式   | Linux                | 支持               | 支持                                                                        |
-|        | Windows              | 暂不支持             | 支持                                                                        |
+|        | Windows              | 支持（[x86-64](../installation/os.md)） | 支持                                                                        |
 |        | Kubernetes DaemonSet | 支持               | 支持                                                                        |
 |        | Kubernetes Sidecar   | 支持               | 支持                                                                        |
 |        | Kubernetes Operator  | 暂不支持             | 支持                                                                        |
@@ -17,9 +19,9 @@
 |        | 第三方Agent集成           | 仅支持数据对接          | 支持自动安装第三方Agent                                                            |
 | 配置管理   | 配置UI                 | 暂不支持             | 支持                                                                        |
 |        | 本地配置管理               | 支持               | 支持                                                                        |
-|        | 中心化配置管理              | 暂不支持             | 支持                                                                        |
+|        | 中心化配置管理              | 暂不支持托管服务，可自建 [ConfigServer](../config-server/usage-instructions.md) | 支持                                                                        |
 |        | SDK/API管理            | 不支持              | 支持                                                                        |
-| 采集可靠性  | 自监控                  | 支持               | [CloudLens for SLS](https://help.aliyun.com/document\_detail/425764.html) |
+| 采集可靠性  | 自监控                  | 支持               | [CloudLens for SLS](https://help.aliyun.com/zh/sls/cloudlens-for-sls/) |
 |        | CheckPoint           | 支持               | 支持                                                                        |
 |        | 日志上下文                | 不支持              | 支持                                                                        |
 |        | Exactly Once写入       | 不支持              | 支持（需手动打开）                                                                 |
@@ -34,3 +36,5 @@
 |        | 自定义告警                | 不支持              | 支持                                                                        |
 | 服务与支持  | 文档                   | 基本的使用介绍          | SLS官方提供企业应用场景下最全最及时的文档/最佳实践支持                                             |
 |        | 服务                   | 社区推动             | 及时的专家服务（工单、群支持）与需求承接。大规模/复杂场景专业化支持：比如K8s短job，单节点大流量日志、千级别日志目录             |
+
+表中的单核采集性能和配置数量为原测试场景下的参考值，实际容量取决于日志大小、处理规则和运行环境。

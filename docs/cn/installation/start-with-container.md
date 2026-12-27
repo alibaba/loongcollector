@@ -1,128 +1,121 @@
-# Docker使用
+# Docker 使用
 
 ## 使用前提
 
-已安装[docker](https://docs.docker.com/engine/install/)
+在单独的 Linux 测试主机上安装 [Docker Engine](https://docs.docker.com/engine/install/)，确认 `docker version` 能访问本机守护进程。以下示例使用常规 Docker 套接字 `/var/run/docker.sock`，测试容器使用 `json-file` 日志驱动。远程 Docker、Rootless 模式和 Docker Desktop 的宿主机路径可能不同。
 
-## 采集Docker容器日志
+本例需要读取宿主机的 `/proc` 和 Docker 容器日志目录，并访问 Docker 套接字。即使套接字以只读方式挂载，能够访问它的进程仍可以调用 Docker API。只在受信任的主机和镜像中使用，参见 [Docker 安全说明](https://docs.docker.com/engine/security/)。仅采集普通挂载文件时可省略容器发现配置、套接字、`/proc` 和 Docker 日志目录挂载。
 
-1. 准备 LoongCollector 配置目录
+## 采集 Docker 容器日志
 
-    新建配置目录`config`目录，在目录中创建`file_simple.yaml`和`stdout_simple.yaml`。
+本例验证两条独立链路。采集器读取自身容器内的测试文件并打印到标准输出，同时只收集带指定标签的测试容器的标准输出，写入单独的文件。这样可避免采集器反复读取自己的输出。
 
-    在`file_simple.yaml`中配置采集容器中的`simple.log`到标准输出。
+1. 在一个空目录中准备配置。下面的命令在同一 Bash 终端执行。目录路径请避免逗号，先确认没有其他容器使用 `lc.docs.source=demo` 标签。任一步失败时请停止并排查，清理时只使用本次成功创建的容器 ID。镜像固定为 v3.4.4，其他镜像地址见[下载](sources/download.md)。
+
+    ```bash
+    IMAGE=ghcr.io/alibaba/loongcollector:3.4.4
+    docker pull "$IMAGE"
+    mkdir config data
+    ```
+
+    将以下配置保存为 `config/file_simple.yaml`。
 
     ```yaml
     enable: true
     inputs:
-      - Type: input_file          # 文件输入类型
-        FilePaths: 
-          - ./simple.log
+      - Type: input_file
+        FilePaths:
+          - /usr/local/loongcollector/simple.log
+    processors:
+      - Type: processor_parse_regex_native
+        SourceKey: content
+        Regex: '^(.*)$'
+        Keys:
+          - message
     flushers:
-      - Type: flusher_stdout    # 标准输出流输出类型
+      - Type: flusher_stdout
         OnlyStdout: true
     ```
 
-    在`stdout_simple.yaml`中配置采集容器标准输出并输出到`simple.stdout`文件。
+    将以下配置保存为 `config/stdout_simple.yaml`。
 
     ```yaml
     enable: true
     inputs:
-      - Type: service_docker_stdout # 容器标准输出流输入类型
-        Stderr: false               # 不采集标准错误流
-        Stdout: true                # 采集标准输出流
+      - Type: service_docker_stdout
+        Stdout: true
+        Stderr: false
+        IncludeContainerLabel:
+          lc.docs.source: "demo"
+    processors:
+      - Type: processor_regex
+        SourceKey: content
+        Regex: '^(.*)$'
+        Keys:
+          - message
     flushers:
-      - Type: flusher_stdout        # 标准输出流输出类型
-        FileName: simple.stdout     # 重定向文件名
+      - Type: flusher_stdout
+        FileName: /usr/local/loongcollector/simple.stdout
     ```
 
-    您也可以直接从下面的地址下载示例配置。
+2. 启动测试容器，使用同一镜像中的 shell 每两秒写一行测试日志。
 
     ```bash
-    mkdir config && cd config
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_docker/config/file_simple.yaml
-    wget https://raw.githubusercontent.com/alibaba/loongcollector/main/example_config/start_with_docker/config/stdout_simple.yaml
-    cd -
+    source_id=$(docker run -d --log-driver=json-file \
+      --label lc.docs.source=demo --entrypoint /bin/sh "$IMAGE" \
+      -c 'while true; do echo hello-from-container; sleep 2; done') &&
+      docker logs --tail 3 "${source_id:?}"
     ```
 
-2. 启动 LoongCollector 容器，并挂载 LoongCollector 配置目录
-
-    镜像 **tag** 请与 [GitHub Releases — alibaba/loongcollector](https://github.com/alibaba/loongcollector/releases/latest) 当前发布一致。下例使用 **阿里云镜像 + 明确版本号 `3.3.2`**（国内拉取常见写法）。**注意**：阿里云该仓库**不提供**与 GHCR 对等的 **`latest` 浮动 tag**；若希望 `docker pull ...:latest`，请改用 **`ghcr.io/alibaba/loongcollector:latest`**（仍以 Release 正文为准），并接受其滚动更新语义。
+3. 启动采集器。将配置目录只读挂载到 `local/`，将可写的 `data/` 挂载到宿主机以保留检查点，并把容器发现缓存路径配置在这个目录下。将 Docker 的容器目录按原绝对路径映射到 `/logtail_host` 下。挂载宿主机 `/proc` 供采集器检查容器进程状态。请确认 `docker info` 返回的根目录下存在 `containers/`。`--mount` 在源目录缺失时会报错，请核对 Docker 的数据目录和运行模式。
 
     ```bash
-    docker run -d --name docker_loongcollector \
-      -v /:/logtail_host:ro \
-      -v /var/run:/var/run \
-      -v /var/lib/docker_loongcollector/checkpoint:/usr/local/loongcollector/data/checkpoint \
-      -v `pwd`/config:/usr/local/loongcollector/conf/continuous_pipeline_config/local \
-      sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2
+    collector_id=$(
+      set -eu
+      DOCKER_ROOT=$(docker info --format '{{.DockerRootDir}}')
+      [[ "$DOCKER_ROOT" == /* && "$DOCKER_ROOT" != *,* ]] || \
+        { echo 'Expected an absolute Docker root directory without commas' >&2; exit 1; }
+      test -s config/file_simple.yaml
+      test -s config/stdout_simple.yaml
+      docker run -d --log-driver=json-file \
+        -e LOONG_SEND_RUNNING_STATUS=false \
+        -e docker_file_cache_path=/usr/local/loongcollector/data/docker_path_config.json \
+        --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly \
+        --mount type=bind,src=/proc,dst=/logtail_host/proc,readonly \
+        --mount "type=bind,src=$DOCKER_ROOT/containers,dst=/logtail_host$DOCKER_ROOT/containers,readonly" \
+        --mount "type=bind,src=$PWD/config,dst=/usr/local/loongcollector/conf/continuous_pipeline_config/local,readonly" \
+        --mount "type=bind,src=$PWD/data,dst=/usr/local/loongcollector/data" \
+        "$IMAGE"
+    ) && printf 'Collector: %s\n' "${collector_id:?}"
     ```
 
-    第1行`-d`参数表示后台启动 LoongCollector 容器，`--name`指定容器名称以便引用。\
-    第2行将主机`/`目录挂载到 LoongCollector 容器中，LoongCollector 依赖`logtail_host`路径采集容器日志。\
-    第3行将主机`/var/run`目录挂载到 LoongCollector 容器中，LoongCollector 依赖`/var/run`目录与容器引擎通信。\
-    第4行将主机目录挂载到容器中 LoongCollector 的`checkpoint`目录，使采集状态在容器重启时可恢复。\
-    第5行将配置目录挂载到 LoongCollector 容器中。
-
-3. 查看 docker_loongcollector 容器自身标准输出日志
+4. 等待容器发现和批量输出后（通常需要几秒），查看 `service_docker_stdout` 的结果。可在 `simple.stdout` 中找到 `hello-from-container`。
 
     ```bash
-    docker logs docker_loongcollector
+    docker exec "${collector_id:?}" grep -F -m 1 'hello-from-container' /usr/local/loongcollector/simple.stdout
     ```
 
-    结果为
-
-    ```text
-    loongcollector started. pid: 11
-    /usr/local/loongcollector/thirdparty dir is not existing, create done
-    register fun v2 0x7ade80 0x7b4350 0x7b39f0 0x7b04c0
-    load log config /usr/local/loongcollector/conf/plugin_logger.xml 
-    recover stderr
-    recover stdout
-    ```
-
-4. 进入 LoongCollector 容器
+5. 向采集器容器内的测试文件追加一行日志。
 
     ```bash
-    docker exec -it docker_loongcollector bash
+    docker exec "${collector_id:?}" sh -c 'echo hello-from-file >> /usr/local/loongcollector/simple.log'
     ```
 
-5. 查看采集到的标准输出
+6. 等待采集后，检查文件采集链路。预期输出中包含 `"message":"hello-from-file"`。
 
     ```bash
-    cat /usr/local/loongcollector/simple.stdout
+    docker logs "${collector_id:?}" 2>&1 | grep -F '"message":"hello-from-file"'
     ```
 
-    结果为
+    如果没有输出，运行 `docker inspect -f '{{.LogPath}}' "${source_id:?}"` 核对实际路径，再检查标签、驱动、挂载和采集器的 `log/loongcollector.LOG`、`log/go_plugin.LOG`。
 
-    ```text
-    2024-12-05 08:26:39 {"content":"loongcollector started. pid: 11","_time_":"2024-12-05T08:26:30.642276065Z","_source_":"stdout","_image_name_":"sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2","_container_name_":"docker_loongcollector","_container_ip_":"172.17.0.7","__time__":"1733387196"}
-    2024-12-05 08:26:39 {"content":"/usr/local/loongcollector/thirdparty dir is not existing, create done","_time_":"2024-12-05T08:26:30.666735624Z","_source_":"stdout","_image_name_":"sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2","_container_name_":"docker_loongcollector","_container_ip_":"172.17.0.7","__time__":"1733387196"}
-    2024-12-05 08:26:39 {"content":"recover stdout","_time_":"2024-12-05T08:26:33.775046868Z","_source_":"stdout","_image_name_":"sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.3.2","_container_name_":"docker_loongcollector","_container_ip_":"172.17.0.7","__time__":"1733387196"}
-    ```
-
-6. 构造示例日志
+7. 验证后删除本例创建的两个容器。配置和检查点保留在当前目录，再次测试时使用新的空目录。
 
     ```bash
-    echo 'Hello, LoongCollector!' >> ./simple.log
+    docker stop "${source_id:?}" "${collector_id:?}" &&
+      docker rm "${source_id:?}" "${collector_id:?}"
     ```
 
-7. 查看采集到的容器文件日志
+## 采集模板
 
-    跳出容器，在宿主机上执行
-
-    ```bash
-    docker logs docker_loongcollector
-    ```
-
-    结果相比第3步的结果，多了
-
-    ```text
-    2024-12-05 08:28:12 {"content":"Hello, LoongCollector!","__time__":"1733387291"}
-    ```
-
-## 采集模版
-
-了解采集配置结构：[采集配置](../configuration/collection-config.md)
-
-参考更多可组合的日志采集和处理配置样例：<https://github.com/alibaba/loongcollector/blob/main/example_config>
+参见[采集配置](../configuration/collection-config.md)、[容器标准输出插件](../plugins/input/extended/service-docker-stdout.md)和[示例配置](../../../example_config/README.md)。

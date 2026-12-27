@@ -2,27 +2,29 @@
 
 ## 稳定版本
 
-生产环境推荐直接使用 **[GitHub Releases](https://github.com/alibaba/loongcollector/releases)** 上当前最新 **stable** 发行版附带的预编译包（tag、`loongcollector-<version>.<os>-<arch>.tar.gz` 及 `.sha256` 均以发布页为准）。
+在 [GitHub Releases](https://github.com/alibaba/loongcollector/releases/latest) 选择版本和[目标平台](../os.md)。Linux 包名为 `loongcollector-<版本号>.linux-<架构>.tar.gz`，Windows 包名为 `loongcollector-<版本号>.windows-amd64.zip`。发布标签带 `v`，文件名中的版本号不带 `v`。
 
-国内用户也可以从阿里云 OSS 下载，满足如下模式（具体是否沿用、路径是否与 Release 正文一致，**以每条 Release 的说明为准**）：
+同时下载同名的 `.sha256` 文件。Linux 下在两个文件所在目录运行 `sha256sum -c <校验文件>`，Windows 下用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 比对摘要。校验失败请重新下载。使用 OSS 镜像时请从同一版本的发布说明取得地址，校验步骤相同。
 
-`https://loongcollector-community-edition.oss-cn-shanghai.aliyuncs.com/<release_version>/loongcollector-<release_version>.<os>-<arch>.tar.gz`
-
-**不要依赖本文档中写死的旧版本号**；更新文档或脚本前请打开 [latest release](https://github.com/alibaba/loongcollector/releases/latest) 核对文件名与校验和。
+[快速开始](../quick-start.md)给出了完整的 Linux 下载、校验和启动命令。升级时请按[升级建议](../loongcollector-dir.md#升级建议)先停旧实例，备份配置、数据和检查点。在新目录中部署同一发行包的主程序和全部配套库，包括适配库、Go 插件库以及对应的 eBPF 组件，避免加载旧目录残留的动态库。
 
 ## 容器镜像与 `latest`
 
-- **GHCR**：[`ghcr.io/alibaba/loongcollector`](https://github.com/alibaba/loongcollector/pkgs/container/loongcollector) 在每条 Release 中通常提供 **`<版本号>`** 与 **`latest`**（`latest` 对应该发布渠道的当前最新镜像，以 Release 正文为准）。
-- **阿里云镜像**（`sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector`）：与 Release 正文同步的是 **带版本号的 tag**；**不要假设存在可用的 `:latest`**——编排与 `docker pull` 请写 **明确版本号**，或改用 **GHCR 的 `:latest` / 具体 tag**。
+* [GHCR](https://github.com/alibaba/loongcollector/pkgs/container/loongcollector) 提供版本标签，例如 `ghcr.io/alibaba/loongcollector:3.4.4`。`latest` 是浮动标签。
+* 阿里云镜像示例为 `sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector:3.4.4`。请显式填写版本号，不要依赖 `latest`。
+
+生产部署建议固定版本或镜像摘要。拉取前请确认该版本提供目标平台的镜像。
 
 ## 开发版本
 
-对于有兴趣测试最新版本或者乐于贡献代码到开发者，获取最新开发代码GIT仓库的命令为：
+从公开仓库克隆开发分支，初始化构建需要的子模块。
 
 ```bash
-git clone https://github.com/alibaba/loongcollector
+git clone https://github.com/alibaba/loongcollector.git
+cd loongcollector
+git submodule update --init --recursive
 ```
 
-注意，main分支是 LoongCollector 的开发分支。因此，存在无法编译或者运行时出错的可能。
+`main` 包含尚未发布的变更。复现某个版本时先执行 `git checkout v3.4.4` 等命令切换到目标标签，再更新子模块。接下来参见[编译](build.md)。
 
 我们欢迎更多开发者参与测试或者开发，您的贡献将使 LoongCollector 更加出色。

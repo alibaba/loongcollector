@@ -2,17 +2,17 @@
 
 ## 简介
 
-`processor_packjson`插件可添加指定的字段（支持多个）以 JSON 格式打包成单个字段。
+`processor_packjson` 将一个或多个指定字段打包为一个 JSON 字符串字段。
 
 ## 事件能力
 
 列含义见 [概览 · 事件能力列说明](../../overview.md#事件能力列说明)。
 
-| v1 接口 | v2 接口 | Log | Metric | Span |
-| --- | --- | --- | --- | --- |
-| ✓ | ✓ | v1&v2 | 透传 | 透传 |
+| Log | Metric | Span |
+| --- | --- | --- |
+| ✓ | 透传 | 透传 |
 
-> v2 场景下对每条 Log 事件打包字段（输入 Log 输出 Log），Metric/Span 事件显式透传（不处理但不丢弃）。
+> 对每条 Log 事件打包字段，Metric/Span 事件原样透传。
 
 ## 版本
 
@@ -24,13 +24,13 @@
 
 ## 配置参数
 
-| 参数              | 类型   | 是否必选 | 参数说明                                    |
+| 参数 | 类型 | 是否必选 | 参数说明 |
 | ----------------- | ------ | -------- | ------------------------------------------- |
-| Type              | string | 是       | 插件类型，固定为`processor_packjson`。      |
-| SourceKeys        | array  | 是       | 字符串数组，需要打包的 key。                |
-| DestKey           | string | 是       | 目标 key。                                  |
-| KeepSource        | bool   | 否       | 是否保留源字段，默认为 true。               |
-| AlarmIfIncomplete | bool   | 否       | 是否在不存在任何源字段时告警，默认为 true。 |
+| Type | string | 是 | 插件类型，固定为 `processor_packjson`。 |
+| SourceKeys | array | 是 | 字符串数组，需要打包的 key。 |
+| DestKey | string | 是 | 目标 key。 |
+| KeepSource | bool | 否 | 是否保留源字段，默认为 true。 |
+| AlarmIfIncomplete | bool | 否 | 是否在缺少一个或多个源字段时告警，默认为 true。 |
 
 ## 样例
 
@@ -47,12 +47,12 @@
 ```yaml
 processors:
   - Type: processor_packjson
-    SourceKeys: 
+    SourceKeys:
       - "a"
       - "b"
     DestKey: d_key
     KeepSource: true
-    AlarmIfEmpty: true
+    AlarmIfIncomplete: true
 ```
 
 * 配置后结果

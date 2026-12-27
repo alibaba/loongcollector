@@ -2,7 +2,7 @@
 
 ## 简介
 
-`flusher_kafka_v2` `flusher`插件可以实现将采集到的数据，经过处理后，发送到Kafka。
+`flusher_kafka_v2` 使用 Go 客户端将事件写入 Kafka。原生插件的参数和时间单位见 [Kafka（C++）](../native/flusher-kafka.md)。
 
 ## 事件能力
 
@@ -22,472 +22,219 @@
 
 ## 配置参数
 
-| 参数                                    | 类型       | 是否必选 | 说明                                                                                                         |
+| 参数 | 类型 | 是否必选 | 说明 |
 |---------------------------------------|----------|------|------------------------------------------------------------------------------------------------------------|
-| Type                                  | string   | 是    | 插件类型                                                                                                       |
-| Brokers                               | String数组 | 是    | Kafka Brokers                                                                                              |
-| Topic                                 | string   | 是    | Kafka Topic,支持动态topic, 例如: `test_%{content.appname}`                                                       |
-| Version                               | string   | 否    | Kafka协议版本号 ,例如：`2.0.0`，默认值：`1.0.0`                                                                         |
-| Headers                               | header数组 | 否    | kafka消息头 ，配置使用请参考本文中`Headers`配置用例                                                                          |
-| Convert                               | Struct   | 否    | LoongCollector数据转换协议配置                                                                                           |
-| Convert.Protocol                      | string   | 否    | 数据转换协议。支持 `custom_single` 和 `custom_single_flatten`，默认值为 `custom_single`。 |
-| Convert.Encoding                      | string   | 否    | 数据转换编码，使用 `json`。 |
-| Convert.TagFieldsRename               | Map      | 否    | 对日志中tags中的json字段重命名                                                                                        |
-| Convert.ProtocolFieldsRename          | Map      | 否    | LoongCollector日志协议字段重命名，可当前可重命名的字段：`contents`,`tags`和`time`                                                      |
-| Authentication                        | Struct   | 否    | Kafka连接访问认证配置，支持`SASL/PLAIN`，根据kafka服务端认证方式选择配置                                                            |
-| Authentication.PlainText.Username     | string   | 否    | PlainText认证用户名                                                                                             |
-| Authentication.PlainText.Password     | string   | 否    | PlainText认证密码                                                                                              |
-| Authentication.SASL.Username          | string   | 否    | SASL认证用户名                                                                                                  |
-| Authentication.SASL.Password          | string   | 否    | SASL认证密码                                                                                                   |
-| Authentication.Sasl.SaslMechanism     | string   | 否    | SASL认证，配置可选项：`PLAIN`、`SCRAM-SHA-256`、`SCRAM-SHA-512`                                                       |
-| Authentication.TLS.Enabled            | bool  | 否    | 是否启用TLS安全连接,                                                                                               |
-| Authentication.TLS.CAFile             | string   | 否    | TLS CA根证书文件路径                                                                                              |
-| Authentication.TLS.CertFile           | string   | 否    | TLS连接`kafka`证书文件路径                                                                                         |
-| Authentication.TLS.KeyFile            | string   | 否    | TLS连接`kafka`私钥文件路径                                                                                         |
-| Authentication.TLS.MinVersion         | string   | 否    | TLS支持协议最小版本，可选配置：`1.0, 1.1, 1.2, 1.3`,默认：`1.2`                                                             |
-| Authentication.TLS.MaxVersion         | string   | 否    | TLS支持协议最大版本,可选配置：`1.0, 1.1, 1.2, 1.3`,默认采用：`crypto/tls`支持的版本，当前`1.3`                                       |
-| Authentication.TLS.InsecureSkipVerify | bool  | 否    | 是否跳过TLS证书校验                                                                                                |
-| Authentication.Kerberos.ServiceName   | string   | 否    | 服务名称，例如：kafka                                                                                              |
-| Authentication.Kerberos.UseKeyTab     | bool  | 否    | 是否采用keytab，配置此项后需要配置KeyTabPath，默认为：`false`                                                                 |
-| Authentication.Kerberos.Username      | bool  | 否    | UseKeyTab设置为`false`的情况下，需要指定用户名                                                                            |
-| Authentication.Kerberos.Password      | string   | 否    | UseKeyTab设置为`false`的情况下，需要指定密码                                                                             |
-| Authentication.Kerberos.Realm         | string   | 否    | kerberos认证管理域,大小写敏感                                                                                        |
-| Authentication.Kerberos.ConfigPath    | bool  | 否    | Kerberos krb5.conf                                                                                         |
-| Authentication.Kerberos.KeyTabPath    | string   | 否    | keytab的路径                                                                                                  |
-| PartitionerType                       | string   | 否    | Partitioner类型。取值：`roundrobin`、`hash`、`random`。默认为：`random`。                                                |
-| RequiredAcks                          | int      | 否    | ACK的可靠等级.0=无响应,1=等待本地消息,-1=等待所有副本提交.默认1，                                                                   |
-| Compression                           | string   | 否    | 压缩算法，可选值：`none`, `snappy`，`lz4`和`gzip`，默认值`none`                                                           |
-| CompressionLevel                      | int      | 否    | 压缩级别，可选值：`1~9`，默认值：`4`,设置为`0`则禁用`Compression`                                                              |
-| MaxMessageBytes                       | int      | 否    | 一个批次提交的大小限制，配置和`message.max.bytes`对应，默认值：`1000000`                                                         |
-| MaxOpenRequests                       | int      | 否    | 一个连接允许的最大打开的请求数，默认值:`5`                                                                                    |
-| MaxRetries                            | int      | 否    | 提交失败重试次数，最大`3`次，默认值：`3`                                                                                    |
-| BulkMaxSize                           | int      | 否    | 单次请求提交事件数，默认`2048`                                                                                         |
-| BulkFlushFrequency                    | int      | 否    | 发送批量 Kafka 请求之前等待的时间,0标识没有时延，默认值:`0`                                                                       |
-| Timeout                               | int      | 否    | 等待Kafka brokers响应的超时时间，默认`30s`                                                                             |
-| BrokerTimeout                         | int      | 否    | kafka broker等待请求的最大时长，默认`10s`                                                                              |
-| Metadata.Retry.Max                    | int      | 否    | 最大重试次数，默认值：`3`                                                                                             |
-| Metadata.Retry.Backoff                | int      | 否    | 在重试之前等待leader选举发生的时间，默认值：`250ms`                                                                           |
-| Metadata.RefreshFrequency             | int      | 否    | Metadata刷新频率，默认值：`250ms`                                                                                   |
-| Metadata.Full                         | int      | 否    | 获取原数数据的策略，获取元数据时使用的策略，当此选项为`true`时，客户端将为所有可用主题维护一整套元数据，如果此选项设置为`false`，它将仅刷新已配置主题的元数据。默认值:`false`。         |
-| HashKeys                              | String数组 | 否    | PartitionerType为`hash`时，需指定HashKeys。                                                                       |
-| HashOnce                              | bool  | 否    |                                                                                                            |
-| ClientID                              | string   | 否    | 写入 Kafka 的 Client ID，默认取值：`LogtailPlugin`（LoongCollector Go 插件模块历史命名）。                                                                    |
+| Type | string | 是 | 固定为 `flusher_kafka_v2`。 |
+| Brokers | []string | 是 | Broker 地址列表。每项使用 `主机:端口`。 |
+| RequiredACKs | int | 否 | 生产者确认级别。`0` 不等待确认，`1` 等待分区 leader 确认，`-1` 等待同步副本确认。默认值为 `1`。 |
+| KeepAlive | int64 | 否 | TCP 保活间隔，单位为纳秒，默认 0。设置 30 秒时填写 `30000000000`。 |
+| ChanBufferSize | int | 否 | Sarama 内部通道的缓冲容量，默认 256。 |
+| Topic | string | 是 | 目标主题。支持动态名称，如 `docs_%{content.application}`。 |
+| Version | string | 否 | Kafka 协议版本，默认 `"1.0.0"`。请填写客户端支持的版本字符串。 |
+| Headers | []object | 否 | Kafka 消息头，配置方法见下文。 |
+| Convert | object | 否 | 数据转换协议和编码配置。 |
+| Convert.Protocol | string | 否 | 支持 `custom_single`（默认）和 `custom_single_flatten`。 |
+| Convert.Encoding | string | 否 | 数据编码，使用 `json`（默认）。 |
+| Convert.TagFieldsRename | map[string]string | 否 | 映射组标签的输出名称，例如 `__hostname__: hostname`。 |
+| Convert.ProtocolFieldsRename | map[string]string | 否 | 重命名 `custom_single` 的 `contents`、`tags`、`time` 字段，例如 `time: event_time`。 |
+| Authentication | Struct | 否 | Kafka 连接的认证和加密配置，按服务端要求选择 SASL、TLS 或 Kerberos。 |
+| Authentication.PlainText.Username | string | 否 | 使用用户名和密码认证时的用户名。 |
+| Authentication.PlainText.Password | string | 否 | 与用户名对应的密码。请通过运行环境注入。 |
+| Authentication.SASL.Username | string | 否 | SASL 用户名。 |
+| Authentication.SASL.Password | string | 否 | SASL 密码。 |
+| Authentication.SASL.SaslMechanism | string | 否 | SASL 机制，支持 `PLAIN`、`SCRAM-SHA-256` 和 `SCRAM-SHA-512`。 |
+| Authentication.TLS.Enabled | bool | 否 | 是否启用 TLS。启用后请同时验证服务端证书。 |
+| Authentication.TLS.CAFile | string | 否 | 受信任的 CA 证书文件路径。 |
+| Authentication.TLS.CertFile | string | 否 | 双向认证时使用的客户端证书文件路径。 |
+| Authentication.TLS.KeyFile | string | 否 | 双向认证时使用的客户端私钥路径。 |
+| Authentication.TLS.MinVersion | string | 否 | 最低 TLS 版本，默认 `"1.2"`。 |
+| Authentication.TLS.MaxVersion | string | 否 | 最高 TLS 版本，默认使用 Go TLS 库支持的最高版本。 |
+| Authentication.TLS.InsecureSkipVerify | bool | 否 | 是否跳过服务器证书校验。请保留默认值 `false`。 |
+| Authentication.Kerberos.ServiceName | string | 否 | 服务名称，例如 `kafka`。 |
+| Authentication.Kerberos.UseKeyTab | bool | 否 | 是否使用 keytab，默认 `false`。启用时还需设置 `KeyTabPath`。 |
+| Authentication.Kerberos.Username | string | 条件必选 | Kerberos 客户端主体的用户名。 |
+| Authentication.Kerberos.Password | string | 否 | `UseKeyTab` 为 `false` 时使用的密码。 |
+| Authentication.Kerberos.Realm | string | 否 | Kerberos 认证域，区分大小写。 |
+| Authentication.Kerberos.ConfigPath | string | 否 | Kerberos krb5.conf |
+| Authentication.Kerberos.KeyTabPath | string | 否 | keytab 文件路径。 |
+| PartitionerType | string | 否 | Partitioner 类型。取值：`roundrobin`、`hash`、`random`。默认为：`random`。 |
+| Compression | string | 否 | 压缩算法，支持 `none`、`snappy`、`lz4`、`gzip` 和 `zstd`。默认为 `none`。 |
+| CompressionLevel | int | 否 | 压缩级别，默认 4。使用 `gzip` 时可设置 0 至 9，或用 -1 采用库的默认级别。 |
+| MaxMessageBytes | int | 否 | 生产者允许的消息大小上限，单位为字节。未配置时沿用 Sarama 默认值 1048576。需与服务端限制协调。 |
+| MaxOpenRequests | int | 否 | 每个连接允许的最大在途请求数，默认 `5`。 |
+| MaxRetries | int | 否 | 发送失败时的重试次数，默认 3。负数按 1000 次处理。 |
+| Backoff.Init | int64 | 否 | 重试的初始退避时间，默认 1000000000 纳秒（1 秒）。 |
+| Backoff.Max | int64 | 否 | 重试的退避时间上限，默认 60000000000 纳秒（60 秒）。 |
+| BulkMaxSize | int | 否 | 每次请求提交的事件数，默认 `2048`。 |
+| BulkFlushFrequency | int64 | 否 | 批量发送前的等待时间，单位为纳秒。默认 0，不额外等待。 |
+| Timeout | int64 | 否 | 网络连接、读和写的超时时间，默认 30000000000 纳秒（30 秒）。 |
+| BrokerTimeout | int64 | 否 | Broker 等待请求完成的超时时间，默认 10000000000 纳秒（10 秒）。 |
+| Metadata.Retry.Max | int | 否 | 刷新元数据时的最大重试次数，默认 3。 |
+| Metadata.Retry.Backoff | int64 | 否 | 元数据重试间隔，默认 250000000 纳秒（250 毫秒）。 |
+| Metadata.RefreshFrequency | int64 | 否 | 元数据刷新周期，默认 600000000000 纳秒（10 分钟）。 |
+| Metadata.Full | bool | 否 | 默认 `false`，只维护所需主题的元数据。设为 `true` 时维护所有可用主题的元数据。 |
+| HashKeys | []string | 否 | `PartitionerType: hash` 时用于计算消息键的字段。按业务字段分区时请明确指定。若未设置或没有字段匹配，将使用当前上下文的 Logstore 名，可能导致消息集中到同一分区。 |
+| HashOnce | bool | 否 | 仅在 `PartitionerType: hash` 时生效。默认 `false`，逐条计算消息键。设为 `true` 后，插件实例会复用首次得到的非空键，仅适合键恒定的场景。 |
+| ClientID | string | 否 | 写入 Kafka 的 Client ID，默认取值：`LogtailPlugin`（LoongCollector Go 插件模块历史命名）。 |
 
-* `Version`需要填写的是`kafka protocol version`版本号，`flusher_kafka_v2`当前支持的`kafka`版本范围：`0.8.2.x~3.3.1`。
-  请根据自己的`kafka`版本号参照下面的`kafka protocol version`规则进行配置。**建议根据自己的`kafka`
-  版本指定对应`protocol version`**,
-  `kafka protocol version`支持版本号如下：
-
-```plain
-0.8.2.0,0.8.2.1,0.8.2.2
-0.9.0.0,0.9.0.1
-0.10.0.0,0.10.0.1,0.10.1.0,0.10.1.1,0.10.2.0,0.10.2.1,0.10.2.2
-0.11.0.0,0.11.0.1,0.11.0.2
-1.0.0,1.0.1,1.0.2,1.1.0,1.1.1,
-2.0.0,2.0.1,2.1.0,2.1.1,2.2.0,2.2.1,2.2.2,2.3.0,2.3.1,2.4.0,2.4.1,2.5.0,2.5.1,2.6.0,2.6.1,2.6.2,2.7.0,2.7.1,2.8.0,2.8.1,2.8.2
-3.0.0,3.0.1,3.0.2,3.1.0,3.1.1,3.1.2,3.2.0,3.2.1,3.2.2,3.2.3,3.3.0,3.3.1,3.3.2,3.4.0,3.4.1,3.5.0,3.5.1,3.6.0
-```
-
-* `Brokers`是个数组，多个`Broker`地址不能使用`;`或者`,`来隔开放在一行里，`yaml`配置文件中正确的多个`Broker`地址配置参考如下：
-
-```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Topic: KafkaTestTopic
-```
+`Version` 指 Kafka 协议版本。插件按 [Sarama v1.43.3 的 SupportedVersions](https://github.com/IBM/sarama/blob/v1.43.3/utils.go) 校验版本号。请填写列表中的字符串，例如 `"2.1.1"`。时间参数均为整数纳秒。例如 30 秒写成 `30000000000`，使用 `30s` 会导致解码失败。
 
 ## 样例
 
-采集`/home/test-log/`路径下的所有文件名匹配`*.log`规则的文件，并将采集结果发送到Kafka。
+在本机启动测试用 Kafka 服务并创建主题 `docs_events`。确认采集进程有写入权限，再加载以下配置。示例从 `/home/test-log/app.log` 每行读取一个 JSON 对象。
 
 ```yaml
 enable: true
 inputs:
   - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
+    FilePaths:
+      - /home/test-log/app.log
+processors:
+  - Type: processor_parse_json_native
+    SourceKey: content
 flushers:
   - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Topic: KafkaTestTopic
+    Brokers: ["127.0.0.1:9092"]
+    Topic: docs_events
+    Timeout: 30000000000
+```
+
+目录存在后，写入一行日志。
+
+```bash
+printf '%s\n' '{"application":"orders","level":"INFO","message":"accepted"}' >> /home/test-log/app.log
+```
+
+在 `docs_events` 中消费消息，核对 `contents` 字段。输出还包括事件时间和组标签。
+
+```json
+{"contents":{"application":"orders","level":"INFO","message":"accepted"}}
 ```
 
 ## 进阶配置
 
-以下面的一段日志为例，后文将展开介绍 LoongCollector 侧 Kafka Flusher 的一些高阶配置
+下列片段分别替换或补充上例中 `flusher_kafka_v2` 的同名字段。请保留原有的连接配置。
 
-```plain
-2022-07-22 10:19:23.684 ERROR [springboot-docker] [http-nio-8080-exec-10] com.benchmark.springboot.controller.LogController : error log
-```
-
-以上面这行日志为例，通过 LoongCollector 的 `processor_regex` 插件将日志解析为如下关键字段：
-
-* time
-* loglevel
-* appname
-* thread
-* class
-* message
-
-最后推送到`kafka`的数据样例如下：
-
-```json
-{
-  "contents": {
-    "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-    "application": "springboot-docker",
-    "level": "ERROR",
-    "message": "Completed initialization in 9 ms",
-    "thread": "http-nio-8080-exec-10",
-    "time": "2022-07-20 16:55:05.415"
-  },
-  "tags": {
-    "k8s.namespace.name": "java_app",
-    "host.ip": "192.168.6.128",
-    "host.name": "master",
-    "log.file.path": "/data/test.log"
-  },
-  "time": 1664435098
-}
-```
-
-### 动态topic
-
-针对上面写入的这种日志格式，如果想根据`application`名称针对不用的应用推送到不同的`topic`，
-则`topic`可以这样配置。
+### 动态 Topic
 
 ```yaml
-Topic: test_%{content.application}
+Topic: "docs_%{content.application}"
 ```
 
-最后 LoongCollector 会自动将日志推送到 `test_springboot-docker` 这个 `topic` 中。
-`topic`动态表达式规则：
+示例日志的 `application` 值为 `orders`，因此目标主题为 `docs_orders`。使用 `%{content.field}` 引用已解析的日志字段，使用 `%{tag.field}` 引用标签。如果 `application` 字段缺失，格式化器会将占位符替换为字段名本身，目标主题可能变为 `docs_content.application`。发送前请过滤缺失或非法值，并限制可能生成的主题数量。
 
-* `%{content.fieldname}`。`content`代表从`contents`中取指定字段值
-* `%{tag.fieldname}`,`tag`表示从`tags`中取指定字段值，例如：`%{tag.k8s.namespace.name}`
-* `${env_name}`，读取系统变量绑定到动态 `topic` 上，自 **1.5.0** 起支持（同仓历史版本号；旧文档常标为 iLogtail）。
-* 其它方式暂不支持
+#### 动态 Topic 中使用环境变量
 
-#### 动态topic中使用系统变量
-
-动态`topic`绑定系统变量的两种场景：
-
-* 将系统变量采集添加到日志的`tag`中，然后使用`%{tag.fieldname}`规则完成绑定。
-* 对系统变量无采集存储需求，只是想根据设定的系统变量将日志推送到指定的`topic`中，直接采用`${env_name}`
-  规则完成绑定，此方式需要`1.5.0`才支持。
-
-由于上面提到的两种系统变量的采集绑定都需要做一些特殊配置，因此下面将分别介绍下相关的配置操作。
-
-**（1）将系统变量采集到日志中完成动态`topic`绑定**
-
-将系统变量采集添加到日志中有两种方式，一种是在 LoongCollector **容器**的 `env` 中添加，另一种是通过 `processor_add_fields` 插件添加。
-
-两种方式不同的配置参考下面的介绍
-
-* 在 `DaemonSet` 或 `Sidecar` 方式部署的 LoongCollector 容器 `env` 中添加自定义系统变量，例如：
+若同一进程中的所有日志共享环境标识，可使用[采集配置的环境变量替换](../../../configuration/collection-config.md)。在进程启动前设置 `APP_ENV=staging`，以下主题将解析为 `docs_staging`。环境变量在加载配置时展开。
 
 ```yaml
-env:
-  - name: ALIYUN_LOG_ENV_TAGS       # add log tags from env
-    value: _node_name_|_node_ip_|_app_name_
-  - name: _app_name_  # 添加自定义_app_name_变量，
-    value: kafka
+Topic: "docs_${APP_ENV:dev}"
 ```
 
-自定义的变量`_app_name_`被添加到`ALIYUN_LOG_ENV_TAGS`中，日志的`tags`中会看到自定义的变量， 此时动态 `topic`
-采用`%{tag.fieldname}`规则配置即可。
-
-* 使用`processor_add_fields` 插件系统变量添加到日志中，配置参考如下：
-
-```yaml
-processors:
-  - Type: processor_add_fields
-    Fields:
-      service: ${env_name}
-    IgnoreIfExist: false
-```
-
-此处 `${env_name}` 生效依赖 `enable_env_ref_in_config`，自 **1.5.0** 起支持（同仓历史版本号；旧文档常标为 iLogtail）。
-
-**（2）直接采用`$`符将系统变量绑定动态`topic`中**
-
-在 `DaemonSet` 或 `Sidecar` 方式部署的 LoongCollector 容器 `env` 中添加自定义系统变量，例如：
-
-```yaml
-env:
-  - name: ALIYUN_LOG_ENV_TAGS       # add log tags from env
-    value: _node_name_|_node_ip_
-  - name: app_name  # 添加自定义app_name变量，
-    value: kafka
-```
-
-`app_name`添加到系统变量中后，直接采用动态topic的：`${env_name}`规则即可绑定。
-
-```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Topic: logs_${app_name}
-```
-
-* `${app_name}`就是我们上面添加的系统变量。
+若还要将环境标识写入消息，可以设置 `LOONG_ENV_TAGS=APP_ENV`，再用 `%{tag.APP_ENV}` 引用该标签。请检查 `global.AgentEnvMetaTagKey` 是否重命名或过滤了它。
 
 ### TagFieldsRename
 
-例如将`tags`中的`host.name`重命名为`hostname`，配置参考如下：
+将组标签 `__hostname__` 重命名为 `hostname`。此设置作用于输出标签。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Convert:
-      TagFieldsRename:
-        host.name: hostname
-    Topic: KafkaTestTopic
+Convert:
+  TagFieldsRename:
+    __hostname__: hostname
 ```
 
 ### ProtocolFieldsRename
 
-对 **Agent 内置**协议字段重命名；在当前数据转换协议下，
-最外层三个字段`contents`,`tags`和`time`属于协议字段。`ProtocolFieldsRename`只能对
-`contents`,`tags`和`time`这个三个字段进行重命名。
-例如在使用`Elasticsearch`你可能想直接将`time`重命名为`@timestamp`，则配置参考如下：
+在 `custom_single` 协议下，`contents`、`tags` 和 `time` 是最外层的字段。下例将 Unix 时间戳字段名改为 `event_time`，时间单位仍为秒。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Convert:
-      TagFieldsRename:
-        host.name: hostname
-      ProtocolFieldsRename:
-        time: '@timestamp'
-    Topic: KafkaTestTopic
+Convert:
+  ProtocolFieldsRename:
+    time: event_time
 ```
 
 ### 指定分区分发
 
-LoongCollector 一共支持三种分区分发方式：
-
-* `random`随机分发, 默认。
-* `roundrobin`轮询分发。
-* `hash`分发。
-
-`random`和`roundrobin`分发只需要配置`PartitionerType`指定对应的分区分发方式即可。
-`hash`分发相对比较特殊，可以指定`HashKeys`，`HashKeys`的中配置的字段名只能是`contents`中的字段属性。
-
-配置用例：
+默认使用 `random`，也可选择 `roundrobin` 或 `hash`。下面按应用名生成消息键。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    PartitionerType: hash
-    HashKeys:
-      - content.application
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Topic: KafkaTestTopic
+PartitionerType: hash
+HashKeys:
+  - content.application
 ```
 
-* `content.application`中表示从`contents`中取数据`application`字段数据，如果对`contents`协议字段做了重命名，
-  例如重名为`messege`，则应该配置为`messege.application`
+若需要稳定的组合键，建议先将若干字段拼成一个字段，然后仅引用该字段。
 
-### 配置Headers
+### 配置 Headers
 
-`LoongCollector`中`Kafka`的消息头是以键值对数组的形式配置的。`header`中`value`仅支持字符串类型。
+静态消息头使用非空键和字符串值。请使用支持记录头的 Kafka 协议版本。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Topic: KafkaTestTopic
-    Headers:
-      - key: "key1"
-        value: "value1"
-      - key: "key2"
-        value: "value2"
+Version: "2.1.1"
+Headers:
+  - Key: "source"
+    Value: "loongcollector"
 ```
 
 ### 数据平铺
 
-自 **1.8.0** 起（同仓历史版本号；旧文档常标为 iLogtail）新增数据平铺协议 `custom_single_flatten`，对 `contents`、`tags`、`time` 三个 `convert` 层协议字段做一级打平。
-当前`convert`协议在单条数据处理仅支持`json`编码，因此`custom_single_flatten`需要配合`json`编码一起使用。
+默认的 `custom_single` 将日志内容和标签分别保存在 `contents` 和 `tags` 中。以下配置将两者内的字段与 `time` 放到同一层，适合直接按字段检索。请提前避免字段重名。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
-flushers:
-  - Type: flusher_kafka_v2
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
-    Convert:
-      Protocol: custom_single_flatten
-      Encoding: json
-    Topic: KafkaTestTopic
+Convert:
+  Protocol: custom_single_flatten
+  Encoding: json
 ```
 
-非平铺前写入`kafka`的消息格式
+输出节选如下。
 
 ```json
-{
-  "contents": {
-    "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-    "application": "springboot-docker",
-    "level": "ERROR",
-    "message": "Completed initialization in 9 ms",
-    "thread": "http-nio-8080-exec-10",
-    "@time": "2022-07-20 16:55:05.415"
-  },
-  "tags": {
-    "k8s.namespace.name": "java_app",
-    "host.ip": "192.168.6.128",
-    "host.name": "master",
-    "log.file.path": "/data/test.log"
-  },
-  "time": 1664435098
-}
-```
-
-使用平铺协议后`custom_single_flatten`，`json`全部被一级平铺。
-
-```json
-{
-  "class": "org.springframework.web.servlet.DispatcherServlet@initServletBean:547",
-  "application": "springboot-docker",
-  "level": "ERROR",
-  "message": "Completed initialization in 9 ms",
-  "thread": "http-nio-8080-exec-10",
-  "@time": "2022-07-20 16:55:05.415",
-  "k8s.namespace.name": "java_app",
-  "host.ip": "192.168.6.128",
-  "host.name": "master",
-  "log.file.path": "/data/test.log",
-  "time": 1664435098
-}
+{"application":"orders","level":"INFO","message":"accepted"}
 ```
 
 ## 安全连接配置
 
-`flusher_kafka_v2`支持多种安全认证连接`kafka`服务端。
+按服务端要求选择一种认证方式。`PlainText` 和 `SASL` 用于用户名和密码认证，`Kerberos` 使用 GSSAPI。传输加密由 `Authentication.TLS` 独立配置。不要将真实凭证提交到仓库。
 
-* `PlainText` 认证，自 **v1.3.0** 起支持；
-* `SASL` 认证，自 **v1.3.0** 起支持；
-* `TLS` 认证，自 **v1.4.0** 起支持；
-* `Kerberos` 认证（待测试验证），自 **v1.4.0** 起支持；
+## TLS 配置参考
 
-（上述版本号均为同仓历史版本号；旧文档常标为 iLogtail；与 LoongCollector 同仓演进，能力延续。）
-
-前面两种配置比较简单，下面主要介绍下`TLS`和`Kerberos`两种认证的配置。
-
-## TLS配置参考
+将示例主机名和证书路径替换为部署环境的实际值。双向 TLS 需同时提供客户端证书和私钥。仅验证服务端时省略 `CertFile` 和 `KeyFile`。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
 flushers:
   - Type: flusher_kafka_v2
-    PartitionerType: hash
-    HashKeys:
-      - content.application
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
+    Brokers: ["broker.example.com:9093"]
+    Topic: docs_events
     Authentication:
       TLS:
         Enabled: true
-        CAFile: /data/cert/ca.crt
-        CertFile: /data/cert/client.crt
-        KeyFile: /data/cert/client.key
-        MinVersion: "1.1"
-        MaxVersion: "1.2"
-    Topic: KafkaTestTopic
+        CAFile: /etc/loongcollector/certs/ca.pem
+        CertFile: /etc/loongcollector/certs/client.pem
+        KeyFile: /etc/loongcollector/certs/client.key
+        MinVersion: "1.2"
+        InsecureSkipVerify: false
 ```
 
-**注:** 配置仅供参考，证书文件请自行生成后根据事情情况配置。
+## Kerberos 配置参考
 
-## Kerberos配置参考
+下例连接启用 SASL 和 TLS 的监听器。服务名称、域和账号须与 Kerberos 配置及 keytab 对应，采集进程需要能读取这些文件并访问 KDC。
 
 ```yaml
-enable: true
-inputs:
-  - Type: input_file
-    FilePaths: 
-      - /home/test-log/*.log
 flushers:
   - Type: flusher_kafka_v2
-    PartitionerType: hash
-    HashKeys:
-      - content.application
-    Brokers:
-      - 192.XX.XX.1:9092
-      - 192.XX.XX.2:9092
-      - 192.XX.XX.3:9092
+    Brokers: ["broker.example.com:9093"]
+    Topic: docs_events
     Authentication:
+      TLS:
+        Enabled: true
+        CAFile: /etc/loongcollector/certs/ca.pem
       Kerberos:
         ServiceName: kafka
-        Realm: test
+        Realm: EXAMPLE.COM
+        Username: lc_writer
         UseKeyTab: true
-        ConfigPath: "/etc/krb5.conf"
-        KeyTabPath: "/etc/security/kafka.keytab"
-    Topic: KafkaTestTopic
+        ConfigPath: /etc/krb5.conf
+        KeyTabPath: /etc/loongcollector/lc_writer.keytab
 ```
+
+使用测试主题验证认证、授权和消息消费。认证失败时核对域、主体名称、文件权限及系统时钟。
