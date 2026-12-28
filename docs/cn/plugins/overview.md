@@ -190,6 +190,7 @@
 | `flusher_doris`<br>[Apache Doris](flusher/extended/flusher-doris.md) | 社区 | ✓ | 日志记录 | 日志记录 | 通过 Stream Load 将数据写入 Apache Doris。 |
 | `flusher_elasticsearch`<br>[ElasticSearch](flusher/extended/flusher-elasticsearch.md) | 社区<br>[joeCarf](https://github.com/joeCarf) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 ElasticSearch。 |
 | `flusher_http`<br>[HTTP](flusher/extended/flusher-http.md) | 社区<br>[snakorse](https://github.com/snakorse) | 按输出协议 | 按输出协议 | 按输出协议 | 将采集到的数据以 http 方式输出到指定的后端。 |
+| `flusher_iotdb`<br>[IoTDB](flusher/extended/flusher-iotdb.md) | 社区 | — | ✓ | — | 将采集到的 Metric 数据写入 Apache IoTDB。 |
 | `flusher_kafka`<br>[Kafka](flusher/extended/flusher-kafka.md) | 社区 | — | — | — | Deprecated，代码已移除，请使用下面的 flusher_kafka_v2。 |
 | `flusher_kafka_v2`<br>[Kafka V2](flusher/extended/flusher-kafka-v2.md) | 社区<br>[shalousun](https://github.com/shalousun) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 Kafka。 |
 | `flusher_loki`<br>[Loki](flusher/extended/flusher-loki.md) | 社区<br>[abingcbc](https://github.com/abingcbc) | ✓ | 日志记录 | 日志记录 | 将采集到的数据输出到 Loki。 |

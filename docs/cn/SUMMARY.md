@@ -149,6 +149,7 @@
     * [Apache Doris](plugins/flusher/extended/flusher-doris.md)
     * [ElasticSearch](plugins/flusher/extended/flusher-elasticsearch.md)
     * [HTTP](plugins/flusher/extended/flusher-http.md)
+    * [IoTDB](plugins/flusher/extended/flusher-iotdb.md)
     * [Kafka（Deprecated）](plugins/flusher/extended/flusher-kafka.md)
     * [KafkaV2](plugins/flusher/extended/flusher-kafka-v2.md)
     * [Loki](plugins/flusher/extended/flusher-loki.md)

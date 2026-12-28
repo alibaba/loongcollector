@@ -10,6 +10,7 @@ require (
 	github.com/aliyun/aliyun-datahub-sdk-go v0.2.1
 	github.com/aliyun/aliyun-odps-go-sdk v0.4.6
 	github.com/apache/doris/sdk/go-doris-sdk v0.0.0-20251128023530-ff9100777811
+	github.com/apache/iotdb-client-go/v2 v2.0.10
 	github.com/apache/pulsar-client-go v0.12.1
 	github.com/bi-zone/etw v0.0.0-20210519083747-fe9042eb0ea8
 	github.com/buger/jsonparser v1.1.2
@@ -87,6 +88,7 @@ require (
 	github.com/alibabacloud-go/debug v1.0.1 // indirect
 	github.com/alibabacloud-go/tea v1.2.2 // indirect
 	github.com/aliyun/credentials-go v1.3.10 // indirect
+	github.com/apache/thrift v0.24.0 // indirect
 	github.com/containerd/cgroups/v3 v3.1.2 // indirect
 	github.com/containerd/containerd/api v1.10.0 // indirect
 	github.com/containerd/containerd/v2 v2.2.10 // indirect
