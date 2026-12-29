@@ -315,8 +315,8 @@ void InputStaticFileCheckpointManager::ClearUnusedCheckpoints() {
         if (!filesystem::remove(mCheckpointRootPath / GetCheckpointFileName(configName, idx), ec)) {
             if (ec) {
                 LOG_WARNING(sLogger,
-                            ("failed to delete ununsed checkpoint file", "skip")("config", configName)(
-                                "input idx", idx)("error code", ec.value())("error msg", ec.message()));
+                            ("failed to delete unused checkpoint file", "skip")("config", configName)("input idx", idx)(
+                                "error code", ec.value())("error msg", ec.message()));
             } else {
                 LOG_WARNING(sLogger,
                             ("failed to delete unused checkpoint file",

@@ -357,7 +357,7 @@ void HostMonitorInputRunner::PushNextTimerEvent(CollectContextPtr context) {
             nextScheduleTime += (skipCount + 1) * context->mCollectInterval;
             nextMetricTime += (skipCount + 1) * context->mCollectInterval.count();
             LOG_WARNING(sLogger,
-                        ("host monitor skip collect", "may casue data unaccurate")(
+                        ("host monitor skip collect", "may cause inaccurate data")(
                             "collector", context->mCollectorName)("skip count", skipCount + 1));
             if (context->mCollectType == HostMonitorCollectType::kMultiValue) {
                 context->mCount = (context->mCount + skipCount + 1) % context->mCountPerReport;

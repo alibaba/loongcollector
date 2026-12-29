@@ -475,7 +475,7 @@ bool ProcessorParseContainerLogNative::ParseDockerJsonLogLine(LogEvent& sourceEv
         sourceValue = entry.stream;
     } else {
         std::ostringstream errorMsgStream;
-        errorMsgStream << "docker stdout json log line is not a valid json obejct."
+        errorMsgStream << "docker stdout json log line is not a valid json object."
                        << "\tfirst 1KB log:" << buffer.substr(0, 1024);
         errorMsg = errorMsgStream.str();
         return mKeepingSourceWhenParseFail;

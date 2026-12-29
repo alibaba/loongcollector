@@ -523,7 +523,7 @@ int update_plugin(logtail::ebpf::PluginConfig* arg) {
                     ret = logtail::ebpf::CreateNetworkFilterForCallname(gWrapper, cn, opt.mFilter);
                     if (ret) {
                         EBPF_LOG(logtail::ebpf::eBPFLogType::NAMI_LOG_TYPE_WARN,
-                                 "[update plugin] network security: create filter for callname %s falied.\n",
+                                 "[update plugin] network security: create filter for callname %s failed.\n",
                                  cn.c_str());
                     }
                 }
@@ -539,13 +539,13 @@ int update_plugin(logtail::ebpf::PluginConfig* arg) {
                     int ret = logtail::ebpf::DeleteFileFilterForCallname(gWrapper, cn);
                     if (ret) {
                         ebpf_log(logtail::ebpf::eBPFLogType::NAMI_LOG_TYPE_WARN,
-                                 "[update plugin] file security: delete filter for callname %s falied.\n",
+                                 "[update plugin] file security: delete filter for callname %s failed.\n",
                                  cn.c_str());
                     }
                     ret = logtail::ebpf::CreateFileFilterForCallname(gWrapper, cn, opt.mFilter);
                     if (ret) {
                         ebpf_log(logtail::ebpf::eBPFLogType::NAMI_LOG_TYPE_WARN,
-                                 "[update plugin] file security: create filter for callname %s falied\n",
+                                 "[update plugin] file security: create filter for callname %s failed\n",
                                  cn.c_str());
                     }
                 }
@@ -615,7 +615,7 @@ int stop_plugin(logtail::ebpf::PluginType pluginType) {
                 ret = logtail::ebpf::DeleteNetworkFilterForCallname(gWrapper, cn);
                 if (ret) {
                     EBPF_LOG(logtail::ebpf::eBPFLogType::NAMI_LOG_TYPE_WARN,
-                             "[stop plugin] network security: delete filter for callname %s falied\n",
+                             "[stop plugin] network security: delete filter for callname %s failed\n",
                              cn.c_str());
                 }
             }
@@ -643,7 +643,7 @@ int stop_plugin(logtail::ebpf::PluginType pluginType) {
                 ret = logtail::ebpf::DeleteFileFilterForCallname(gWrapper, cn);
                 if (ret) {
                     ebpf_log(logtail::ebpf::eBPFLogType::NAMI_LOG_TYPE_WARN,
-                             "[stop plugin] file security: delete filter for callname %s falied\n",
+                             "[stop plugin] file security: delete filter for callname %s failed\n",
                              cn.c_str());
                 }
             }

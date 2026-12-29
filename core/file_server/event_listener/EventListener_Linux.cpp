@@ -88,7 +88,7 @@ int32_t logtail::EventListener::ReadEvents(std::vector<logtail::Event*>& eventVe
                 || (size_t)tailSize < event->len + sizeof(struct inotify_event)) {
                 s_lastHalfEventSize = tailSize;
                 LOG_WARNING(sLogger,
-                            ("read notify event abnormal, half packet is readed, proccess size", n)("read len", len));
+                            ("read notify event abnormal, half packet is read, process size", n)("read len", len));
                 memcpy(s_lastHalfEventBuf, buffer + n, tailSize);
                 break;
             }

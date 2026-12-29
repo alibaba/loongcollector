@@ -622,7 +622,7 @@ func (sc *ServiceCanal) getGTIDMode() (bool, bool, error) {
 	}
 	gtidModeVal, err := mysqlValueToString(value[0])
 	if err != nil {
-		return false, false, fmt.Errorf("Invaild GTID mode value, error: %v", err)
+		return false, false, fmt.Errorf("Invalid GTID mode value, error: %v", err)
 	}
 	if "on" == strings.ToLower(gtidModeVal) {
 		return true, false, nil
@@ -649,7 +649,7 @@ func (sc *ServiceCanal) getLatestGTID() (mysql.GTIDSet, error) {
 
 	gtidVal, err := mysqlValueToString(value[0])
 	if err != nil {
-		return nil, fmt.Errorf("Invaild GTID value, error: %v", err)
+		return nil, fmt.Errorf("Invalid GTID value, error: %v", err)
 	}
 	gtid, err := mysql.ParseGTIDSet(sc.Flavor, gtidVal)
 	if err != nil {

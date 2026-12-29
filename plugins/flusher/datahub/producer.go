@@ -98,7 +98,7 @@ func (pi *ProducerImpl) freshShardIDs(force bool) error {
 func (pi *ProducerImpl) nextShardID() (string, error) {
 	err := pi.freshShardIDs(false)
 	if err != nil {
-		logger.Warningf(pi.context.GetRuntimeContext(), selfmonitor.FlusherFlushAlarm, "fresh datahub %s/%s shard failed, error:%v, ingnore error", pi.projectName, pi.topicName, err)
+		logger.Warningf(pi.context.GetRuntimeContext(), selfmonitor.FlusherFlushAlarm, "fresh datahub %s/%s shard failed, error:%v, ignore error", pi.projectName, pi.topicName, err)
 	}
 
 	if len(pi.shardInfo.shardIDs) == 0 {

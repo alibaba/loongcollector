@@ -733,11 +733,11 @@ void ModifyHandler::Handle(const Event& event) {
                             ("too many open files", "skip this read operation")("log path", reader->GetHostLogPath()));
                 return;
             }
-            // eg: a.log rotate to a.log1, event sequece : a.log write 2min ago, file ptr closed -> a.log rotate a.log1
+            // eg: a.log rotate to a.log1, event sequence : a.log write 2min ago, file ptr closed -> a.log rotate a.log1
             // -> logtail process new a.log modify -> open file fail -> [old] delete reader -> logtail process a.log1
             // modify
             //     -> cannot find reader, treat as new file -> read log tail(1MB)
-            // so when open file ptr faild, put this reader into rotator map, when process a.log1 modify event, we can
+            // so when open file ptr failed, put this reader into rotator map, when process a.log1 modify event, we can
             // find it in rotator map
             LOG_INFO(sLogger,
                      ("open the file failed", "move the corresponding reader to the rotator reader pool")(
@@ -887,7 +887,7 @@ void ModifyHandler::Handle(const Event& event) {
                         RemoveReaderFromArrayAndMap(reader, readerArrayPtr, &mDevInodeReaderMap);
                     }
                 } else if (reader->IsContainerStopped()) {
-                    // update container info one more time, ensure file is hold by same cotnainer
+                    // update container info one more time, ensure file is hold by same container
                     if (reader->UpdateContainerInfo() && !reader->IsContainerStopped()) {
                         LOG_INFO(sLogger,
                                  ("file is reused by a new container", reader->GetContainerID())(
@@ -931,7 +931,7 @@ void ModifyHandler::Handle(const Event& event) {
             if (LogInput::GetInstance()->IsInterupt()) {
                 if (hasMoreData) {
                     LOG_INFO(sLogger,
-                             ("read log interupt but has more data, reason",
+                             ("read log interrupt but has more data, reason",
                               "log input thread hold on")("action", "repush modify event to event queue")(
                                  "begin time", beginTime)("path", event.GetSource())("file", event.GetEventObject())(
                                  "inode", reader->GetDevInode().inode)("offset", reader->GetLastFilePos())(

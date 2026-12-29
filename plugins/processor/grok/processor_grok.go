@@ -96,7 +96,7 @@ func (p *ProcessorGrok) Init(context pipeline.Context) error {
 
 	err = p.compileMatchs()
 	if err != nil {
-		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.ProcessorInitAlarm, "compile grok's matchs error", err)
+		logger.Warning(p.context.GetRuntimeContext(), selfmonitor.ProcessorInitAlarm, "compile grok's matches error", err)
 		return err
 	}
 
