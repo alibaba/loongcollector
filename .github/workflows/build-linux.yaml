@@ -93,6 +93,9 @@ jobs:
       - name: Build Coverage Image
         run: docker build -t unittest_coverage -f ./docker/Dockerfile_coverage .
 
+      - name: Verify incremental protobuf generation
+        run: docker run --rm --network none -v "$(pwd):/src:ro" unittest_coverage bash scripts/test_proto_generation.sh
+
       - name: Unit Test
         run: docker run --privileged -v /sys:/sys -v /:/logtail_host -v $(pwd):$(pwd) unittest_coverage bash -c "cd $(pwd) && MAX_JOBS=16 ./scripts/run_core_ut.sh"
 

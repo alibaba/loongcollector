@@ -1,0 +1,53 @@
+# Windows x64 开发镜像
+
+在仓库根目录打开 PowerShell。日常构建用 `scripts/windows/run.ps1`，GitHub 的 `Build Windows` 也走这个入口。
+
+```powershell
+# 第一次拉取并执行完整检查
+.\scripts\windows\run.ps1 -Pull -WithTests -Version 3.4.0
+# 修改源文件后复用本地镜像和构建目录
+.\scripts\windows\run.ps1 -WithTests -Version 3.4.0 -Jobs 4
+```
+
+## 准备宿主机
+
+- 使用 x64 Windows 容器引擎。运行 `docker info --format '{{.OSType}}'` 应显示 `windows`。Linux Docker 主机无法直接运行此容器。GitHub Actions 使用托管的 `windows-2025` 虚拟机，在 PowerShell 步骤中调用 Docker。仅在专用 CI 虚拟机上传 `-StartDocker`，它会按需把禁用的 Docker 服务改为手动启动并启动服务。
+- 安装 Visual Studio Build Tools 的 MSVC x64 工具、C++ CMake 工具、Windows SDK、VC 运行库、Git for Windows 和 x64 MinGW-w64。无需启动 Visual Studio IDE。用 `vswhere` 选择安装有 C++ 的最新工具集，选择具备 rc.exe、UCRT 和 x64 导入库的 Windows SDK。Git 和 gcc 需要在 PATH 中，也可以用 `-MinGW C:\local\mingw64` 指定工具目录。
+- 镜像提供 Server Core、Go 1.26.12、protoc、头文件及静态库。上面的宿主机工具仅只读挂载，MSVC 编译核心与 Adapter，MinGW 仅用于 CGO。每次运行打印实际工具版本，升级宿主机工具后请用新的构建目录验证。源码目录可写，请在独立工作副本中运行受信任代码。
+- 默认使用 LTSC 2022 镜像 `sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows:2.1.21` 对应的固定摘要。进程隔离要求宿主机兼容该容器。Server 2019 的进程隔离模式选择本机的 `lc-win:2.1.21-ltsc2019`，先按下文构建，不传 `-Pull`。也可用 `-Image` 显式选择镜像。
+
+## 构建产物与复验
+
+MSVC 使用 C++17、Release、静态 CRT 和 Ninja。Windows 关闭 SPL。容器执行项目的插件生成器并构建 Go 共享库，使用包内 Adapter 加载 DLL，检查四个导出符号。Go 固定 `GOTOOLCHAIN=local`。默认通过 Go 公共代理获取开源依赖。可用 `-GoProxy` 指定可信代理，或提供完整的模块下载缓存，例如 `-ModuleProxy "$HOME\go\pkg\mod\cache\download"`。后者以只读方式挂载并关闭容器网络，需包括生成器、tidy、测试依赖和历史模块元数据。
+
+- 构建目录为 `core/build/community`。Go 缓存位于 `core/build/_go-mod` 与 `core/build/_go-build`。尽量保持 `-WithTests` 设置一致，复用对象文件。切换 SDK 或工具集时使用干净工作副本。
+- `-WithTests` 校验重复配置时 Protobuf 文件时间戳不变，运行生成的全部 `*_unittest.exe`，并用原生文件输入和 Go 处理器验证 1,000 条有序记录。
+- 生成 `dist/loongcollector-<版本>.windows-amd64.zip`，内含程序、两个 DLL、默认配置及 CGO 生成的头文件。PR 仅上传测试产物，手动运行 Build Windows 也可以只验证、不发布。正式发布使用同一构建入口。仅 auto-release 显式选择测试模式时保留原有模拟包。
+- 旧版 SDK 的本地构建仍可使用原有批处理脚本。切换前请隔离构建目录，避免混用不同版本的 Protobuf 生成代码、头文件和静态库。
+
+## 重新构建镜像
+
+```powershell
+# 下载并校验预编译 SDK 和 Go 压缩包。只把这些文件与 Dockerfile 放进临时上下文
+.\docker\windows\build-image.ps1 -Image lc-win:2.1.21
+.\docker\windows\build-image.ps1 -Image lc-win:2.1.21-ltsc2019 -ServerCore ltsc2019
+# 在已初始化 x64 MSVC 环境的开发者 PowerShell 中重建 SDK
+.\docker\windows\build-sdk.ps1 -Output C:\lc-sdk
+.\docker\windows\build-image.ps1 -Sdk C:\lc-sdk -Image lc-win:local
+.\scripts\windows\run.ps1 -Image lc-win:local -WithTests
+```
+
+使用新的空输出目录。也可以直接传 `-FromSource`。SDK 可用 `-Part protobuf|boost|common|transport` 分组构建到不同目录，合并各目录内的 `deps` 后传入 `-Sdk`。下载来源及 SHA-256 见 [sources.json](sources.json)。更新时先核对 Linux 的头文件、补丁和链接方式，在托管 runner 和目标宿主机上验证，再更新预编译包地址、哈希和镜像摘要。镜像中不保存源码工作区、签名密钥或宿主机 VS 安装。
+
+| 依赖 | 原 Windows SDK | 2.1.21 | 兼容性检查 |
+| --- | --- | --- | --- |
+| Protobuf / protoc | 3.6.1 | 30.0 | 生成器与库成套更新。使用导入目标传递 Abseil 20240722.0 与 utf8_range |
+| Boost | 1.68.0 | 1.87.0 | 关闭自动链接，显式链接静态库，保留 regex 缓存设置 |
+| curl | 7.61.1 | 8.5.0 | HTTP(S) 使用 OpenSSL，链接 Crypt32 |
+| gperftools | 2.7 | 2.9.1 | 关闭跨工具集不兼容的 /GL。补齐 UCRT 入口并测试分配与释放 |
+| JsonCpp | 1.8.4 | 1.9.3 | 静态运行库，覆盖 JSON 解析与序列化 |
+| LZ4、zlib、Zstd | 1.8.3、1.2.11、1.5.2 | 保持版本 | 复用已对齐的 Windows 静态库 |
+| OpenSSL、spdlog | 1.0.2p、1.12.0 | 保持版本 | SDK 仅提取所需头文件与库 |
+| 其余公共依赖 | 旧 SDK | RE2 2023-03-01、LevelDB 1.22、gflags 2.2.1、yaml-cpp 0.7.0、GoogleTest 1.8.1 | 按锁定源码重建，RapidJSON 固定提交 |
+
+Breakpad、win_uuid 等平台适配文件和已有 CityHash 继续取自校验过的旧 SDK。Windows 静态库使用 MSVC，Linux 的编译参数不直接套用。

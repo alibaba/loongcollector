@@ -131,6 +131,7 @@ endif ()
 # Dependencies.
 include(${CMAKE_CURRENT_SOURCE_DIR}/utils.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies.cmake)
+finish_proto_generation()
 include(${CMAKE_CURRENT_SOURCE_DIR}/links.cmake)
 set(PLUGIN_SOURCE_FILES_CORE "")
 set(PLUGIN_SOURCE_FILES_SPL "")
@@ -176,9 +177,11 @@ endif()
 
 # Module includes & set files.
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-include_directories("${DEPS_INCLUDE_ROOT}/coolbpf")
-# cbindgen output: core/_thirdparty/coolbpf/src/agentsight/include/agentsight.h
 if (LINUX)
+    # Headers installed only in the container disappear on the next docker run.
+    # Keep the compiler's dependencies alongside the objects in the build tree.
+    set(COOLBPF_BUILD_INCLUDE "${CMAKE_BINARY_DIR}/_thirdparty/coolbpf/installed/include")
+    include_directories(BEFORE "${COOLBPF_BUILD_INCLUDE}" "${COOLBPF_BUILD_INCLUDE}/coolbpf")
     include_directories(${CMAKE_CURRENT_SOURCE_DIR}/_thirdparty/coolbpf/src/agentsight/include)
 endif ()
 

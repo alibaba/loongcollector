@@ -15,6 +15,7 @@
 name: Build Windows
 
 on:
+  workflow_dispatch:
   pull_request:
     paths-ignore:
       - "changes/**"
@@ -37,23 +38,30 @@ concurrency:
 
 jobs:
   BuildCoreWindows:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      matrix:
-        runner: [Windows]
-      fail-fast: true
+    runs-on: windows-2025
+    timeout-minutes: 150
+    permissions:
+      contents: read
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Build
-        env:
-          BUILD_LOGTAIL_UT: ON
-        run: scripts/windows64_build.bat
+      - name: Pull the Windows image and build, test and package x64
+        shell: pwsh
+        run: |
+          .\scripts\windows\run.ps1 -WithTests -Pull -StartDocker
+          git diff --exit-code -- go.mod go.sum
 
-      - name: Run Core UT
-        run: scripts/windows64_run_core_ut.bat
+      - name: Upload the tested Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongcollector-windows-amd64
+          path: dist/*.windows-amd64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   actions-timeline:
     needs: [BuildCoreWindows]

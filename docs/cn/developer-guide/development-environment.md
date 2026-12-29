@@ -84,7 +84,7 @@ go install ...
 
 ```json
 {
-  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.20",
+  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.21",
   "customizations": {
     "vscode": {
       "extensions": [
@@ -130,13 +130,18 @@ make plugin_local # 每次更新插件代码后从这里开始
 git submodule update --init # 初始化并更新所有子模块
 mkdir -p core/build # 若之前没有建过
 cd core/build
-cmake ..            # 若增删文件，修改CMakeLists.txt后需要重新执行
-make -sj$(nproc)    # 每次更新core代码后从这里开始
+# 新目录使用 Ninja，并保留本机编译缓存
+cmake -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+cmake --build . --parallel "$(nproc)"
 ```
 
 ![image.png](https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/developer-guide/development-environment/c%2B%2B-compiling.png)<br />![image.png](https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/developer-guide/development-environment/c%2B%2B-compile-result.png)
 
-如果只是对core代码进行了修改，则只需要执行最后一行命令即可增量编译。
+修改 C++ 代码或已有的 .proto 文件后，执行最后一行即可。CMake 重新配置时只写回内容改变的 Protobuf 和 gRPC 文件。增加或删除 C++ 文件后，先重新执行 `cmake ..`。
+
+已有 Makefiles 构建目录可以直接用 `cmake --build .`。切换生成器时另建构建目录，避免混用缓存。用 `ccache -s` 查看命中率。跨容器复用时保留工作目录和 ccache 目录，按架构和代码信任范围隔离缓存。
+
+Windows x64 的镜像、编译和单测步骤见 [Windows 开发镜像](../../../docker/windows/README.md)。
 
 默认的编译选项代码可能被优化，若需要Debug建议修改CMAKE_BUILD_TYPE开关。替换上述第2行为
 
@@ -233,7 +238,7 @@ cp -a ./core/build/_thirdparty/coolbpf/src/agentsight/release/libagentsight.so .
 ```bash
 docker run --name loongcollector-build -d \
   -v `pwd`:/src -w /src \
-  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.20 \
+  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.21 \
   bash -c "sleep infinity"
 ```
 

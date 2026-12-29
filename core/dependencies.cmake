@@ -74,6 +74,22 @@ if (NOT NO_TCMALLOC)
 endif()
 
 if (MSVC)
+    # The image SDK uses the CMake import targets to link Abseil and utf8_range.
+    # Local builds with the older monolithic protobuf keep their library search.
+    if (EXISTS "${DEPS_LIBRARY_ROOT}/cmake/protobuf/protobuf-config.cmake")
+        list(PREPEND CMAKE_PREFIX_PATH "${DEPS_ROOT}")
+        find_package(Protobuf CONFIG REQUIRED PATHS "${DEPS_LIBRARY_ROOT}/cmake/protobuf" NO_DEFAULT_PATH)
+    endif ()
+    if (EXISTS "${DEPS_LIBRARY_ROOT}/libboost_regex.lib")
+        # Boost built with --layout=system does not encode the MSVC version.
+        add_compile_definitions(BOOST_ALL_NO_LIB)
+        set(LC_BOOST_LIBS "")
+        foreach (component regex thread system filesystem chrono date_time atomic)
+            find_library(LC_BOOST_${component} "libboost_${component}.lib"
+                         PATHS "${DEPS_LIBRARY_ROOT}" NO_DEFAULT_PATH REQUIRED)
+            list(APPEND LC_BOOST_LIBS "${LC_BOOST_${component}}")
+        endforeach ()
+    endif ()
     if (NOT DEFINED unwind_${INCLUDE_DIR_SUFFIX})
         set(unwind_${INCLUDE_DIR_SUFFIX} ${DEPS_INCLUDE_ROOT}/breakpad)
     endif ()
@@ -133,23 +149,7 @@ endmacro()
 
 logtail_define(protobuf_BIN "Absolute path to protoc" "${DEPS_BINARY_ROOT}/protoc")
 
-function(compile_proto PROTO_PATH OUTPUT_PATH PROTO_FILES)
-    file(MAKE_DIRECTORY ${OUTPUT_PATH})
-    execute_process(COMMAND ${protobuf_BIN} 
-        --proto_path=${PROTO_PATH}
-        --cpp_out=${OUTPUT_PATH}
-        ${PROTO_FILES})
-endfunction()
-
-function(compile_proto_grpc PROTO_PATH OUTPUT_PATH PROTO_FILES)
-    file(MAKE_DIRECTORY ${OUTPUT_PATH})
-    execute_process(COMMAND ${protobuf_BIN}  
-        --plugin=protoc-gen-grpc=${DEPS_BINARY_ROOT}/grpc_cpp_plugin
-        -I=${PROTO_PATH}
-        --cpp_out=${OUTPUT_PATH}
-        --grpc_out=${OUTPUT_PATH}
-        ${PROTO_FILES})
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/compile_proto.cmake")
 
 compile_proto(
     "${CMAKE_CURRENT_SOURCE_DIR}/protobuf/sls"
@@ -164,10 +164,10 @@ compile_proto(
 )
 
 if (UNIX)
-compile_proto_grpc(
+compile_proto(
     "${CMAKE_CURRENT_SOURCE_DIR}/protobuf/forward"
     "${CMAKE_CURRENT_SOURCE_DIR}/protobuf/forward"
-    "loongsuite.proto"
+    "loongsuite.proto" GRPC
 )
 endif()
 
@@ -381,6 +381,8 @@ macro(link_boost target_name)
         else()
             message(FATAL_ERROR "Could not find one or more boost libraries")
         endif()
+    elseif (MSVC AND LC_BOOST_LIBS)
+        target_link_libraries(${target_name} ${LC_BOOST_LIBS})
     elseif (MSVC)
         if (NOT DEFINED Boost_FOUND)
             set(Boost_USE_STATIC_LIBS ON)
@@ -529,6 +531,8 @@ macro(link_curl target_name)
             
             target_link_libraries(${target_name} "Ws2_32.lib")
             target_link_libraries(${target_name} "Wldap32.lib")
+            # Static curl and OpenSSL use the Windows certificate store.
+            target_link_libraries(${target_name} "Crypt32.lib")
         else()
             message(FATAL_ERROR "Could not find curl library (Debug: ${CURL_DEBUG_LIB}, Release: ${CURL_RELEASE_LIB})")
         endif()
@@ -615,6 +619,17 @@ macro(link_crypto target_name)
         find_library(CRYPTO_LIB libcrypto.a PATHS "${crypto_${LIBRARY_DIR_SUFFIX}}" NO_DEFAULT_PATH)
         if(CRYPTO_LIB)
             target_link_libraries(${target_name} "${CRYPTO_LIB}")
+            # OpenSSL 1.0.2p's AArch64 assembly uses PC-relative references to
+            # this internal CPU flag. Keep it local in shared libraries while
+            # leaving the OpenSSL API visible to the test executables.
+            if (LINUX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+                get_target_property(crypto_consumer_type ${target_name} TYPE)
+                if (crypto_consumer_type STREQUAL "SHARED_LIBRARY")
+                    set(armcap_map "${CMAKE_CURRENT_BINARY_DIR}/openssl-armcap.map")
+                    file(CONFIGURE OUTPUT "${armcap_map}" CONTENT "{ local: OPENSSL_armcap_P; };\n")
+                    target_link_options(${target_name} PRIVATE "LINKER:--version-script,${armcap_map}")
+                endif ()
+            endif ()
         else()
             message(FATAL_ERROR "Could not find crypto library")
         endif()
@@ -705,6 +720,8 @@ macro(link_grpc target_name)
             message(FATAL_ERROR "gRPC not found, please upgrade your development image to compile!")
         endif()
         target_link_libraries(${target_name} gRPC::grpc++ protobuf::libprotobuf utf8_range::utf8_range)
+    elseif (MSVC AND TARGET protobuf::libprotobuf)
+        target_link_libraries(${target_name} protobuf::libprotobuf)
     elseif (MSVC)
         find_library(PROTOBUF_DEBUG_LIB libprotobufd.lib PATHS "${protobuf_${LIBRARY_DIR_SUFFIX}}" NO_DEFAULT_PATH)
         find_library(PROTOBUF_RELEASE_LIB libprotobuf.lib PATHS "${protobuf_${LIBRARY_DIR_SUFFIX}}" NO_DEFAULT_PATH)
