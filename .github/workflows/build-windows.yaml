@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   BuildCoreWindows:
-    runs-on: windows-2025
+    runs-on: loongcollector-windows-x64
     timeout-minutes: 150
     permissions:
       contents: read
@@ -48,10 +48,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Pull the Windows image and build, test and package x64
-        shell: pwsh
+      # ARC starts a fresh Windows development container for each job.
+      - name: Build, test and package Windows x64
+        shell: powershell
         run: |
-          .\scripts\windows\run.ps1 -WithTests -Pull -StartDocker
+          if ($env:LC_WINDOWS_IMAGE_VERSION -ne '3.0.0') { throw 'Expected Windows development image 3.0.0' }
+          .\scripts\windows\build.ps1 -WithTests -Version 3.4.0 -Jobs 24
           git diff --exit-code -- go.mod go.sum
 
       - name: Upload the tested Windows package

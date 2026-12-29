@@ -26,7 +26,10 @@ function Invoke-Checked {
     & $Exe @args
     if ($LASTEXITCODE) { throw "$Exe failed ($LASTEXITCODE)" }
 }
-Set-Location C:\work
+# Docker mounts the repository at C:\work. A Windows runner checks it out under _work.
+$root = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..").Path
+Set-Location -LiteralPath $root
+$gitRoot = $root.Replace('\', '/')
 $sdk = $env:WINDOWS_SDK
 $env:PATH = "C:\vc\bin\Hostx64\x64;C:\kits\bin\$sdk\x64;C:\crt;C:\cm\CMake\bin;C:\cm\Ninja;C:\go\bin;C:\git\cmd;C:\mingw64\bin;$env:PATH"
 $env:INCLUDE = "C:\vc\include;C:\kits\Include\$sdk\ucrt;C:\kits\Include\$sdk\shared;C:\kits\Include\$sdk\um;C:\kits\Include\$sdk\winrt"
@@ -37,9 +40,9 @@ $env:GOTOOLCHAIN = 'local'
 $env:CGO_ENABLED = '1'
 $env:GOARCH = 'amd64'
 $env:GOWORK = 'off'
-$env:GOMODCACHE = 'C:\work\core\build\_go-mod'
-$env:GOCACHE = 'C:\work\core\build\_go-build'
-Invoke-Checked git config --global --add safe.directory C:/work
+$env:GOMODCACHE = "$root\core\build\_go-mod"
+$env:GOCACHE = "$root\core\build\_go-build"
+Invoke-Checked git config --global --add safe.directory "$gitRoot"
 Invoke-Checked cl.exe
 Invoke-Checked cmake --version
 Invoke-Checked ninja --version
@@ -65,7 +68,7 @@ Copy-Item $adapter pkg/logtail/ -Force
 foreach ($src in 'all.go','all_debug.go','all_windows.go','all_linux.go') {
     if (Test-Path "plugins/all/$src") { Remove-Item "plugins/all/$src" }
 }
-Invoke-Checked go run -mod=mod ./tools/builder -root-dir=C:/work -modfile=go.mod
+Invoke-Checked go run -mod=mod ./tools/builder "-root-dir=$gitRoot" -modfile=go.mod
 $flags = @('-mod=mod','-buildmode=c-shared',"-ldflags=-w -X github.com/alibaba/ilogtail/pkg/config.BaseVersion=$Version")
 if ($Enterprise) {
     Invoke-Checked go run -mod=mod ./tools/enterprise_plugin_overlay "$build/overlay"

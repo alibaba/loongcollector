@@ -1,6 +1,6 @@
 # Windows x64 3.0.0 开发镜像
 
-在仓库根目录打开 PowerShell。日常构建用 `scripts/windows/run.ps1`，GitHub 的 `Build Windows` 也走这个入口。
+在仓库根目录打开 PowerShell。日常在宿主机执行 `scripts/windows/run.ps1` 启动容器。GitHub 的 `Build Windows` 和发布工作流在自托管的 Windows 容器内直接执行 `scripts/windows/build.ps1`。两种入口使用同一套编译和打包脚本。
 
 ```powershell
 # 第一次拉取并执行完整检查
@@ -19,7 +19,7 @@
 
 英文 Windows 的默认 ANSI 代码页可能是 1252。读取 GBK 样例的测试程序通过 `core/unittest/gbk.manifest` 请求中文代码页。此设置只影响这些测试进程，采集器仍使用目标主机的系统代码页。时间戳样例以 UTC 为基准。CI 会报告每个测试程序的结果，任一失败都会阻止上传 ZIP。
 
-在 Windows Server 2022 Core 上，实测部分环境会忽略清单中的语言设置。自托管的 Windows Pod 可在一次性容器内、启动构建子进程之前执行以下步骤。只在容器内执行，避免改变开发机的时区和区域设置。GitHub 托管的 `windows-2025` 使用默认的工作流入口。
+在 Windows Server 2022 Core 上，实测部分环境会忽略清单中的语言设置。自托管的 Windows Pod 可在一次性容器内、启动构建子进程之前执行以下步骤。只在容器内执行，避免改变开发机的时区和区域设置。自托管 runner 在接收任务之前检查新进程是否已使用代码页 936。
 
 ```powershell
 tzutil.exe /s UTC
@@ -31,7 +31,7 @@ if ($cp -ne '936') { throw "Unexpected child code page $cp" }
 
 ## 准备宿主机
 
-- 使用 x64 Windows 容器引擎。运行 `docker info --format '{{.OSType}}'` 应显示 `windows`。Linux Docker 主机无法直接运行此容器。GitHub Actions 使用托管的 `windows-2025` 虚拟机，在 PowerShell 步骤中调用 Docker。仅在专用 CI 虚拟机上传 `-StartDocker`，它会按需把禁用的 Docker 服务改为手动启动并启动服务。
+- 使用 x64 Windows 容器引擎。运行 `docker info --format '{{.OSType}}'` 应显示 `windows`。Linux Docker 主机无法直接运行此容器。在自托管池 `loongcollector-windows-x64` 中，每个任务使用独立的 Windows Server Core 2022 容器。工作流不需要 Docker 套接字，也不改宿主机服务。仅在专用开发虚拟机上传 `-StartDocker`，它会按需把禁用的 Docker 服务改为手动启动并启动服务。
 - 安装 Visual Studio Build Tools 的 MSVC x64 工具、C++ CMake 工具、Windows SDK、VC 运行库、Git for Windows 和 x64 MinGW-w64。无需启动 Visual Studio IDE。用 `vswhere` 选择安装有 C++ 的最新工具集，选择具备 rc.exe、UCRT 和 x64 导入库的 Windows SDK。Git 和 gcc 需要在 PATH 中，也可以用 `-MinGW C:\local\mingw64` 指定工具目录。
 - 配套预编译 SDK 建议用 MSVC 14.52 或更新的兼容工具集和 x64 CMake、Ninja。实测 14.44 链接时缺少部分 STL 符号。必须继续用旧工具集时，请用该工具集按下文从源码重建整套 SDK，并重新验证。更换工具集后不要复用旧的构建目录。
 - 镜像提供 Server Core、Go 1.26.12、protoc、头文件及静态库。上面的宿主机工具仅只读挂载，MSVC 编译核心与 Adapter，MinGW 仅用于 CGO。每次运行打印实际工具版本，升级宿主机工具后请用新的构建目录验证。源码目录可写，请在独立工作副本中运行受信任代码。
@@ -46,6 +46,12 @@ MSVC 使用 C++17、Release、静态 CRT 和 Ninja。Windows 关闭 SPL。容器
 - 生成 `dist/loongcollector-<版本>.windows-amd64.zip`，内含程序、两个 DLL、默认配置及 CGO 生成的头文件。PR 仅上传测试产物，手动运行 Build Windows 也可以只验证、不发布。正式发布使用同一构建入口。仅 auto-release 显式选择测试模式时保留原有模拟包。
 - 旧版 SDK 的本地构建仍可使用原有批处理脚本。切换前请隔离构建目录，避免混用不同版本的 Protobuf 生成代码、头文件和静态库。
 
+## GitHub 自托管 runner
+
+- 池使用原生 Windows x64。将 `loongcollector-build-windows:3.0.0` 解析到与 `scripts/windows/run.ps1` 相同的镜像摘要，设置 `LC_WINDOWS_IMAGE_VERSION=3.0.0` 和 `WINDOWS_SDK`，并在容器启动时准备 Git 和一次性 runner。任务在自己的检出目录执行，工作区随 Pod 一起回收。
+- 参考 `scripts/windows/run.ps1` 的挂载清单，只读提供工具链。验证 `C:\vc`、`C:\kits`、`C:\crt`、`C:\cm`、`C:\git`、`C:\mingw64` 均存在，确保检出代码前可运行 `git.exe`。不要将集群凭据、宿主工作区或签名密钥挂入任务。
+- 进入同等环境的 PowerShell，在检出目录执行 `.\scripts\windows\build.ps1 -WithTests -Version 3.4.0 -Jobs 24` 可复现 PR 构建。调小并行度可用于较小的开发机。只有在测试全部通过之后才上传 ZIP。
+
 ## 重新构建镜像
 
 ```powershell
@@ -58,7 +64,7 @@ MSVC 使用 C++17、Release、静态 CRT 和 Ninja。Windows 关闭 SPL。容器
 .\scripts\windows\run.ps1 -Image lc-win:local -WithTests
 ```
 
-使用新的空输出目录。也可以直接传 `-FromSource`。SDK 可用 `-Part protobuf|boost|common|transport` 分组构建到不同目录，合并各目录内的 `deps` 后传入 `-Sdk`。下载来源及 SHA-256 见 [sources.json](sources.json)。更新时先核对 Linux 的头文件、补丁和链接方式，在托管 runner 和目标宿主机上验证，再更新预编译包地址、哈希和镜像摘要。镜像中不保存源码工作区、签名密钥或宿主机 VS 安装。
+使用新的空输出目录。也可以直接传 `-FromSource`。SDK 可用 `-Part protobuf|boost|common|transport` 分组构建到不同目录，合并各目录内的 `deps` 后传入 `-Sdk`。下载来源及 SHA-256 见 [sources.json](sources.json)。更新时先核对 Linux 的头文件、补丁和链接方式，在自托管 runner 和目标宿主机上验证，再更新预编译包地址、哈希和镜像摘要。镜像中不保存源码工作区、签名密钥或宿主机 VS 安装。
 
 | 依赖 | 原 Windows SDK | 3.0.0 | 兼容性检查 |
 | --- | --- | --- | --- |

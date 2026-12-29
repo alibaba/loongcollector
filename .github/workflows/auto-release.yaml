@@ -231,7 +231,7 @@ jobs:
 
   build-windows:
     needs: create-release-branch
-    runs-on: windows-2025
+    runs-on: loongcollector-windows-x64
     timeout-minutes: 120
     if: github.event.inputs.build_windows == 'true'
     permissions:
@@ -244,7 +244,7 @@ jobs:
           persist-credentials: false
 
       - name: Build Windows package
-        shell: pwsh
+        shell: powershell
         env:
           VERSION: ${{ github.event.inputs.version }}
           TEST_MODE: ${{ github.event.inputs.test_mode }}
@@ -260,7 +260,8 @@ jobs:
             '{}' | Set-Content output\ilogtail_config.json -Encoding utf8
             Compress-Archive -Path 'output\*' -DestinationPath $zip -Force
           } else {
-            .\scripts\windows\run.ps1 -Version $env:VERSION -Pull -StartDocker
+            if ($env:LC_WINDOWS_IMAGE_VERSION -ne '3.0.0') { throw 'Expected Windows development image 3.0.0' }
+            .\scripts\windows\build.ps1 -Version $env:VERSION -Jobs 24
           }
           Get-FileHash -LiteralPath $zip -Algorithm SHA256
 

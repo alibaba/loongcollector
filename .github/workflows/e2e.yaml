@@ -52,7 +52,7 @@ jobs:
       - name: Discover Test Cases
         id: discover
         run: |
-          matrix=$(python3 scripts/ci/e2e_shards.py)
+          matrix=$(python3 scripts/ci/list_e2e.py)
           echo "$matrix"
           echo "cases=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -128,8 +128,8 @@ jobs:
           retention-days: 3
 
   E2E:
-    name: E2E (shard ${{ matrix.shard }})
-    runs-on: arc-runner-set-ilogtail
+    name: E2E (${{ matrix.suite }})
+    runs-on: loongcollector-e2e-small
     permissions:
       contents: read
     needs:
@@ -137,9 +137,9 @@ jobs:
       - GenerateE2ETestImage
     strategy:
       matrix:
-        include: ${{ fromJSON(needs.GenerateE2ETestCasesList.outputs.cases) }}
+        suite: ${{ fromJSON(needs.GenerateE2ETestCasesList.outputs.cases) }}
       fail-fast: false
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -183,13 +183,13 @@ jobs:
           test -S "$socket"
           echo "LOONGCOLLECTOR_DOCKER_SOCKET=$socket" >> "$GITHUB_ENV"
 
-      - name: E2E Behavior Test Cases
+      - name: E2E Behavior Test Case ${{ matrix.suite }}
         env:
-          E2E_CASES: ${{ matrix.cases }}
+          TEST_CASE: ${{ matrix.suite }}
           E2E_TEST_BINARY: ${{ runner.temp }}/e2e-tools/e2e.test
           DOCKER_BUILDKIT: "0"
           COMPOSE_DOCKER_CLI_BUILD: "0"
-        run: bash scripts/ci/run-e2e.sh
+        run: ./scripts/e2e.sh e2e
 
   actions-timeline:
     needs: [E2E]

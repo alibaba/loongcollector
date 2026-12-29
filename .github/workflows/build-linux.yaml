@@ -107,18 +107,17 @@ jobs:
         run: python3 tools/coverage-diff/main.py --path core/coverage.json --summary core/summary.json
 
   BuildCoreArm64:
-    runs-on: ubuntu-24.04-arm
+    runs-on: loongcollector-linux-arm64
     timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
-      - name: Free disk space
+      - name: Verify native ARM64 runner
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf "/usr/local/share/boost"
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
-          sudo -E apt-get -qq autoremove --purge
-          sudo -E apt-get -qq clean
-          df -hT $PWD
+          test "$(uname -m)" = aarch64
+          test "$(go env GOVERSION)" = go1.26.12
+          test "$(go env GOHOSTARCH)" = arm64
+          docker version
 
       - name: Check out code
         uses: actions/checkout@v4
@@ -126,11 +125,6 @@ jobs:
           submodules: false
           persist-credentials: false
           fetch-depth: 2
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.26.12
 
       - name: Fetch the pinned coolbpf and DCGM commits
         run: bash scripts/ci/fetch-submodules.sh
@@ -143,7 +137,7 @@ jobs:
           ENABLE_COMPATIBLE_MODE: OFF
           ENABLE_STATIC_LINK_CRT: ON
           WITHOUTGDB: ON
-          MAKE_JOBS: 16
+          MAKE_JOBS: 22
           WITHSPL: ON
           BUILD_TYPE: Release
         run: CURRENT_DIR=$(pwd) && sed -i "s|/src|$CURRENT_DIR|g" docker/Dockerfile_build && make core PATH_IN_DOCKER=$(pwd)
