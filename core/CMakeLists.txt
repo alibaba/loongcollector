@@ -32,6 +32,7 @@ cmake_dependent_option(ENABLE_COMPATIBLE_MODE "Build Logtail in compatible mode 
 cmake_dependent_option(ENABLE_STATIC_LINK_CRT "Build Logtail by linking CRT statically" OFF "LINUX" OFF)
 cmake_dependent_option(ENABLE_CORP_FEATURE "Enable corp feature" OFF "ENABLE_ENTERPRISE" OFF)
 option(WITHOUTGDB "Build Logtail without gdb")
+cmake_dependent_option(ENABLE_MSVC_PCH "Precompile common C++ headers in Windows builds" OFF "MSVC" OFF)
 option(WITHSPL "Build Logtail and UT with SPL" ON)
 option(BUILD_LOGTAIL_UT "Build unit test for Logtail")
 option(BUILD_LOGTAIL_UT_WITH_BENCHMARK "Build unit test for benchmark" OFF)
@@ -269,6 +270,16 @@ if(MSVC)
     if (ENABLE_ENTERPRISE)
         add_subdirectory(windows/daemon)
         add_subdirectory(windows/installer)
+    endif()
+endif()
+
+# Production and unit-test objects have different definitions. Keep a PCH per target.
+if (ENABLE_MSVC_PCH)
+    set(MSVC_PCH_HEADERS <algorithm> <atomic> <chrono> <filesystem> <fstream> <functional>
+        <map> <memory> <mutex> <regex> <set> <sstream> <string> <thread> <unordered_map>
+        <unordered_set> <vector> <boost/regex.hpp> <spdlog/spdlog.h> <google/protobuf/message.h>)
+    if (TARGET ${LOGTAIL_TARGET})
+        target_precompile_headers(${LOGTAIL_TARGET} PRIVATE ${MSVC_PCH_HEADERS})
     endif()
 endif()
 

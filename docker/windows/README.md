@@ -9,6 +9,12 @@
 .\scripts\windows\run.ps1 -WithTests -Version 3.4.0 -Jobs 4
 ```
 
+## 编译并行度与测试环境
+
+默认使用最多 24 个逻辑处理器。内存较少时用 `-Jobs` 限制并行度。每次构建会输出并行度、MSVC 和 SDK 版本。核心与测试库分别生成预编译头，避免跨编译宏复用。切换编译器或 SDK 后使用全新的构建目录。
+
+英文 Windows 的默认 ANSI 代码页可能是 1252。读取 GBK 样例的测试程序通过 `core/unittest/gbk.manifest` 请求中文代码页，不修改 Windows 系统区域设置。此设置只影响这些测试进程，采集器仍使用目标主机的系统代码页。CI 会报告每个测试程序的结果，任一失败都会阻止上传 ZIP。
+
 ## 准备宿主机
 
 - 使用 x64 Windows 容器引擎。运行 `docker info --format '{{.OSType}}'` 应显示 `windows`。Linux Docker 主机无法直接运行此容器。GitHub Actions 使用托管的 `windows-2025` 虚拟机，在 PowerShell 步骤中调用 Docker。仅在专用 CI 虚拟机上传 `-StartDocker`，它会按需把禁用的 Docker 服务改为手动启动并启动服务。

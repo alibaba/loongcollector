@@ -37,7 +37,8 @@ void EncodingConverterUnittest::ConvertGbk2Utf8() {
     size_t actualSize
         = EncodingConverter::GetInstance()->ConvertGbk2Utf8(gbkStr, &srcLen, destChar.get(), requireSize, linePosVec);
     APSARA_TEST_GT(actualSize, 0UL);
-    destChar[actualSize + 1] = '\0';
+    ASSERT_LT(actualSize, requireSize);
+    destChar[actualSize] = '\0';
     APSARA_TEST_STREQ("ilogtail可观测性采集器", destChar.get());
 }
 

@@ -37,24 +37,24 @@ concurrency:
 
 jobs:
   LicensesCheck:
+    name: LicensesCheck (ubuntu)
     env:
       RUNNER_ALLOW_RUNASROOT: 1
-    runs-on: ${{ matrix.runner }}-latest
+    runs-on: arc-runner-set-ilogtail
+    permissions:
+      contents: read
     timeout-minutes: 60
-    strategy:
-      matrix:
-        runner: [ubuntu]
-      fail-fast: true
     steps:
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.26.12
+      - name: Verify preinstalled Go
+        run: |
+          test "$(/usr/local/go/bin/go env GOVERSION)" = go1.26.12
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
 
       - name: Check out code
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
 
       - name: Check License Header
         run: make check-license
@@ -63,29 +63,24 @@ jobs:
         run: make check-dependency-licenses
 
   StaticCheck:
+    name: StaticCheck (ubuntu)
     env:
       RUNNER_ALLOW_RUNASROOT: 1
-    runs-on: ${{ matrix.runner }}-latest
+    runs-on: arc-runner-set-ilogtail
+    permissions:
+      contents: read
     timeout-minutes: 60
-    strategy:
-      matrix:
-        runner: [ubuntu]
-      fail-fast: true
     steps:
-      - name: prepare ubuntu environment
+      - name: Verify preinstalled Go
         run: |
-          sudo apt update
-          sudo apt-get clean && sudo apt-get update && sudo apt-get install -y libsystemd-dev
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.26.12
+          test "$(/usr/local/go/bin/go env GOVERSION)" = go1.26.12
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
 
       - name: Check out code
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
 
       - name: C++ Core Lint
         uses: jidicula/clang-format-action@v4.14.0
@@ -102,31 +97,26 @@ jobs:
 
       - name: Go Plugin Lint
         run: make lint
-  
+
   UnitTestGo:
+    name: UnitTestGo (ubuntu)
     env:
       RUNNER_ALLOW_RUNASROOT: 1
-    runs-on: ${{ matrix.runner }}-latest
+    runs-on: arc-runner-set-ilogtail
+    permissions:
+      contents: read
     timeout-minutes: 60
-    strategy:
-      matrix:
-        runner: [ubuntu]
-      fail-fast: true
     steps:
-      - name: prepare ubuntu environment
+      - name: Verify preinstalled Go
         run: |
-          sudo apt update
-          sudo apt-get clean && sudo apt-get update && sudo apt-get install -y libsystemd-dev
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.26.12
+          test "$(/usr/local/go/bin/go env GOVERSION)" = go1.26.12
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
 
       - name: Check out code
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
 
       - name: UnitTest
         run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.26.12 make unittest_plugin
@@ -135,7 +125,7 @@ jobs:
         run: sudo env "PATH=$PATH" GOTOOLCHAIN=go1.26.12 make unittest_pluginmanager
 
   actions-timeline:
-    needs: 
+    needs:
       - LicensesCheck
       - StaticCheck
       - UnitTestGo

@@ -38,6 +38,10 @@ if [ "$TEST_SCOPE" = "performance" ]; then
       go test -v -timeout 30m -run ^TestE2EOnDockerComposePerformance$ github.com/alibaba/ilogtail/test/$TYPE
     fi
   fi
+elif [[ "$TYPE" == e2e && -n "${E2E_TEST_BINARY:-}" ]]; then
+  # Match the working directory, test selector and per-process timeout used by go test.
+  cd "$TESTDIR/e2e" || exit 1
+  "$E2E_TEST_BINARY" -test.v -test.timeout=30m -test.run '^TestE2EOnDockerCompose$'
 else
   go test -v -timeout 30m -run ^TestE2EOnDockerCompose$ github.com/alibaba/ilogtail/test/$TYPE
 fi

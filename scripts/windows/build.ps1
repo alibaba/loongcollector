@@ -54,7 +54,7 @@ $ut = if ($WithTests) { 'ON' } else { 'OFF' }
 $business = if ($Enterprise) { 'ON' } else { 'OFF' }
 $options = @('-S','core','-B',$build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release',
              '-DCMAKE_CXX_COMPILER=cl','-DCMAKE_C_COMPILER=cl','-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
-             '-DWITHSPL=OFF','-DDEPS_ROOT=C:/deps','-Dprotobuf_BIN=C:/deps/bin/protoc.exe',
+             '-DWITHSPL=OFF','-DENABLE_MSVC_PCH=ON','-DDEPS_ROOT=C:/deps','-Dprotobuf_BIN=C:/deps/bin/protoc.exe',
              "-DLOGTAIL_VERSION=$Version","-DENABLE_ENTERPRISE=$business","-DBUILD_LOGTAIL_UT=$ut")
 Invoke-Checked cmake @options
 Invoke-Checked cmake --build $build --target GoPluginAdapter --parallel $Jobs
@@ -95,10 +95,13 @@ if ($WithTests) {
     try {
         $tests = @(Get-ChildItem -Recurse -File -Filter '*_unittest.exe')
         if (!$tests.Count) { throw 'No core tests found' }
+        $failed = @()
         foreach ($test in $tests) {
             Write-Host "Running $($test.Name)"
-            Invoke-Checked $test.FullName
+            & $test.FullName
+            if ($LASTEXITCODE) { $failed += "$($test.Name) ($LASTEXITCODE)" }
         }
+        if ($failed.Count) { throw "Failed tests: $($failed -join ', ')" }
         Write-Host "Passed $($tests.Count) Windows test executables"
     } finally { Pop-Location }
 }

@@ -66,6 +66,9 @@ function ramAvail () {
   local ramavail=\$(cat /proc/meminfo | grep -i 'MemAvailable' | grep -o '[[:digit:]]*')
   echo \$ramavail
 }
+if [[ ! -e core/build/CMakeCache.txt ]] && command -v ninja >/dev/null; then
+  export CMAKE_GENERATOR=\${CMAKE_GENERATOR:-Ninja}
+fi
 nproc=\$(nproc)
 ram_size=\$(ramAvail)
 ram_limit_nproc=\$((ram_size / 1024 / 768))
@@ -102,6 +105,6 @@ fi
 AGENTSIGHT_PREGEN
 fi
 
-echo "mkdir -p core/build && cd core/build && cmake -DCMAKE_BUILD_TYPE=Release -DLOGTAIL_VERSION=${VERSION} -DBUILD_LOGTAIL_UT=OFF -DENABLE_AGENTSIGHT=${ENABLE_AGENTSIGHT} -DENABLE_COMPATIBLE_MODE=${ENABLE_COMPATIBLE_MODE} -DENABLE_STATIC_LINK_CRT=${ENABLE_STATIC_LINK_CRT} -DWITHOUTGDB=${WITHOUTGDB} -DWITHSPL=${WITHSPL} .. && make -sj${MAKE_JOBS} && cd - && ./scripts/upgrade_adapter_lib.sh && ./scripts/plugin_build.sh mod c-shared output ${VERSION} plugins.yml,external_plugins.yml go.mod" >> generated_files/gen_build.sh
+echo "mkdir -p core/build && cd core/build && cmake -DCMAKE_BUILD_TYPE=Release -DLOGTAIL_VERSION=${VERSION} -DBUILD_LOGTAIL_UT=OFF -DENABLE_AGENTSIGHT=${ENABLE_AGENTSIGHT} -DENABLE_COMPATIBLE_MODE=${ENABLE_COMPATIBLE_MODE} -DENABLE_STATIC_LINK_CRT=${ENABLE_STATIC_LINK_CRT} -DWITHOUTGDB=${WITHOUTGDB} -DWITHSPL=${WITHSPL} .. && cmake --build . --parallel ${MAKE_JOBS} && cd - && ./scripts/upgrade_adapter_lib.sh && ./scripts/plugin_build.sh mod c-shared output ${VERSION} plugins.yml,external_plugins.yml go.mod" >> generated_files/gen_build.sh
 
 ./generated_files/gen_build.sh

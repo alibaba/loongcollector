@@ -68,14 +68,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
       
-      - name: Set custom submodule URL and fetch
-        run: |
-          SUBMODULE_PATH="core/_thirdparty/coolbpf"
-          git config submodule.$SUBMODULE_PATH.url "https://github.com/aliyun/coolbpf.git"
-          git submodule update --init
-          cd $SUBMODULE_PATH
-          echo "Current commit: $(git rev-parse HEAD)"
+      - name: Fetch the pinned coolbpf and DCGM commits
+        run: bash scripts/ci/fetch-submodules.sh
 
       - name: Check compatibility
         env:
@@ -83,7 +79,7 @@ jobs:
           ENABLE_AGENTSIGHT: ON
           ENABLE_COMPATIBLE_MODE: ON
           ENABLE_STATIC_LINK_CRT: ON
-          MAKE_JOBS: 16
+          MAKE_JOBS: 22
           WITHOUTGDB: ON
         run: make dist && scripts/check_glibc.sh && scripts/check_cpu_instruction.sh && scripts/check_dependencies.sh
 

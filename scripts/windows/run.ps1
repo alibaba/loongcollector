@@ -25,7 +25,7 @@ param(
     [string]$MinGW,
     [string]$GoProxy = 'https://proxy.golang.org,direct',
     [string]$ModuleProxy,
-    [ValidateRange(1,128)][int]$Jobs = [Math]::Min(8,[Environment]::ProcessorCount)
+    [ValidateRange(1,128)][int]$Jobs = [Math]::Min(24,[Environment]::ProcessorCount)
 )
 $ErrorActionPreference = 'Stop'
 # Server Core LTSC 2022, loongcollector-build-windows:2.1.21.
@@ -33,7 +33,8 @@ if (!$Image) {
     $Image = if ([Environment]::OSVersion.Version.Build -eq 17763 -and $Isolation -eq 'process') {
         'lc-win:2.1.21-ltsc2019'
     } else {
-        'sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows@sha256:fd3d7987b566a3032a54f58b6013df269ad3a7609f015bfcd8827b76432e1941'
+        $region = if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { 'us-east-1' } else { 'cn-shanghai' }
+        "sls-opensource-registry.$region.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows@sha256:fd3d7987b566a3032a54f58b6013df269ad3a7609f015bfcd8827b76432e1941"
     }
 }
 if ($StartDocker) {
@@ -94,6 +95,6 @@ $run += @('-e',"GOPROXY=$GoProxy",$Image,'powershell.exe','-NoProfile','-File',
           'scripts\windows\build.ps1','-Version',$Version,'-Jobs',$Jobs)
 if ($WithTests) { $run += '-WithTests' }
 if ($Enterprise) { $run += '-Enterprise' }
-Write-Host "Building $Version with $Image, MSVC $vcVersion and Windows SDK $sdk"
+Write-Host "Building $Version with $Image, MSVC $vcVersion, Windows SDK $sdk and $Jobs jobs"
 docker @run
 if ($LASTEXITCODE) { throw "Windows container build failed ($LASTEXITCODE)" }

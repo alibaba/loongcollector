@@ -43,7 +43,7 @@ services:
       - %s:/usr/local/loongcollector/conf/onetime_pipeline_config/local
       - %s:/usr/local/loongcollector/self_monitor
       - /:/logtail_host
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${LOONGCOLLECTOR_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - /sys/:/sys/
     ports:
       - 18689:18689
