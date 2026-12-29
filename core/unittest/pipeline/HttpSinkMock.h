@@ -80,7 +80,7 @@ public:
         }
     }
 
-    std::vector<SenderQueueItem>& GetRequests() {
+    std::vector<SenderQueueItem> GetRequests() {
         std::lock_guard<std::mutex> lock(mMutex);
         return mRequests;
     }

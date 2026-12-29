@@ -17,12 +17,23 @@
 
 默认使用最多 24 个逻辑处理器。内存较少时用 `-Jobs` 限制并行度。每次构建会输出并行度、MSVC 和 SDK 版本。核心与测试库分别生成预编译头，避免跨编译宏复用。切换编译器或 SDK 后使用全新的构建目录。
 
-英文 Windows 的默认 ANSI 代码页可能是 1252。读取 GBK 样例的测试程序通过 `core/unittest/gbk.manifest` 请求中文代码页，不修改 Windows 系统区域设置。此设置只影响这些测试进程，采集器仍使用目标主机的系统代码页。CI 会报告每个测试程序的结果，任一失败都会阻止上传 ZIP。
+英文 Windows 的默认 ANSI 代码页可能是 1252。读取 GBK 样例的测试程序通过 `core/unittest/gbk.manifest` 请求中文代码页。此设置只影响这些测试进程，采集器仍使用目标主机的系统代码页。时间戳样例以 UTC 为基准。CI 会报告每个测试程序的结果，任一失败都会阻止上传 ZIP。
+
+在 Windows Server 2022 Core 上，实测部分环境会忽略清单中的语言设置。自托管的 Windows Pod 可在一次性容器内、启动构建子进程之前执行以下步骤。只在容器内执行，避免改变开发机的时区和区域设置。GitHub 托管的 `windows-2025` 使用默认的工作流入口。
+
+```powershell
+tzutil.exe /s UTC
+if ($LASTEXITCODE -ne 0 -or (tzutil.exe /g) -ne 'UTC') { throw 'Expected UTC in container' }
+Set-WinSystemLocale -SystemLocale zh-CN
+$cp = powershell.exe -NoProfile -NonInteractive -Command '[Text.Encoding]::Default.CodePage'
+if ($cp -ne '936') { throw "Unexpected child code page $cp" }
+```
 
 ## 准备宿主机
 
 - 使用 x64 Windows 容器引擎。运行 `docker info --format '{{.OSType}}'` 应显示 `windows`。Linux Docker 主机无法直接运行此容器。GitHub Actions 使用托管的 `windows-2025` 虚拟机，在 PowerShell 步骤中调用 Docker。仅在专用 CI 虚拟机上传 `-StartDocker`，它会按需把禁用的 Docker 服务改为手动启动并启动服务。
 - 安装 Visual Studio Build Tools 的 MSVC x64 工具、C++ CMake 工具、Windows SDK、VC 运行库、Git for Windows 和 x64 MinGW-w64。无需启动 Visual Studio IDE。用 `vswhere` 选择安装有 C++ 的最新工具集，选择具备 rc.exe、UCRT 和 x64 导入库的 Windows SDK。Git 和 gcc 需要在 PATH 中，也可以用 `-MinGW C:\local\mingw64` 指定工具目录。
+- 配套预编译 SDK 建议用 MSVC 14.52 或更新的兼容工具集和 x64 CMake、Ninja。实测 14.44 链接时缺少部分 STL 符号。必须继续用旧工具集时，请用该工具集按下文从源码重建整套 SDK，并重新验证。更换工具集后不要复用旧的构建目录。
 - 镜像提供 Server Core、Go 1.26.12、protoc、头文件及静态库。上面的宿主机工具仅只读挂载，MSVC 编译核心与 Adapter，MinGW 仅用于 CGO。每次运行打印实际工具版本，升级宿主机工具后请用新的构建目录验证。源码目录可写，请在独立工作副本中运行受信任代码。
 - 默认使用 LTSC 2022 镜像 `sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows:3.0.0` 对应的固定摘要。进程隔离要求宿主机兼容该容器。Server 2019 的进程隔离模式选择本机的 `lc-win:3.0.0-ltsc2019`，先按下文构建，不传 `-Pull`。也可用 `-Image` 显式选择镜像。
 
