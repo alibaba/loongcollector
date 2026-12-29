@@ -68,7 +68,7 @@ Copy-Item $adapter pkg/logtail/ -Force
 foreach ($src in 'all.go','all_debug.go','all_windows.go','all_linux.go') {
     if (Test-Path "plugins/all/$src") { Remove-Item "plugins/all/$src" }
 }
-Invoke-Checked go run -mod=mod ./tools/builder "-root-dir=$gitRoot" -modfile=go.mod
+Invoke-Checked go run -mod=mod ./tools/builder "-root-dir=$gitRoot" '-modfile=go.mod'
 $flags = @('-mod=mod','-buildmode=c-shared',"-ldflags=-w -X github.com/alibaba/ilogtail/pkg/config.BaseVersion=$Version")
 if ($Enterprise) {
     Invoke-Checked go run -mod=mod ./tools/enterprise_plugin_overlay "$build/overlay"
