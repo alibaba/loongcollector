@@ -147,7 +147,8 @@ Windows x64 的镜像、编译和单测步骤见 [Windows 开发镜像](../../..
 
 - Linux x86-64 构建和静态检查使用自托管的 Ubuntu runner，预装 Go 1.26.12。`BuildCoreArm64` 使用原生自托管池 `loongcollector-linux-arm64`，同样预装 Go 1.26.12。CI 在空工作区按当前提交记录的 SHA 并行拉取 coolbpf 和 DCGM。开发机已有工作树时仍使用 `git submodule update --init`。
 - 在仓库根目录执行 `python3 scripts/ci/list_e2e.py` 列出测试套件。工作流并行构建采集器镜像和 Go 测试程序，各构建一次。`test/e2e/test_cases` 每个子目录对应一个独立作业，例如 `E2E (input_canal)`。新增目录自动进入矩阵，耗时较长的套件优先提交。
-- 每个测试作业在小型自托管 runner 上使用独立的 Docker 服务和工作区，资源不足时排队。测试进程超时为 30 分钟。一个作业失败时，其他套件继续运行。有写权限的成员可[单独重跑对应作业](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)，下游时间线也会重新汇总。工作流只在下载或完整性校验失败时自动重试一次下载。
+- 构建作业始终上传 GitHub 产物。在同一集群内，测试作业可优先按构建作业给出的 SHA-256 取回镜像和工具。取不到或校验失败时，自动从 GitHub 下载。缓存只保存短期副本，本地复现无需部署缓存。
+- 每个测试作业在小型自托管 runner 池 `loongcollector-e2e-small` 上使用独立的 Docker 服务和工作区，资源不足时排队。测试进程超时为 30 分钟。一个作业失败时，其他套件继续运行。有写权限的成员可[单独重跑对应作业](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)，下游时间线也会重新汇总。工作流只在下载或完整性校验失败时自动重试一次下载。
 - 复现失败项时，先准备测试镜像 `aliyun/loongcollector:0.0.1` 和 Docker Compose v2.7.0，在仓库根目录运行 `TEST_CASE=input_canal ./scripts/e2e.sh e2e`，将 `input_canal` 替换为作业名中的目录名。使用 Docker-in-Docker 时，runner 和 Docker 服务须共享相同路径下的工作区和本地套接字，设置 `LOONGCOLLECTOR_DOCKER_SOCKET` 指向该套接字。不要挂载物理主机的 Docker 套接字。
 
 默认的编译选项代码可能被优化，若需要Debug建议修改CMAKE_BUILD_TYPE开关。替换上述第2行为

@@ -44,6 +44,8 @@ jobs:
     timeout-minutes: 30
     outputs:
       cases: ${{ steps.discover.outputs.cases }}
+      compose: ${{ steps.cache.outputs.compose }}
+      test: ${{ steps.cache.outputs.test }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,6 +73,10 @@ jobs:
           echo '184df811a70366fa339e99df38fc6ff24fc9e51b3388335efe51c1941377d4ce  docker-compose' | sha256sum -c -
           sha256sum docker-compose e2e.test > SHA256SUMS
 
+      - name: Cache the test tools for this run
+        id: cache
+        run: bash scripts/ci/e2e-cache.sh publish-tools
+
       - uses: actions/upload-artifact@v4
         with:
           name: e2e-tools
@@ -81,6 +87,8 @@ jobs:
 
   # 生成e2e镜像
   GenerateE2ETestImage:
+    outputs:
+      image: ${{ steps.cache.outputs.image }}
     runs-on: arc-runner-set-ilogtail
     timeout-minutes: 60
     permissions:
@@ -116,6 +124,10 @@ jobs:
           docker save -o image.tar aliyun/loongcollector:0.0.1
           sha256sum image.tar > SHA256SUMS
 
+      - name: Cache the image for this run
+        id: cache
+        run: bash scripts/ci/e2e-cache.sh publish-image
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -145,9 +157,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore the image and test tools from the runner cache
+        id: cache
+        env:
+          IMAGE_HASH: ${{ needs.GenerateE2ETestImage.outputs.image }}
+          COMPOSE_HASH: ${{ needs.GenerateE2ETestCasesList.outputs.compose }}
+          TEST_HASH: ${{ needs.GenerateE2ETestCasesList.outputs.test }}
+        run: bash scripts/ci/e2e-cache.sh restore
+
       # Download both artifacts concurrently. A truncated transfer can exit
       # successfully before extracting the whole archive. Retry transport only.
       - name: Download E2E artifacts
+        if: steps.cache.outputs.hit != 'true'
         uses: actions/download-artifact@v8
         id: download
         continue-on-error: true
@@ -156,6 +177,7 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: Check extracted files
+        if: steps.cache.outputs.hit != 'true'
         id: check
         env:
           DOWNLOAD_STATUS: ${{ steps.download.outcome }}
