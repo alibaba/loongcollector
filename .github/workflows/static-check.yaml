@@ -83,12 +83,20 @@ jobs:
           persist-credentials: false
 
       - name: C++ Core Lint
-        uses: jidicula/clang-format-action@v4.14.0
-        with:
-          clang-format-version: '18'
-          check-path: 'core'
-          exclude-regex: 'common/xxhash|labels/Relabel\.cpp|ProcessorParseContainerLogNative\.cpp|FlusherSLS\.cpp|_thirdparty|core/common/LRUCache\.h|core/common/queue/.*|core/common/magic_enum\.hpp|core/host_monitor/common/FieldEntry\.h'
-          include-regex: '.*\.(cpp|h)$'
+        env:
+          EXCLUDE_REGEX: 'common/xxhash|labels/Relabel\.cpp|ProcessorParseContainerLogNative\.cpp|FlusherSLS\.cpp|_thirdparty|core/common/LRUCache\.h|core/common/queue/.*|core/common/magic_enum\.hpp|core/host_monitor/common/FieldEntry\.h'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep the clang-format 18 image, file filters and flags. Batch paths
+          # so a large tree does not leave one stopped container per file.
+          image=ghcr.io/jidicula/clang-format:18
+          docker run --rm --network none "$image" --version
+          find core -name .git -prune -o -regextype posix-egrep -regex '.*\.(cpp|h)$' -print0 |
+            grep -zEv "$EXCLUDE_REGEX" |
+            xargs -0 -r -n 128 -P 4 docker run --rm --network none \
+              -v "$PWD:$PWD:ro" -w "$PWD" "$image" \
+              --dry-run --Werror --style=file --fallback-style=llvm
 
       - name: Lint Processor Process Events[0]
         run: |

@@ -28,13 +28,13 @@ param(
     [ValidateRange(1,128)][int]$Jobs = [Math]::Min(24,[Environment]::ProcessorCount)
 )
 $ErrorActionPreference = 'Stop'
-# Server Core LTSC 2022, loongcollector-build-windows:2.1.21.
+# Server Core LTSC 2022, loongcollector-build-windows:3.0.0.
 if (!$Image) {
     $Image = if ([Environment]::OSVersion.Version.Build -eq 17763 -and $Isolation -eq 'process') {
-        'lc-win:2.1.21-ltsc2019'
+        'lc-win:3.0.0-ltsc2019'
     } else {
         $region = if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { 'us-east-1' } else { 'cn-shanghai' }
-        "sls-opensource-registry.$region.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows@sha256:fd3d7987b566a3032a54f58b6013df269ad3a7609f015bfcd8827b76432e1941"
+        "sls-opensource-registry.$region.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-windows@sha256:7e28db89e96e4119be9d6db2469bd68d156015138f1af8259915c7a72121c1a6"
     }
 }
 if ($StartDocker) {

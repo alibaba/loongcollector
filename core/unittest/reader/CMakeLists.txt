@@ -45,13 +45,15 @@ target_link_libraries(file_tag_unittest ${UT_BASE_TARGET})
 add_executable(log_file_reader_resolved_path_unittest LogFileReaderResolvedPathUnittest.cpp)
 target_link_libraries(log_file_reader_resolved_path_unittest ${UT_BASE_TARGET})
 
-if (UNIX)
-    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/testDataSet)
-    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/testDataSet/ DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/testDataSet/)
-elseif (MSVC)
-    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_BUILD_TYPE}/testDataSet)
-    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/testDataSet/ DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_BUILD_TYPE}/testDataSet/)
-endif ()
+# Readers look up fixtures relative to the test EXE. Ninja places the EXE
+# directly in the binary directory, even for MSVC Release builds.
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testDataSet" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/${config}")
+    endforeach()
+else()
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testDataSet" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(log_file_reader_deleted_file_unittest)

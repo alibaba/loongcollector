@@ -43,7 +43,7 @@ try {
     } elseif ($FromSource) {
         & "$PSScriptRoot/build-sdk.ps1" -Output $stage
     } else {
-        Get-VerifiedArchive 'https://loongcollector-community-edition.oss-cn-shanghai.aliyuncs.com/prebuilt-dependencies/loongcollector-deps.windows-amd64-2.1.21-r3.tar.gz' "$stage/sdk.tar.gz" 'e2d138548ed4e5613009c75d6f99a4b2615460f9258e260943e354e20e436a2a' $stage
+        Get-VerifiedArchive 'https://loongcollector-community-edition.oss-cn-shanghai.aliyuncs.com/prebuilt-dependencies/loongcollector-deps.windows-amd64-3.0.0-r4.tar.gz' "$stage/sdk.tar.gz" '35719cc7507b31543cb53d47c262abcd39951d057cde03213333c0c17d305be9' $stage
     }
     $url = ''
     if (!$GoArchive) {

@@ -84,7 +84,7 @@ go install ...
 
 ```json
 {
-  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.21",
+  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:3.0.0",
   "customizations": {
     "vscode": {
       "extensions": [
@@ -235,6 +235,9 @@ cp -a ./core/build/_thirdparty/coolbpf/src/agentsight/release/libagentsight.so .
 
 ## 直接使用镜像编译  <a name="VsYKL"></a>
 
+开发镜像 3.x 将工具链、依赖和语言环境分层，Linux 与 Windows 共用镜像版本号。2.x 继续维护原有构建环境。镜像版本与采集器发布版本独立。Windows 宿主机要求和编译命令见 [Windows 开发镜像](../../../docker/windows/README.md)。
+
+
 如果不方便使用VS Code，也可以通过Docker手动挂载代码库目录的方式，启动编译镜像进入编译。
 
 ### 1. 进入源代码顶层目录
@@ -244,7 +247,7 @@ cp -a ./core/build/_thirdparty/coolbpf/src/agentsight/release/libagentsight.so .
 ```bash
 docker run --name loongcollector-build -d \
   -v `pwd`:/src -w /src \
-  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.21 \
+  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:3.0.0 \
   bash -c "sleep infinity"
 ```
 

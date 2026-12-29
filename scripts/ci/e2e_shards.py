@@ -20,26 +20,31 @@ from pathlib import Path
 
 # Approximate seconds with the shared Go build removed. New directories are
 # always included. These weights affect order only, never test selection.
+# Reserve a full shard for SQL Server on a cold Docker daemon.
 SECONDS = {
-    "flusher_kafka_native_dynamic_topic": 530,
-    "input_docker_stdout": 330,
-    "input_internal_metrics_prometheus": 210,
-    "flusher_kafka_native_3.x.x": 155,
-    "flusher_kafka_native_kerberos": 150,
-    "flusher_kafka_native_tls": 130,
-    "flusher_kafka_native_sasl_plain": 125,
-    "processor_v2": 110,
-    "input_prometheus": 100,
-    "input_canal": 90,
-    "input_canal_binfile_mode": 80,
+    "flusher_kafka_native_dynamic_topic": 615,
+    "input_mssql": 600,
+    "flusher_kafka_native_kerberos": 480,
+    "input_docker_stdout": 360,
+    "flusher_kafka_native_3.x.x": 240,
+    "input_internal_metrics_prometheus": 235,
+    "mixed_events_v2": 175,
+    "flusher_kafka_native_sasl_plain": 160,
+    "input_prometheus": 150,
+    "input_canal": 140,
+    "flusher_kafka_native_tls": 135,
+    "input_canal_binfile_mode": 130,
+    "processor_v2": 125,
+    "input_mysql": 120,
+    "reader_flush_timeout": 120,
     "input_container_stdio": 90,
+    "flusher_elasticsearch": 90,
     "input_docker_static_file": 80,
-    "reader_log_rotate": 85,
-    "reader_flush_timeout": 80,
+    "reader_log_rotate": 75,
 }
 
 
-def shards(root, count=8):
+def shards(root, count=9):
     names = [p.name for p in root.iterdir() if p.is_dir() and not p.is_symlink()]
     if not names or count < 1:
         raise ValueError("Empty E2E matrix")

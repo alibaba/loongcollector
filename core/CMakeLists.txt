@@ -275,9 +275,13 @@ endif()
 
 # Production and unit-test objects have different definitions. Keep a PCH per target.
 if (ENABLE_MSVC_PCH)
-    set(MSVC_PCH_HEADERS <algorithm> <atomic> <chrono> <filesystem> <fstream> <functional>
-        <map> <memory> <mutex> <regex> <set> <sstream> <string> <thread> <unordered_map>
-        <unordered_set> <vector> <boost/regex.hpp> <spdlog/spdlog.h> <google/protobuf/message.h>)
+    # Both targets contain C sources as well. The STL is valid only in C++ units.
+    set(MSVC_PCH_HEADERS)
+    foreach(header IN ITEMS algorithm atomic chrono filesystem fstream functional
+            map memory mutex regex set sstream string thread unordered_map
+            unordered_set vector boost/regex.hpp spdlog/spdlog.h google/protobuf/message.h)
+        list(APPEND MSVC_PCH_HEADERS "$<$<COMPILE_LANGUAGE:CXX>:<${header}$<ANGLE-R>>")
+    endforeach()
     if (TARGET ${LOGTAIL_TARGET})
         target_precompile_headers(${LOGTAIL_TARGET} PRIVATE ${MSVC_PCH_HEADERS})
     endif()

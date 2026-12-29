@@ -69,6 +69,7 @@ jobs:
         run: |
           curl -fsSL --retry 4 https://github.com/docker/compose/releases/download/v2.7.0/docker-compose-linux-x86_64 -o docker-compose
           echo '184df811a70366fa339e99df38fc6ff24fc9e51b3388335efe51c1941377d4ce  docker-compose' | sha256sum -c -
+          sha256sum docker-compose e2e.test > SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
@@ -111,13 +112,17 @@ jobs:
             .
 
       - name: Export Image to Tar
-        run: docker save -o image.tar aliyun/loongcollector:0.0.1
+        run: |
+          docker save -o image.tar aliyun/loongcollector:0.0.1
+          sha256sum image.tar > SHA256SUMS
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: loongcollector-image
-          path: image.tar
+          name: e2e-image
+          path: |
+            image.tar
+            SHA256SUMS
           compression-level: 1
           if-no-files-found: error
           retention-days: 3
@@ -140,21 +145,36 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download the test tools
-        uses: actions/download-artifact@v4
+      # Download both artifacts concurrently. A truncated transfer can exit
+      # successfully before extracting the whole archive. Retry transport only.
+      - name: Download E2E artifacts
+        uses: actions/download-artifact@v8
+        id: download
+        continue-on-error: true
         with:
-          name: e2e-tools
-          path: ${{ runner.temp }}/e2e-tools
-
-      - name: Download the collector image
-        uses: actions/download-artifact@v4
-        with:
-          name: loongcollector-image
+          pattern: e2e-*
           path: ${{ runner.temp }}
 
-      - name: Import the image into this runner's Docker daemon
+      - name: Check extracted files
+        id: check
+        env:
+          DOWNLOAD_STATUS: ${{ steps.download.outcome }}
         run: |
-          docker load -i "$RUNNER_TEMP/image.tar"
+          if [[ "$DOWNLOAD_STATUS" != success ]] || ! bash scripts/ci/verify-e2e-artifacts.sh; then
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Retry incomplete E2E download
+        if: steps.check.outputs.retry == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-*
+          path: ${{ runner.temp }}
+
+      - name: Import the verified image into this runner's Docker daemon
+        run: |
+          bash scripts/ci/verify-e2e-artifacts.sh
+          docker load -i "$RUNNER_TEMP/e2e-image/image.tar"
           chmod +x "$RUNNER_TEMP"/e2e-tools/{docker-compose,e2e.test}
           echo "$RUNNER_TEMP/e2e-tools" >> "$GITHUB_PATH"
           # DinD shares a socket and the Actions work directory with the runner.

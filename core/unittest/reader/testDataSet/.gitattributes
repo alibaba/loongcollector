@@ -1,0 +1,2 @@
+# Reader fixtures contain encoded bytes and byte offsets. Keep LF on Windows.
+*.txt -text

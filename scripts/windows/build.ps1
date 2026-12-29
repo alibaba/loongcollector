@@ -91,19 +91,27 @@ if ($WithTests) {
     if (Compare-Object $times $after -SyncWindow 0) { throw 'Reconfiguration changed identical protobuf files' }
     Invoke-Checked cmake --build $build --parallel $Jobs
     Write-Host "Unchanged timestamps on $($times.Count) protobuf files"
-    Push-Location "$build/unittest"
-    try {
-        $tests = @(Get-ChildItem -Recurse -File -Filter '*_unittest.exe')
-        if (!$tests.Count) { throw 'No core tests found' }
-        $failed = @()
-        foreach ($test in $tests) {
-            Write-Host "Running $($test.Name)"
+    # ConfigWatcher tests remove "instance_config" relative to the working
+    # directory. Never run them in the tree containing subsequent test EXEs.
+    $tests = @(Get-ChildItem "$build/unittest" -Recurse -File -Filter '*_unittest.exe')
+    if (!$tests.Count) { throw 'No core tests found' }
+    $failed = @()
+    foreach ($test in $tests) {
+        Write-Host "Running $($test.Name)"
+        $tempDir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
+        Push-Location -LiteralPath $tempDir.FullName
+        try {
             & $test.FullName
             if ($LASTEXITCODE) { $failed += "$($test.Name) ($LASTEXITCODE)" }
+        } catch {
+            $failed += "$($test.Name) ($_)"
+        } finally {
+            Pop-Location
+            Remove-Item -LiteralPath $tempDir.FullName -Recurse -Force
         }
-        if ($failed.Count) { throw "Failed tests: $($failed -join ', ')" }
-        Write-Host "Passed $($tests.Count) Windows test executables"
-    } finally { Pop-Location }
+    }
+    if ($failed.Count) { throw "Failed tests: $($failed -join ', ')" }
+    Write-Host "Passed $($tests.Count) Windows test executables"
 }
 
 if ($Enterprise) {

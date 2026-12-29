@@ -7,6 +7,10 @@
     "sha256": "af57be25cb4c4f4b413ed692fe378affb4352ea50fbe294a11ef548f4d527d89",
     "url": "https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.bz2"
   },
+  "container_hash": {
+    "sha256": "1a8d84f2d99f57227d0fe4523951556c7fffcec6cf5f863f78a05540e5cac0b7",
+    "url": "https://codeload.github.com/boostorg/container_hash/tar.gz/refs/tags/boost-1.80.0"
+  },
   "curl": {
     "sha256": "05fc17ff25b793a437a0906e0484b82172a9f4de02be5ed447e0cab8c3475add",
     "url": "https://curl.se/download/curl-8.5.0.tar.gz"

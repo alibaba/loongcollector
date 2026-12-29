@@ -65,6 +65,13 @@ try {
     }
     if ($Part -in 'all','boost') {
         Get-Source boost
+        # Boost 1.81 changed hash_combine. Keep Windows one-time checkpoints readable.
+        # Install the complete header-only component before building any Boost libraries.
+        Get-Source container_hash
+        Remove-Item -LiteralPath boost/boost/container_hash -Recurse -Force
+        Copy-Item container_hash/include/boost/container_hash boost/boost -Recurse
+        Invoke-Checked cl.exe /nologo /MT /O2 /EHsc /std:c++17 /Iboost "$PSScriptRoot/test-checkpoint.cpp" /Fe:checkpoint.exe
+        Invoke-Checked .\checkpoint.exe
         Push-Location boost
         try {
             $file = 'boost/regex/user.hpp'
