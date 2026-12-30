@@ -18,8 +18,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/source with spaces"
-cd "$tmp/source with spaces"
+mkdir -p "$tmp/source with spaces/core"
+cd "$tmp/source with spaces/core"
 cp "$root/core/compile_proto.cmake" .
 cat >CMakeLists.txt <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
@@ -29,6 +29,9 @@ set(out "${CMAKE_CURRENT_SOURCE_DIR}/protobuf/shared")
 compile_proto("${CMAKE_CURRENT_SOURCE_DIR}" "${out}" "item.proto;other.proto")
 compile_proto("${CMAKE_CURRENT_SOURCE_DIR}" "${out}" "service.proto" GRPC)
 finish_proto_generation()
+file(GLOB collected "${out}/*.cc")
+exclude_stale_proto_sources(collected)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sources.txt" "${collected}")
 CMAKE
 echo 'syntax="proto3"; message Item { string id = 1; }' >item.proto
 echo 'syntax="proto3"; message Other {}' >other.proto
@@ -62,6 +65,8 @@ ln -s target restored/shared
 if restore 2>/dev/null; then exit 1; fi
 rm restored/shared
 mv restored/target restored/shared
+ln -s restored linked-output
+if bash "$root/scripts/copy_proto_outputs.sh" build linked-output 2>/dev/null; then exit 1; fi
 snapshot "$out"/* >original
 configure
 snapshot "$out"/* | diff -u original -
@@ -103,4 +108,26 @@ restore
 [[ ! -e restored/shared/other.pb.cc ]]
 grep -Fxq 'local edit' restored/shared/other.pb.h
 grep -Fxq 'local source' restored/shared/item.proto
+# Reuse the same message name across a real make clean and a schema rename.
+# Keep both a locally edited header and an unmanaged C++ file on the host.
+echo 'local edit' >>restored/shared/item.pb.h
+echo 'handwritten' >restored/shared/manual.cc
+touch "$out/manual.cc"
+echo 'module example.invalid/clean' >../go.mod
+env -i PATH="$PATH" HOME="$tmp" GOPROXY=off make -C .. -f "$root/Makefile" clean
+[[ ! -e build && -f restored/shared/item.pb.cc ]]
+mv item.proto renamed.proto
+sed -i 's/item[.]proto/renamed.proto/g' CMakeLists.txt service.proto
+configure
+# Simulate an old source left in a bind mount after its build tree was deleted.
+test -f "$out/item.pb.cc"
+if grep -Fq '/item.pb.cc' build/sources.txt; then exit 1; fi
+for src in renamed.pb.cc service.grpc.pb.cc manual.cc; do
+    grep -Fq "/$src" build/sources.txt
+done
+restore
+[[ ! -e restored/shared/item.pb.cc && -s restored/shared/renamed.pb.cc ]]
+grep -Fxq 'local edit' restored/shared/item.pb.h
+grep -Fxq 'local source' restored/shared/item.proto
+grep -Fxq 'handwritten' restored/shared/manual.cc
 echo 'Protobuf generation regression checks passed'

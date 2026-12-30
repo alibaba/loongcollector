@@ -194,6 +194,7 @@ foreach (DIR_NAME ${SUB_DIRECTORIES_LIST})
     file(GLOB TEMP_SOURCE_FILES ${DIR_NAME}/*.c ${DIR_NAME}/*.cc ${DIR_NAME}/*.cpp)
     list(APPEND FRAMEWORK_SOURCE_FILES ${TEMP_SOURCE_FILES})
 endforeach (DIR_NAME)
+exclude_stale_proto_sources(FRAMEWORK_SOURCE_FILES)
 
 if (ENABLE_ENTERPRISE)
     # remove several files in shennong/sdk

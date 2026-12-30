@@ -19,8 +19,16 @@ build=$1
 out=$2
 manifest="$build/proto-outputs.txt"
 test -s "$manifest"
-# Keep this host-only list under core/build (excluded from the Docker context).
-restored="$build/proto-restored.txt"
+# make clean removes core/build, but the files copied into the source tree survive.
+restored="$out/.proto-restored.txt"
+if [[ -L $out || -L $restored || -d $restored ]]; then
+    echo "Invalid protobuf restore location: $restored" >&2
+    exit 1
+fi
+previous="$restored"
+if [[ ! -e $previous ]]; then
+    previous="$build/proto-restored.txt" # Migrate an existing build if still available.
+fi
 valid_path() {
     local file="$1" dir
     [[ $file =~ ^([A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\.pb\.(cc|h)$ ]] || return 1
@@ -37,7 +45,8 @@ while IFS= read -r file; do
     fi
 done <"$manifest"
 
-tmp=$(mktemp "$build/proto-restored.XXXXXX")
+mkdir -p "$out"
+tmp=$(mktemp "$out/.proto-restored.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 while IFS= read -r file; do
     src="$build/proto-stage/$file"
@@ -50,12 +59,12 @@ while IFS= read -r file; do
 done <"$manifest"
 
 # Only retire previously copied files that have not been edited on the host.
-if [[ -f $restored ]]; then
+if [[ -f $previous && ! -L $previous ]]; then
     while read -r file checksum; do
         if valid_path "$file" && [[ -f "$out/$file" ]] && ! grep -Fxq -- "$file" "$manifest" &&
            [[ $(cksum <"$out/$file") == "$checksum" ]]; then
             rm -- "$out/$file"
         fi
-    done <"$restored"
+    done <"$previous"
 fi
 mv "$tmp" "$restored"

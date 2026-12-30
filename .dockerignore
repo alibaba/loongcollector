@@ -2,3 +2,6 @@
 
 build/
 core/build/
+core/protobuf/.proto-restored.*
+core/protobuf/**/*.pb.cc
+core/protobuf/**/*.pb.h
