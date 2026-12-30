@@ -26,6 +26,14 @@ function Invoke-Checked {
     & $Exe @args
     if ($LASTEXITCODE) { throw "$Exe failed ($LASTEXITCODE)" }
 }
+# go mod tidy scans all packages under the module before the builder regenerates
+# the registry. Retire pre-migration overlays even when switching editions.
+function Initialize-PluginOverlay([string]$Build) {
+    foreach ($legacy in 'core/build/enterprise/overlay','output/enterprise-plugin-overlay') {
+        if (Test-Path -LiteralPath $legacy) { Remove-Item -LiteralPath $legacy -Recurse -Force }
+    }
+    return "$Build/_overlay"
+}
 # Docker mounts the repository at C:\work. A Windows runner checks it out under _work.
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..").Path
 Set-Location -LiteralPath $root
@@ -68,11 +76,13 @@ Copy-Item $adapter pkg/logtail/ -Force
 foreach ($src in 'all.go','all_debug.go','all_windows.go','all_linux.go') {
     if (Test-Path "plugins/all/$src") { Remove-Item "plugins/all/$src" }
 }
+if ($WithTests) { & "$PSScriptRoot/test-plugin-overlay.ps1" }
+$overlay = Initialize-PluginOverlay $build
 Invoke-Checked go run -mod=mod ./tools/builder "-root-dir=$gitRoot" '-modfile=go.mod'
 $flags = @('-mod=mod','-buildmode=c-shared',"-ldflags=-w -X github.com/alibaba/ilogtail/pkg/config.BaseVersion=$Version")
 if ($Enterprise) {
-    Invoke-Checked go run -mod=mod ./tools/enterprise_plugin_overlay "$build/overlay"
-    $flags += @('-tags=enterprise',"-overlay=$build/overlay/overlay.json")
+    Invoke-Checked go run -mod=mod ./tools/enterprise_plugin_overlay $overlay
+    $flags += @('-tags=enterprise',"-overlay=$overlay/overlay.json")
 }
 $out = "$build/package"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }

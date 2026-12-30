@@ -42,7 +42,7 @@ if ($cp -ne '936') { throw "Unexpected child code page $cp" }
 MSVC 使用 C++17、Release、静态 CRT 和 Ninja。Windows 关闭 SPL。容器执行项目的插件生成器并构建 Go 共享库，使用包内 Adapter 加载 DLL，检查四个导出符号。Go 固定 `GOTOOLCHAIN=local`。默认通过 Go 公共代理获取开源依赖。可用 `-GoProxy` 指定可信代理，或提供完整的模块下载缓存，例如 `-ModuleProxy "$HOME\go\pkg\mod\cache\download"`。后者以只读方式挂载并关闭容器网络，需包括生成器、tidy、测试依赖和历史模块元数据。
 
 - 构建目录为 `core/build/community`。Go 缓存位于 `core/build/_go-mod` 与 `core/build/_go-build`。尽量保持 `-WithTests` 设置一致，复用对象文件。切换 SDK 或工具集时使用干净工作副本。
-- `-WithTests` 校验重复配置时 Protobuf 文件时间戳不变，运行生成的全部 `*_unittest.exe`，并用原生文件输入和 Go 处理器验证 1,000 条有序记录。
+- `-WithTests` 验证移除插件后复用工作区可离线重建，校验重复配置时 Protobuf 文件时间戳不变，运行生成的全部 `*_unittest.exe`，并用原生文件输入和 Go 处理器验证 1,000 条有序记录。
 - 生成 `dist/loongcollector-<版本>.windows-amd64.zip`，内含程序、两个 DLL、默认配置及 CGO 生成的头文件。PR 仅上传测试产物，手动运行 Build Windows 也可以只验证、不发布。正式发布使用同一构建入口。仅 auto-release 显式选择测试模式时保留原有模拟包。
 - 旧版 SDK 的本地构建仍可使用原有批处理脚本。切换前请隔离构建目录，避免混用不同版本的 Protobuf 生成代码、头文件和静态库。
 
