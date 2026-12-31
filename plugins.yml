@@ -35,6 +35,7 @@ plugins:
     - import: "github.com/alibaba/ilogtail/plugins/flusher/elasticsearch"
     - import: "github.com/alibaba/ilogtail/plugins/flusher/grpc"
     - import: "github.com/alibaba/ilogtail/plugins/flusher/http"
+    - import: "github.com/alibaba/ilogtail/plugins/flusher/iotdb"
     - import: "github.com/alibaba/ilogtail/plugins/flusher/kafkav2"
     - import: "github.com/alibaba/ilogtail/plugins/flusher/loki"
     - import: "github.com/alibaba/ilogtail/plugins/flusher/odps"

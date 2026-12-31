@@ -31,7 +31,7 @@ LoongCollector 提供两类输出插件：
 
 扩展 Flusher 基于 Golang 实现，特点包括：
 
-- 对接种类多（HTTP、ClickHouse、Doris、ElasticSearch、Kafka、Loki、OTLP、Prometheus Remote Write、Pulsar 等）
+- 对接种类多（HTTP、ClickHouse、Doris、ElasticSearch、IoTDB、Kafka、Loki、OTLP、Prometheus Remote Write、Pulsar 等）
 - 参数与批处理、重试、认证等多在各篇文档中单独说明，需按目标系统调优
 - 与 **扩展机制**（如 `ext_basicauth`、`ext_request_breaker` 等）组合使用时，见 [插件概览 - 扩展](../overview.md#扩展)
 
@@ -41,6 +41,7 @@ LoongCollector 提供两类输出插件：
 | `flusher_doris`<br>[Apache Doris](extended/flusher-doris.md) | 社区 | Stream Load 写入 Apache Doris。 |
 | `flusher_elasticsearch`<br>[ElasticSearch](extended/flusher-elasticsearch.md) | 社区<br>[joeCarf](https://github.com/joeCarf) | 写入 ElasticSearch。 |
 | `flusher_http`<br>[HTTP](extended/flusher-http.md) | 社区<br>[snakorse](https://github.com/snakorse) | 以 HTTP 方式推送到自定义后端。 |
+| `flusher_iotdb`<br>[IoTDB](extended/flusher-iotdb.md) | 社区 | 将 Metric 数据写入 Apache IoTDB。 |
 | `flusher_kafka`<br>[Kafka](extended/flusher-kafka.md) | 社区 | 输出到 Kafka（旧版实现）。 |
 | `flusher_kafka_v2`<br>[Kafka V2](extended/flusher-kafka-v2.md) | 社区<br>[shalousun](https://github.com/shalousun) | 输出到 Kafka，优先推荐。 |
 | `flusher_loki`<br>[Loki](extended/flusher-loki.md) | 社区<br>[abingcbc](https://github.com/abingcbc) | 推送到 Grafana Loki。 |
@@ -72,5 +73,5 @@ LoongCollector 提供两类输出插件：
 1. **写入阿里云 SLS**：优先使用原生 `flusher_sls`，并正确配置 Endpoint、Project、Logstore（及 `TelemetryType` 等）。
 2. **本地调试或 CI**：使用 `flusher_stdout` 观察序列化结果；仅需吞吐压测、不需下游时使用 `flusher_blackhole`。
 3. **Kafka**：新部署优先评估 `flusher_kafka_v2`；若需与核心进程最短路径对接，可了解 `flusher_kafka_native`（C++）。
-4. **ClickHouse / Doris / ES / Loki / Pulsar / HTTP / OTLP / Prometheus**：选用对应扩展 Flusher，并按目标系统的批大小、重试、TLS、认证段落逐项配置。
+4. **ClickHouse / Doris / ES / IoTDB / Loki / Pulsar / HTTP / OTLP / Prometheus**：选用对应扩展 Flusher，并按目标系统的批大小、重试、TLS、认证段落逐项配置。
 5. **多副本、多环境投递**：在符合条件时用 `router` 配合多个 Flusher，避免在应用外再写多套采集配置重复采同一源（仍以实际支持与单篇说明为准）。
