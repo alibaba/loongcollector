@@ -37,7 +37,7 @@
 #endif
 #include "common/EnvUtil.h"
 
-DEFINE_FLAG_STRING(custom_user_agent, "custom user agent appended at the end of the exsiting ones", "");
+DEFINE_FLAG_STRING(custom_user_agent, "custom user agent appended at the end of the existing ones", "");
 DEFINE_FLAG_STRING(default_access_key_id, "", "");
 DEFINE_FLAG_STRING(default_access_key, "", "");
 

@@ -118,8 +118,8 @@ EventDispatcher::EventDispatcher() : mWatchNum(0), mInotifyWatchNum(0), mEventLi
     if (!AppConfig::GetInstance()->NoInotify()) {
         if (!mEventListener->Init()) {
             AlarmManager::GetInstance()->SendAlarmCritical(
-                EPOLL_ERROR_ALARM, string("faild to init inotify fd, errno:") + ToString(GetErrno()));
-            LOG_ERROR(sLogger, ("faild to init inotify fd, errno:", errno));
+                EPOLL_ERROR_ALARM, string("failed to init inotify fd, errno:") + ToString(GetErrno()));
+            LOG_ERROR(sLogger, ("failed to init inotify fd, errno:", errno));
         }
     } else {
         LOG_INFO(sLogger, ("do not use inoitfy", ""));
@@ -221,7 +221,7 @@ bool EventDispatcher::RegisterEventHandler(const string& path,
                 mWdDirInfoMap[wd]->mHandler = handler;
                 return true;
             } else {
-                LOG_DEBUG(sLogger, ("still use current hander, dir", path)("inode", inode)("wd", wd));
+                LOG_DEBUG(sLogger, ("still use current handler, dir", path)("inode", inode)("wd", wd));
                 handler = mWdDirInfoMap[wd]->mHandler;
                 return true;
             }
@@ -819,7 +819,7 @@ void EventDispatcher::CheckSymbolicLink() {
             UnregisterAllDir(path);
         } else {
             fsutil::PathStat statBuf;
-            if (!fsutil::PathStat::stat(path, statBuf)) // check path refrence to
+            if (!fsutil::PathStat::stat(path, statBuf)) // check path reference to
             {
                 // when "b" was removed, there will be no inotify event
                 LOG_WARNING(sLogger, ("existed symbolic link invalid, remove inotify monitor", path));
@@ -883,7 +883,7 @@ void EventDispatcher::UnregisterEventHandler(const string& path) {
         fsutil::PathStat lstatBuf;
         if (fsutil::PathStat::lstat(path, lstatBuf)) // TODO: Need review, might be a bug.
         {
-            // path(symbolic link) existed, the dir it refrence to is deleted
+            // path(symbolic link) existed, the dir it references is deleted
             mBrokenLinkSet.insert(path);
         }
     }

@@ -268,7 +268,7 @@ func (h *Response) httpGather(address string) (map[string]string, error) {
 		if h.compiledStringMatch == nil {
 			h.compiledStringMatch, err = regexp.Compile(h.ResponseStringMatch)
 			if err != nil {
-				logger.Warning(h.context.GetRuntimeContext(), selfmonitor.HTTPInitAlarm, "Compile regular expression faild", h.ResponseStringMatch, "error", err)
+				logger.Warning(h.context.GetRuntimeContext(), selfmonitor.HTTPInitAlarm, "Compile regular expression failed", h.ResponseStringMatch, "error", err)
 				fields["_result_"] = "match_regex_invalid"
 				return fields, nil
 			}

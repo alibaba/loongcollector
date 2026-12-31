@@ -79,7 +79,7 @@ bool JsonLogFileReader::FindJsonMatch(
     }
     if (idx == size || buffer[idx] != '{') {
         LOG_DEBUG(sLogger,
-                  ("invalid json begining", buffer + beginIdx)("project", mReaderConfig.second->GetProjectName())(
+                  ("invalid json beginning", buffer + beginIdx)("project", mReaderConfig.second->GetProjectName())(
                       "logstore", mReaderConfig.second->GetLogstoreName())("file", mHostLogPath));
         startWithBlock = false;
         return false;
@@ -99,7 +99,7 @@ bool JsonLogFileReader::FindJsonMatch(
                     braceCount--;
                 if (braceCount < 0) {
                     LOG_WARNING(sLogger,
-                                ("brace count", braceCount)("brace not match, invalid json begining",
+                                ("brace count", braceCount)("brace not match, invalid json beginning",
                                                             buffer + beginIdx)("project",
                                                                                mReaderConfig.second->GetProjectName())(
                                     "logstore", mReaderConfig.second->GetLogstoreName())("file", mHostLogPath));

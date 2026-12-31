@@ -116,7 +116,7 @@ func (s *Server) StartService(ctx pipeline.PipelineContext) error {
 	if s.Protocals.GRPC != nil {
 		ops, err := s.Protocals.GRPC.GetServerOption()
 		if err != nil {
-			logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.ServiceOTLPInvalidGRPCServerConfig, "inavlid grpc server config: %v, err: %v", s.Protocals.GRPC, err)
+			logger.Warningf(s.context.GetRuntimeContext(), selfmonitor.ServiceOTLPInvalidGRPCServerConfig, "invalid grpc server config: %v, err: %v", s.Protocals.GRPC, err)
 		}
 		grpcServer := grpc.NewServer(
 			ops...,

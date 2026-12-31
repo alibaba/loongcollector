@@ -235,7 +235,7 @@ bool TransferPipelineEventGroupToPB(const logtail::PipelineEventGroup& src,
             dst.mutable_logs()->mutable_events()->Reserve(src.GetEvents().size());
             for (const auto& event : src.GetEvents()) {
                 if (!event.Is<logtail::LogEvent>()) {
-                    errMsg = "error transfer PipelineEventGroup to PB: unsupport pipelineEventGroup with multi types "
+                    errMsg = "error transfer PipelineEventGroup to PB: unsupported pipelineEventGroup with multi types "
                              "of events";
                     return false;
                 }
@@ -250,7 +250,7 @@ bool TransferPipelineEventGroupToPB(const logtail::PipelineEventGroup& src,
             dst.mutable_metrics()->mutable_events()->Reserve(src.GetEvents().size());
             for (const auto& event : src.GetEvents()) {
                 if (!event.Is<logtail::MetricEvent>()) {
-                    errMsg = "error transfer PipelineEventGroup to PB: unsupport pipelineEventGroup with multi types "
+                    errMsg = "error transfer PipelineEventGroup to PB: unsupported pipelineEventGroup with multi types "
                              "of events";
                     return false;
                 }
@@ -265,7 +265,7 @@ bool TransferPipelineEventGroupToPB(const logtail::PipelineEventGroup& src,
             dst.mutable_spans()->mutable_events()->Reserve(src.GetEvents().size());
             for (const auto& event : src.GetEvents()) {
                 if (!event.Is<logtail::SpanEvent>()) {
-                    errMsg = "error transfer PipelineEventGroup to PB: unsupport pipelineEventGroup with multi types "
+                    errMsg = "error transfer PipelineEventGroup to PB: unsupported pipelineEventGroup with multi types "
                              "of events";
                     return false;
                 }

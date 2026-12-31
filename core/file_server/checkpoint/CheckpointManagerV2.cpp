@@ -284,7 +284,7 @@ CheckpointManagerV2::ScanCheckpoints(const std::vector<std::string>& exactlyOnce
     LOG_INFO(sLogger,
              ("begin to scan checkpoints for exactly once configs", "")("config count", exactlyOnceConfigs.size()));
     if (nullptr == mDatabase) {
-        LOG_ERROR(sLogger, ("scan exacly once checkpoints error", "uninitialized"));
+        LOG_ERROR(sLogger, ("scan exactly once checkpoints error", "uninitialized"));
         return checkpoints;
     }
 

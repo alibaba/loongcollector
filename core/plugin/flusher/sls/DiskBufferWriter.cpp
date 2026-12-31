@@ -42,7 +42,7 @@
 #include "plugin/flusher/sls/EnterpriseSLSClientManager.h"
 #endif
 
-DEFINE_FLAG_INT32(write_secondary_wait_timeout, "interval of dump seconary buffer from memory to file, seconds", 2);
+DEFINE_FLAG_INT32(write_secondary_wait_timeout, "interval of dump secondary buffer from memory to file, seconds", 2);
 DEFINE_FLAG_INT32(buffer_file_alive_interval, "the max alive time of a bufferfile, 5 minutes", 300);
 DEFINE_FLAG_INT32(log_expire_time, "log expire time", 24 * 3600);
 DEFINE_FLAG_INT32(quota_exceed_wait_interval, "when daemon buffer thread get quotaExceed error, sleep 5 seconds", 5);
@@ -237,7 +237,7 @@ void DiskBufferWriter::BufferSenderThread() {
                     remove(fileName.c_str());
                     LOG_ERROR(sLogger,
                               ("invalid key_version in header",
-                               kvMap[STRING_FLAG(file_encryption_field_key_version)])("delete bufffer file", fileName));
+                               kvMap[STRING_FLAG(file_encryption_field_key_version)])("delete buffer file", fileName));
                     AlarmManager::GetInstance()->SendAlarmCritical(
                         DISCARD_SECONDARY_ALARM, "key version in buffer file invalid, delete file: " + fileName);
                 }

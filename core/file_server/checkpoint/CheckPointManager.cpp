@@ -310,7 +310,7 @@ void CheckPointManager::LoadDirCheckPoint(const Json::Value& root) {
         } catch (...) {
             LOG_ERROR(sLogger, ("failed to parse dir checkpoint", "unknown exception"));
             AlarmManager::GetInstance()->SendAlarmWarning(CHECKPOINT_ALARM,
-                                                          "failed to parse dir checkpoint, unkonw exception");
+                                                          "failed to parse dir checkpoint, unknown exception");
         }
     }
 }
@@ -456,7 +456,7 @@ void CheckPointManager::LoadFileCheckPoint(const Json::Value& root) {
         } catch (...) {
             LOG_ERROR(sLogger, ("failed to parse file checkpoint", "unknown exception"));
             AlarmManager::GetInstance()->SendAlarmWarning(CHECKPOINT_ALARM,
-                                                          "failed to parse file checkpoint, unkonw exception");
+                                                          "failed to parse file checkpoint, unknown exception");
         }
     }
 }

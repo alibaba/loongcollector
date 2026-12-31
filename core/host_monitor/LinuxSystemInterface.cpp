@@ -1020,7 +1020,7 @@ bool LinuxSystemInterface::GetFileSystemInformationOnce(std::string dirName, Fil
     struct statvfs buffer {};
     int status = statvfs(dirName.c_str(), &buffer);
     if (status != 0) {
-        LOG_ERROR(sLogger, ("get filesystem infomation error", dirName)("error status", status));
+        LOG_ERROR(sLogger, ("get filesystem information error", dirName)("error status", status));
         return false;
     }
 
