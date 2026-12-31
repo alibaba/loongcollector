@@ -1,0 +1,58 @@
+{
+  "absl": {
+    "sha256": "f50e5ac311a81382da7fa75b97310e4b9006474f9560ac46f54a9967f07d4ae3",
+    "url": "https://codeload.github.com/abseil/abseil-cpp/tar.gz/20240722.0"
+  },
+  "boost": {
+    "sha256": "af57be25cb4c4f4b413ed692fe378affb4352ea50fbe294a11ef548f4d527d89",
+    "url": "https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.bz2"
+  },
+  "container_hash": {
+    "sha256": "1a8d84f2d99f57227d0fe4523951556c7fffcec6cf5f863f78a05540e5cac0b7",
+    "url": "https://codeload.github.com/boostorg/container_hash/tar.gz/refs/tags/boost-1.80.0"
+  },
+  "curl": {
+    "sha256": "05fc17ff25b793a437a0906e0484b82172a9f4de02be5ed447e0cab8c3475add",
+    "url": "https://curl.se/download/curl-8.5.0.tar.gz"
+  },
+  "gflags": {
+    "sha256": "ae27cdbcd6a2f935baa78e4f21f675649271634c092b1be01469440495609d0e",
+    "url": "https://codeload.github.com/gflags/gflags/tar.gz/v2.2.1"
+  },
+  "gperftools": {
+    "sha256": "484a88279d2fa5753d7e9dea5f86954b64975f20e796a6ffaf2f3426a674a06a",
+    "url": "https://codeload.github.com/gperftools/gperftools/tar.gz/gperftools-2.9.1"
+  },
+  "gtest": {
+    "sha256": "9bf1fe5182a604b4135edc1a425ae356c9ad15e9b23f9f12a02e80184c3a249c",
+    "url": "https://codeload.github.com/google/googletest/tar.gz/release-1.8.1"
+  },
+  "jsoncpp": {
+    "sha256": "8593c1d69e703563d94d8c12244e2e18893eeb9a8a9f8aa3d09a327aa45c8f7d",
+    "url": "https://codeload.github.com/open-source-parsers/jsoncpp/tar.gz/1.9.3"
+  },
+  "legacy": {
+    "sha256": "cce781035f8ee3f32ebeee868c8d20a20e299c1d3ec120452149863a9eca4db6",
+    "url": "https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/prebuilt-dependencies/ilogtail-deps.windows-x64.zip"
+  },
+  "leveldb": {
+    "sha256": "55423cac9e3306f4a9502c738a001e4a339d1a38ffbee7572d4a07d5d63949b2",
+    "url": "https://codeload.github.com/google/leveldb/tar.gz/1.22"
+  },
+  "protobuf": {
+    "sha256": "9df0e9e8ebe39f4fbbb9cf7db3d811287fe3616b2f191eb2bf5eaa12539c881f",
+    "url": "https://codeload.github.com/protocolbuffers/protobuf/tar.gz/v30.0"
+  },
+  "rapidjson": {
+    "sha256": "051bc9afa6dbed1b17208a9bec6d97984e30038de6120b8012bfe5bb53c21c41",
+    "url": "https://codeload.github.com/Tencent/rapidjson/tar.gz/c0ca05f6ddb690c943a7fc59efab9ca9cfc39736"
+  },
+  "re2": {
+    "sha256": "7a9a4824958586980926a300b4717202485c4b4115ac031822e29aa4ef207e48",
+    "url": "https://codeload.github.com/google/re2/tar.gz/2023-03-01"
+  },
+  "yaml": {
+    "sha256": "43e6a9fcb146ad871515f0d0873947e5d497a1c9c60c58cb102a97b47208b7c3",
+    "url": "https://codeload.github.com/jbeder/yaml-cpp/tar.gz/yaml-cpp-0.7.0"
+  }
+}

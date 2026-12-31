@@ -19,6 +19,7 @@ if (LINUX)
     set(ENABLE_PROFILE OFF CACHE BOOL "Enable profile" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "Build test cases" FORCE)
     set(CMAKE_INSTALL_PREFIX ${DEFAULT_DEPS_ROOT})
+    set(INSTALL_INCLUDE_DIR "${COOLBPF_BUILD_INCLUDE}")
     
     # Save the original C flags
     set(ORIGINAL_CMAKE_C_FLAGS ${CMAKE_C_FLAGS})
@@ -60,20 +61,24 @@ if (LINUX)
     elseif (ENABLE_AGENTSIGHT)
         message(STATUS "ENABLE_AGENTSIGHT=ON but no target 'libagentsight' in coolbpf; install_coolbpf skips it.")
     endif ()
+    set(profiler_dir "${CMAKE_BINARY_DIR}/_thirdparty/coolbpf/src/profiler")
     add_custom_target(
         build_libprofiler ALL
-        COMMAND CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/_thirdparty/coolbpf/src/profiler cargo build -r
+        BYPRODUCTS "${profiler_dir}/release/libprofiler.so"
+        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${profiler_dir}" cargo build -r
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/_thirdparty/coolbpf/src/profiler
     )
     add_library(profiler SHARED IMPORTED)
     set_target_properties(profiler PROPERTIES
-        IMPORTED_LOCATION ${CMAKE_BINARY_DIR}/_thirdparty/coolbpf/src/profiler/release/libprofiler.so
+        IMPORTED_LOCATION "${profiler_dir}/release/libprofiler.so"
         IMPORTED_NO_SONAME TRUE
     )
     add_dependencies(profiler build_libprofiler)
     add_custom_target(
         install_coolbpf ALL
         COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR}/_thirdparty/coolbpf
+        # Preserve the SDK include layout advertised by coolbpf.pc.
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${COOLBPF_BUILD_INCLUDE}" "${DEFAULT_DEPS_ROOT}/include"
         DEPENDS ${_coolbpf_install_deps} build_libprofiler
     )
 

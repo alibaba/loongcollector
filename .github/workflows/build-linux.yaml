@@ -67,15 +67,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
           fetch-depth: 2
       
-      - name: Set custom submodule URL and fetch
-        run: |
-          SUBMODULE_PATH="core/_thirdparty/coolbpf"
-          git config submodule.$SUBMODULE_PATH.url "https://github.com/aliyun/coolbpf.git"
-          git submodule update --init
-          cd $SUBMODULE_PATH
-          echo "Current commit: $(git rev-parse HEAD)"
+      - name: Fetch the pinned coolbpf and DCGM commits
+        run: bash scripts/ci/fetch-submodules.sh
 
       - name: Build Unit Test
         env:
@@ -85,13 +81,16 @@ jobs:
           ENABLE_COMPATIBLE_MODE: OFF
           ENABLE_STATIC_LINK_CRT: ON
           WITHOUTGDB: ON
-          MAKE_JOBS: 16
+          MAKE_JOBS: 22
           WITHSPL: ON
           BUILD_TYPE: Debug
         run: CURRENT_DIR=$(pwd) && sed -i "s|/src|$CURRENT_DIR|g" docker/Dockerfile_build && make core PATH_IN_DOCKER=$(pwd)
 
       - name: Build Coverage Image
         run: docker build -t unittest_coverage -f ./docker/Dockerfile_coverage .
+
+      - name: Verify incremental protobuf generation
+        run: docker run --rm --network none -v "$(pwd):/src:ro" unittest_coverage bash scripts/test_proto_generation.sh
 
       - name: Unit Test
         run: docker run --privileged -v /sys:/sys -v /:/logtail_host -v $(pwd):$(pwd) unittest_coverage bash -c "cd $(pwd) && MAX_JOBS=16 ./scripts/run_core_ut.sh"
@@ -108,37 +107,27 @@ jobs:
         run: python3 tools/coverage-diff/main.py --path core/coverage.json --summary core/summary.json
 
   BuildCoreArm64:
-    runs-on: ubuntu-24.04-arm
+    runs-on: loongcollector-linux-arm64
     timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
-      - name: Free disk space
+      - name: Verify native ARM64 runner
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf "/usr/local/share/boost"
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
-          sudo -E apt-get -qq autoremove --purge
-          sudo -E apt-get -qq clean
-          df -hT $PWD
+          test "$(uname -m)" = aarch64
+          test "$(go env GOVERSION)" = go1.26.12
+          test "$(go env GOHOSTARCH)" = arm64
+          docker version
 
       - name: Check out code
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
           fetch-depth: 2
 
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: 1.26.12
-
-      - name: Set custom submodule URL and fetch
-        run: |
-          SUBMODULE_PATH="core/_thirdparty/coolbpf"
-          git config submodule.$SUBMODULE_PATH.url "https://github.com/aliyun/coolbpf.git"
-          git submodule update --init
-          cd $SUBMODULE_PATH
-          echo "Current commit: $(git rev-parse HEAD)"
+      - name: Fetch the pinned coolbpf and DCGM commits
+        run: bash scripts/ci/fetch-submodules.sh
 
       - name: Build Core (arm64, no UT)
         env:
@@ -148,7 +137,7 @@ jobs:
           ENABLE_COMPATIBLE_MODE: OFF
           ENABLE_STATIC_LINK_CRT: ON
           WITHOUTGDB: ON
-          MAKE_JOBS: 16
+          MAKE_JOBS: 22
           WITHSPL: ON
           BUILD_TYPE: Release
         run: CURRENT_DIR=$(pwd) && sed -i "s|/src|$CURRENT_DIR|g" docker/Dockerfile_build && make core PATH_IN_DOCKER=$(pwd)
@@ -184,6 +173,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
+          persist-credentials: false
 
       - name: Build Go plugin shared library
         run: make plugin_local

@@ -250,6 +250,32 @@ private:
         processor->Unblock();
     }
 
+    // The second pipeline must own the first queued item before the third update disables popping.
+    // Otherwise the old pipeline can be destroyed while the unblock task is still pending.
+    bool UpdateWithInFlightItem(const string& configName, CollectionConfigDiff& diff) const {
+        auto manager = CollectionPipelineManager::GetInstance();
+        const auto pipeline = manager->GetAllPipelines().at(configName);
+        auto processor
+            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline->mProcessorLine[0].get()->mPlugin.get()));
+        const auto deadline = chrono::steady_clock::now() + chrono::seconds(10);
+        while (pipeline->mInProcessCnt.load() == 0) {
+            if (chrono::steady_clock::now() >= deadline) {
+                processor->Unblock();
+                return false;
+            }
+            this_thread::sleep_for(chrono::milliseconds(10));
+        }
+
+        // Keep the pipeline alive until the unblock task has joined.
+        auto result = async(launch::async, [processor]() {
+            this_thread::sleep_for(chrono::milliseconds(1000));
+            processor->Unblock();
+        });
+        manager->UpdatePipelines(diff);
+        result.get();
+        return true;
+    }
+
     void VerifyData(std::string logstore, size_t from, size_t to, bool checkProcessorLocalData = false) const {
         size_t i = from;
         size_t j = 0;
@@ -1790,7 +1816,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase1() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
     AddDataToProcessQueue(configName, "test-data-8");
     AddDataToProcessQueue(configName, "test-data-9");
     AddDataToProcessQueue(configName, "test-data-10");
@@ -1804,14 +1829,7 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase1() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
-    result.get();
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
@@ -1870,8 +1888,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase2() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
-
     ProcessorRunner::GetInstance()->Init();
     // load new pipeline
     Json::Value pipelineConfigJsonUpdate3
@@ -1881,15 +1897,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase2() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-8");
@@ -1944,7 +1953,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase3() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
     AddDataToProcessQueue(configName, "test-data-5");
     AddDataToProcessQueue(configName, "test-data-6");
     AddDataToProcessQueue(configName, "test-data-7");
@@ -1958,15 +1966,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase3() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-8");
@@ -2021,8 +2022,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase4() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
-
     ProcessorRunner::GetInstance()->Init();
     // load new pipeline
     Json::Value pipelineConfigJsonUpdate3
@@ -2032,15 +2031,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase4() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-5");
@@ -2092,7 +2084,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase5() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
     AddDataToProcessQueue(configName, "test-data-5");
     AddDataToProcessQueue(configName, "test-data-6");
     AddDataToProcessQueue(configName, "test-data-7");
@@ -2106,15 +2097,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase5() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-8");
@@ -2165,8 +2149,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase6() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
-
     ProcessorRunner::GetInstance()->Init();
     // load new pipeline
     Json::Value pipelineConfigJsonUpdate3
@@ -2176,15 +2158,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase6() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-5");
@@ -2232,7 +2207,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase7() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
     AddDataToProcessQueue(configName, "test-data-2");
     AddDataToProcessQueue(configName, "test-data-3");
     AddDataToProcessQueue(configName, "test-data-4");
@@ -2246,15 +2220,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase7() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-5");
@@ -2302,8 +2269,6 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase8() const {
     BlockProcessor(configName);
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
-    auto pipeline2 = CollectionPipelineManager::GetInstance()->GetAllPipelines().at(configName).get();
-
     ProcessorRunner::GetInstance()->Init();
     // load new pipeline
     Json::Value pipelineConfigJsonUpdate3
@@ -2313,15 +2278,8 @@ void PipelineUpdateUnittest::TestPipelineUpdateManyCase8() const {
         = CollectionConfig(configName, make_unique<Json::Value>(pipelineConfigJsonUpdate3), filepath);
     pipelineConfigObjUpdate3.Parse();
     diffUpdate3.mModified.push_back(std::move(pipelineConfigObjUpdate3));
-    auto result = async(launch::async, [&]() {
-        this_thread::sleep_for(chrono::milliseconds(1000));
-        auto processor2
-            = static_cast<ProcessorMock*>(const_cast<Processor*>(pipeline2->mProcessorLine[0].get()->mPlugin.get()));
-        processor2->Unblock();
-    });
-    pipelineManager->UpdatePipelines(diffUpdate3);
+    APSARA_TEST_TRUE_FATAL(UpdateWithInFlightItem(configName, diffUpdate3));
     BlockProcessor(configName);
-    result.get();
     APSARA_TEST_EQUAL_FATAL(1U, pipelineManager->GetAllPipelines().size());
 
     AddDataToProcessQueue(configName, "test-data-2");

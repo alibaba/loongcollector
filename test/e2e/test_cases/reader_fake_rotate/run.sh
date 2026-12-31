@@ -35,21 +35,24 @@ reuse_inode() {
 	dst="$2"
 	content="$3"
 	old_inode=$(stat -c %i "$src")
-	# Failed allocation attempts must stay outside the watched *.log glob.
-	# Publish the inode only after reuse is confirmed, or a retry can be
-	# collected as an extra batch before it is removed.
-	candidate="${dst}.candidate"
+	# Allocate beside the source, outside *.log. Keep misses until we're done:
+	# deleting each miss can make ext4 hand out that same wrong inode 80 times.
+	# Only publish the real reused inode at the destination.
+	candidates=()
+	trap 'rm -f -- "${candidates[@]}"' EXIT
 	rm -f "$src"
 	i=0
 	while [ "$i" -lt 80 ]; do
+		candidate=$(mktemp "${src}.candidate.XXXXXXXX")
+		candidates+=("$candidate")
 		printf '%s' "$content" >"$candidate"
 		if [ "$(stat -c %i "$candidate")" = "$old_inode" ]; then
+			chmod 0644 "$candidate"
 			mv "$candidate" "$dst"
 			echo "inode reused after $((i + 1)) allocation attempts"
 			echo "$old_inode" >"$VOLUME/inode_reused"
 			return 0
 		fi
-		rm -f "$candidate"
 		i=$((i + 1))
 		# CloseTimeoutFilePtr may still hold the inode; wait and retry.
 		if [ $((i % 5)) -eq 0 ]; then

@@ -20,6 +20,8 @@ package process
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +35,12 @@ import (
 )
 
 func TestInputProcess_Collect(t *testing.T) {
+	// Other go test processes can exit between the two samples or before
+	// reading /proc/<pid>/net/dev. Keep the sampled process alive throughout.
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	self := "^" + regexp.QuoteMeta(exe) + "$"
+
 	type conditions struct {
 		OpenFD bool
 		Thread bool
@@ -101,8 +109,7 @@ func TestInputProcess_Collect(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cxt := mock.NewEmptyContext("project", "store", "config")
 			p := pipeline.MetricInputs["metric_process_v2"]().(*InputProcess)
-			// exclude the systemd proc
-			p.ProcessNamesRegex = []string{"test"}
+			p.ProcessNamesRegex = []string{self}
 			if _, err := p.Init(cxt); err != nil {
 				t.Errorf("cannot init the mock process plugin: %v", err)
 				return

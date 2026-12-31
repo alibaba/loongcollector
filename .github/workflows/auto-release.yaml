@@ -231,71 +231,39 @@ jobs:
 
   build-windows:
     needs: create-release-branch
-    runs-on: ${{ github.event.inputs.test_mode == 'true' && 'windows-latest' || 'Windows' }}
-    timeout-minutes: 60
+    runs-on: loongcollector-windows-x64
+    timeout-minutes: 120
     if: github.event.inputs.build_windows == 'true'
+    permissions:
+      contents: read
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           ref: ${{ needs.create-release-branch.outputs.branch_name }}
+          persist-credentials: false
 
       - name: Build Windows package
+        shell: powershell
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          TEST_MODE: ${{ github.event.inputs.test_mode }}
         run: |
-          $VERSION = "${{ github.event.inputs.version }}"
-          
-          # 快速测试模式：创建模拟的构建产物
-          if ("${{ github.event.inputs.test_mode }}" -eq "true") {
-            Write-Host "Running in test mode - creating mock Windows package..."
-            
-            # 创建模拟的 output 目录结构
-            New-Item -ItemType Directory -Path "output" -Force | Out-Null
-            "Mock loongcollector.exe for Windows" | Out-File -FilePath "output\loongcollector.exe" -Encoding UTF8
-            "Mock GoPluginAdapter.dll" | Out-File -FilePath "output\GoPluginAdapter.dll" -Encoding UTF8
-            "Mock GoPluginBase.dll" | Out-File -FilePath "output\GoPluginBase.dll" -Encoding UTF8
-            "{}" | Out-File -FilePath "output\ilogtail_config.json" -Encoding UTF8
-            
-            # 创建 dist 目录
-            New-Item -ItemType Directory -Path "dist" -Force | Out-Null
-            
-            # 创建 zip 包
-            Compress-Archive -Path "output\*" -DestinationPath "dist\loongcollector-$VERSION.windows-amd64.zip" -Force
-            Write-Host "Created mock Windows package: dist\loongcollector-$VERSION.windows-amd64.zip"
-          } else {
-            # 正常构建模式
-            Write-Host "Starting Windows build..."
-            Write-Host "Using version: $VERSION"
-            .\scripts\windows64_build.bat $VERSION
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          
-          # 检查构建结果
-          if (Test-Path "output") {
-            Write-Host "Build successful. Output files:"
-            Get-ChildItem -Path "output" -Recurse
-            
-            # 创建 dist 目录并打包
-            Write-Host "Creating dist directory and packaging..."
-            New-Item -ItemType Directory -Path "dist" -Force | Out-Null
-            
-            # 创建 zip 包
-            $zipPath = "dist\loongcollector-$VERSION.windows-amd64.zip"
-            Compress-Archive -Path "output\*" -DestinationPath $zipPath -Force
-            Write-Host "Created Windows package: $zipPath"
-            
-            # 验证zip文件
-            if (Test-Path $zipPath) {
-              $zipSize = (Get-Item $zipPath).Length
-              Write-Host "Zip file created successfully, size: $zipSize bytes"
-            } else {
-              Write-Error "Failed to create zip file"
-              exit 1
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$') { throw 'Invalid version' }
+          $zip = "dist\loongcollector-$env:VERSION.windows-amd64.zip"
+          if ($env:TEST_MODE -eq 'true') {
+            # Preserve the existing explicit dry run. Never run this branch for a PR.
+            New-Item -ItemType Directory -Path output,dist -Force | Out-Null
+            foreach ($name in 'loongcollector.exe','GoPluginBase.dll','GoPluginAdapter.dll') {
+              "Mock $name" | Set-Content "output\$name" -Encoding utf8
             }
+            '{}' | Set-Content output\ilogtail_config.json -Encoding utf8
+            Compress-Archive -Path 'output\*' -DestinationPath $zip -Force
           } else {
-            Write-Error "Build failed - output directory not found"
-            exit 1
+            if ($env:LC_WINDOWS_IMAGE_VERSION -ne '3.0.0') { throw 'Expected Windows development image 3.0.0' }
+            .\scripts\windows\build.ps1 -Version $env:VERSION -Jobs 24
           }
+          Get-FileHash -LiteralPath $zip -Algorithm SHA256
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4

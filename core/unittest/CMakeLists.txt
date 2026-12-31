@@ -150,9 +150,24 @@ elseif (MSVC)
     # add core subdir
     set(UT_BASE_TARGET "unittest_base")
     add_library(${UT_BASE_TARGET} STATIC ${SOURCE_FILES_CORE})
+    if (ENABLE_MSVC_PCH)
+        target_precompile_headers(${UT_BASE_TARGET} PRIVATE ${MSVC_PCH_HEADERS})
+    endif()
     # For MSVC, use /W4 for a high level of warnings, and treat warnings as errors.
     target_compile_options(${UT_BASE_TARGET} PRIVATE /W4)
     add_core_subdir()
+    # GBK fixtures require CP936. Only change the test processes, never the host or collector.
+    foreach(gbk_test IN ITEMS
+            encoding_converter_unittest
+            file_reader_options_unittest
+            json_log_file_reader_unittest
+            log_file_reader_unittest
+            remove_last_incomplete_log_unittest
+            get_last_line_data_unittest)
+        if(TARGET ${gbk_test})
+            target_sources(${gbk_test} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/gbk.manifest")
+        endif()
+    endforeach()
     set(UT_LINK_WITHSPL OFF)
     ut_link(${UT_LINK_WITHSPL})
 endif()

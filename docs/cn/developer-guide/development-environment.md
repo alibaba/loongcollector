@@ -84,7 +84,7 @@ go install ...
 
 ```json
 {
-  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.20",
+  "image": "sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:3.0.0",
   "customizations": {
     "vscode": {
       "extensions": [
@@ -130,13 +130,26 @@ make plugin_local # 每次更新插件代码后从这里开始
 git submodule update --init # 初始化并更新所有子模块
 mkdir -p core/build # 若之前没有建过
 cd core/build
-cmake ..            # 若增删文件，修改CMakeLists.txt后需要重新执行
-make -sj$(nproc)    # 每次更新core代码后从这里开始
+# 新目录使用 Ninja，并保留本机编译缓存
+cmake -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ..
+cmake --build . --parallel "$(nproc)"
 ```
 
 ![image.png](https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/developer-guide/development-environment/c%2B%2B-compiling.png)<br />![image.png](https://ilogtail-community-edition.oss-cn-shanghai.aliyuncs.com/images/developer-guide/development-environment/c%2B%2B-compile-result.png)
 
-如果只是对core代码进行了修改，则只需要执行最后一行命令即可增量编译。
+修改 C++ 代码或已有的 .proto 文件后，执行最后一行即可。CMake 重新配置时只写回内容改变的 Protobuf 和 gRPC 文件。增加或删除 C++ 文件后，先重新执行 `cmake ..`。
+
+已有 Makefiles 构建目录可以直接用 `cmake --build .`。切换生成器时另建构建目录，避免混用缓存。用 `ccache -s` 查看命中率。跨容器复用时保留工作目录和 ccache 目录，按架构和代码信任范围隔离缓存。
+
+Windows x64 的镜像、编译和单测步骤见 [Windows 开发镜像](../../../docker/windows/README.md)。
+
+### 复现 CI 构建与端到端测试
+
+- Linux x86-64 构建和静态检查使用自托管的 Ubuntu runner，预装 Go 1.26.12。`BuildCoreArm64` 使用原生自托管池 `loongcollector-linux-arm64`，同样预装 Go 1.26.12。CI 在空工作区按当前提交记录的 SHA 并行拉取 coolbpf 和 DCGM。开发机已有工作树时仍使用 `git submodule update --init`。
+- 在仓库根目录执行 `python3 scripts/ci/list_e2e.py` 列出测试套件。工作流并行构建采集器镜像和 Go 测试程序，各构建一次。`test/e2e/test_cases` 每个子目录对应一个独立作业，例如 `E2E (input_canal)`。新增目录自动进入矩阵，耗时较长的套件优先提交。
+- 构建作业始终上传 GitHub 产物。在同一集群内，测试作业可优先按构建作业给出的 SHA-256 取回镜像和工具。取不到或校验失败时，自动从 GitHub 下载。缓存只保存短期副本，本地复现无需部署缓存。
+- 每个测试作业在小型自托管 runner 池 `loongcollector-e2e-small` 上使用独立的 Docker 服务和工作区，资源不足时排队。测试进程超时为 30 分钟。一个作业失败时，其他套件继续运行。有写权限的成员可[单独重跑对应作业](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)，下游时间线也会重新汇总。工作流只在下载或完整性校验失败时自动重试一次下载。
+- 复现失败项时，先准备测试镜像 `aliyun/loongcollector:0.0.1` 和 Docker Compose v2.7.0，在仓库根目录运行 `TEST_CASE=input_canal ./scripts/e2e.sh e2e`，将 `input_canal` 替换为作业名中的目录名。使用 Docker-in-Docker 时，runner 和 Docker 服务须共享相同路径下的工作区和本地套接字，设置 `LOONGCOLLECTOR_DOCKER_SOCKET` 指向该套接字。不要挂载物理主机的 Docker 套接字。
 
 默认的编译选项代码可能被优化，若需要Debug建议修改CMAKE_BUILD_TYPE开关。替换上述第2行为
 
@@ -224,6 +237,9 @@ cp -a ./core/build/_thirdparty/coolbpf/src/agentsight/release/libagentsight.so .
 
 ## 直接使用镜像编译  <a name="VsYKL"></a>
 
+开发镜像 3.x 将工具链、依赖和语言环境分层，Linux 与 Windows 共用镜像版本号。2.x 继续维护原有构建环境。镜像版本与采集器发布版本独立。Windows 宿主机要求和编译命令见 [Windows 开发镜像](../../../docker/windows/README.md)。
+
+
 如果不方便使用VS Code，也可以通过Docker手动挂载代码库目录的方式，启动编译镜像进入编译。
 
 ### 1. 进入源代码顶层目录
@@ -233,7 +249,7 @@ cp -a ./core/build/_thirdparty/coolbpf/src/agentsight/release/libagentsight.so .
 ```bash
 docker run --name loongcollector-build -d \
   -v `pwd`:/src -w /src \
-  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:2.1.20 \
+  sls-opensource-registry.cn-shanghai.cr.aliyuncs.com/loongcollector-community-edition/loongcollector-build-linux:3.0.0 \
   bash -c "sleep infinity"
 ```
 

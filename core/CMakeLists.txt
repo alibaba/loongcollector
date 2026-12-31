@@ -32,6 +32,7 @@ cmake_dependent_option(ENABLE_COMPATIBLE_MODE "Build Logtail in compatible mode 
 cmake_dependent_option(ENABLE_STATIC_LINK_CRT "Build Logtail by linking CRT statically" OFF "LINUX" OFF)
 cmake_dependent_option(ENABLE_CORP_FEATURE "Enable corp feature" OFF "ENABLE_ENTERPRISE" OFF)
 option(WITHOUTGDB "Build Logtail without gdb")
+cmake_dependent_option(ENABLE_MSVC_PCH "Precompile common C++ headers in Windows builds" OFF "MSVC" OFF)
 option(WITHSPL "Build Logtail and UT with SPL" ON)
 option(BUILD_LOGTAIL_UT "Build unit test for Logtail")
 option(BUILD_LOGTAIL_UT_WITH_BENCHMARK "Build unit test for benchmark" OFF)
@@ -131,6 +132,7 @@ endif ()
 # Dependencies.
 include(${CMAKE_CURRENT_SOURCE_DIR}/utils.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/dependencies.cmake)
+finish_proto_generation()
 include(${CMAKE_CURRENT_SOURCE_DIR}/links.cmake)
 set(PLUGIN_SOURCE_FILES_CORE "")
 set(PLUGIN_SOURCE_FILES_SPL "")
@@ -176,9 +178,11 @@ endif()
 
 # Module includes & set files.
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-include_directories("${DEPS_INCLUDE_ROOT}/coolbpf")
-# cbindgen output: core/_thirdparty/coolbpf/src/agentsight/include/agentsight.h
 if (LINUX)
+    # Headers installed only in the container disappear on the next docker run.
+    # Keep the compiler's dependencies alongside the objects in the build tree.
+    set(COOLBPF_BUILD_INCLUDE "${CMAKE_BINARY_DIR}/_thirdparty/coolbpf/installed/include")
+    include_directories(BEFORE "${COOLBPF_BUILD_INCLUDE}" "${COOLBPF_BUILD_INCLUDE}/coolbpf")
     include_directories(${CMAKE_CURRENT_SOURCE_DIR}/_thirdparty/coolbpf/src/agentsight/include)
 endif ()
 
@@ -190,6 +194,7 @@ foreach (DIR_NAME ${SUB_DIRECTORIES_LIST})
     file(GLOB TEMP_SOURCE_FILES ${DIR_NAME}/*.c ${DIR_NAME}/*.cc ${DIR_NAME}/*.cpp)
     list(APPEND FRAMEWORK_SOURCE_FILES ${TEMP_SOURCE_FILES})
 endforeach (DIR_NAME)
+exclude_stale_proto_sources(FRAMEWORK_SOURCE_FILES)
 
 if (ENABLE_ENTERPRISE)
     # remove several files in shennong/sdk
@@ -266,6 +271,20 @@ if(MSVC)
     if (ENABLE_ENTERPRISE)
         add_subdirectory(windows/daemon)
         add_subdirectory(windows/installer)
+    endif()
+endif()
+
+# Production and unit-test objects have different definitions. Keep a PCH per target.
+if (ENABLE_MSVC_PCH)
+    # Both targets contain C sources as well. The STL is valid only in C++ units.
+    set(MSVC_PCH_HEADERS)
+    foreach(header IN ITEMS algorithm atomic chrono filesystem fstream functional
+            map memory mutex regex set sstream string thread unordered_map
+            unordered_set vector boost/regex.hpp spdlog/spdlog.h google/protobuf/message.h)
+        list(APPEND MSVC_PCH_HEADERS "$<$<COMPILE_LANGUAGE:CXX>:<${header}$<ANGLE-R>>")
+    endforeach()
+    if (TARGET ${LOGTAIL_TARGET})
+        target_precompile_headers(${LOGTAIL_TARGET} PRIVATE ${MSVC_PCH_HEADERS})
     endif()
 endif()
 

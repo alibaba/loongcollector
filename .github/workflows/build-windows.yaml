@@ -15,6 +15,7 @@
 name: Build Windows
 
 on:
+  workflow_dispatch:
   pull_request:
     paths-ignore:
       - "changes/**"
@@ -37,23 +38,32 @@ concurrency:
 
 jobs:
   BuildCoreWindows:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      matrix:
-        runner: [Windows]
-      fail-fast: true
+    runs-on: loongcollector-windows-x64
+    timeout-minutes: 150
+    permissions:
+      contents: read
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Build
-        env:
-          BUILD_LOGTAIL_UT: ON
-        run: scripts/windows64_build.bat
+      # ARC starts a fresh Windows development container for each job.
+      - name: Build, test and package Windows x64
+        shell: powershell
+        run: |
+          if ($env:LC_WINDOWS_IMAGE_VERSION -ne '3.0.0') { throw 'Expected Windows development image 3.0.0' }
+          .\scripts\windows\build.ps1 -WithTests -Version 3.4.0 -Jobs 24
+          git diff --exit-code -- go.mod go.sum
 
-      - name: Run Core UT
-        run: scripts/windows64_run_core_ut.bat
+      - name: Upload the tested Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: loongcollector-windows-amd64
+          path: dist/*.windows-amd64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   actions-timeline:
     needs: [BuildCoreWindows]
