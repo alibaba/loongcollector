@@ -73,6 +73,7 @@ public:
     }
 
     void TestSearchFilePathByDevInodeInDirectory();
+    void TestIsDirectoryWithinSearchDepth();
     void TestAddCheckPointStaleFileNotOverwriteActive();
     void TestAddCheckPointActiveOverwriteStale();
     void TestAddCheckPointBothExistLastWriterWins();
@@ -131,6 +132,7 @@ FileDiscoveryOptions CheckpointManagerUnittest::sDiscoveryOpts;
 CollectionPipelineContext CheckpointManagerUnittest::sCtx;
 
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestSearchFilePathByDevInodeInDirectory);
+UNIT_TEST_CASE(CheckpointManagerUnittest, TestIsDirectoryWithinSearchDepth);
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestAddCheckPointStaleFileNotOverwriteActive);
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestAddCheckPointActiveOverwriteStale);
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestAddCheckPointBothExistLastWriterWins);
@@ -152,6 +154,17 @@ UNIT_TEST_CASE(CheckpointManagerUnittest, TestGcEvictsRotatedFileWhenSignatureCh
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestGcEvictsWhenResidencyTimeout);
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestGcKeepsFreshEntryDespiteOldEventTime);
 UNIT_TEST_CASE(CheckpointManagerUnittest, TestGcRespectsCheckInterval);
+
+void CheckpointManagerUnittest::TestIsDirectoryWithinSearchDepth() {
+    const std::string baseDir = PathJoin(kTestRootDir, "logs");
+
+    EXPECT_TRUE(IsDirectoryWithinSearchDepth(baseDir, baseDir, 0));
+    EXPECT_FALSE(IsDirectoryWithinSearchDepth(baseDir, PathJoin(baseDir, "archive"), 0));
+    EXPECT_TRUE(IsDirectoryWithinSearchDepth(baseDir, PathJoin(baseDir, "archive"), 1));
+    EXPECT_TRUE(IsDirectoryWithinSearchDepth(baseDir, PathJoin(PathJoin(baseDir, "2026"), "09"), 2));
+    EXPECT_FALSE(IsDirectoryWithinSearchDepth(baseDir, PathJoin(PathJoin(baseDir, "2026"), "09"), 1));
+    EXPECT_FALSE(IsDirectoryWithinSearchDepth(baseDir, baseDir + "-old", 2));
+}
 
 void CheckpointManagerUnittest::TestSearchFilePathByDevInodeInDirectory() {
     const std::string kRotateFileName = "test.log.5";
